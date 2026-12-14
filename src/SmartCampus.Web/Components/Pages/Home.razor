@@ -1,7 +1,372 @@
 ﻿@page "/"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@implements IDisposable
+@inject DashboardQueryService DashboardSvc
+@inject OperationsService OpsSvc
+@inject DeviceAssetService DeviceSvc
+@inject ISimulationController SimController
+@inject IMonitoringEventBus EventBus
+@inject UiThemeState ThemeState
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthState
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Tổng quan — Smart Campus Monitor</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Style="font-weight:700;">Tổng quan Hạ tầng Mạng &amp; Thiết bị CNTT</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">
+            Cập nhật thời gian thực qua SignalR · Lần cuối: @_lastUpdated.ToString("HH:mm:ss dd/MM/yyyy")
+        </MudText>
+    </div>
 
-Welcome to your new app.
+    <div class="d-flex align-center gap-2 flex-wrap">
+        @if (_isLabMode)
+        {
+            <AuthorizeView Policy="@AppPolicies.Operator">
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.PowerOff" OnClick="SimulateCoreOutageAsync">
+                    Giả lập sập Core Switch
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Restore" OnClick="ResetSimulationAsync">
+                    Khôi phục Lab
+                </MudButton>
+            </AuthorizeView>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.Hub" Href="/topology">
+            Sơ đồ mạng
+        </MudButton>
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" OnClick="RefreshAllAsync" title="Làm mới" />
+    </div>
+</div>
+
+<!-- KPI Row -->
+<MudGrid Spacing="3" Class="mb-4">
+    <MudItem xs="6" sm="4" md="2">
+        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #10B981;">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">SỨC KHỎE HẠ TẦNG</MudText>
+            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Style="@($"font-weight:800;color:{GetHealthColor(_summary.HealthPercent)}")">
+                @_summary.HealthPercent.ToString("0.0")%
+            </MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Tổng @_summary.TotalDevices thiết bị</MudText>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="6" sm="4" md="2">
+        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #10B981;">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">ONLINE</MudText>
+            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Color="Color.Success" Style="font-weight:800;">
+                @_summary.OnlineCount
+            </MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Hoạt động ổn định</MudText>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="6" sm="4" md="2">
+        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #F59E0B;">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">WARNING</MudText>
+            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Color="Color.Warning" Style="font-weight:800;">
+                @_summary.WarningCount
+            </MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Cần theo dõi</MudText>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="6" sm="4" md="2">
+        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #EF4444;">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">CRITICAL (ROOT)</MudText>
+            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Color="Color.Error" Style="font-weight:800;">
+                @_summary.CriticalCount
+            </MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Cô lập: @_summary.SuppressedCount thiết bị</MudText>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="6" sm="4" md="2">
+        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #3B82F6;">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">BẢO TRÌ / ĐẾN HẠN</MudText>
+            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Color="Color.Info" Style="font-weight:800;">
+                @_summary.MaintenanceCount
+            </MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Quá hạn KT: @_summary.OverdueMaintenanceCount</MudText>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="6" sm="4" md="2">
+        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #8B5CF6;">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">PHIẾU SỰ CỐ (BM/04)</MudText>
+            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Style="font-weight:800;color:#A78BFA;">
+                @_summary.OpenIncidentsCount
+            </MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Chờ duyệt mới: @_summary.PendingDiscoveriesCount</MudText>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<!-- Charts Row -->
+<MudGrid Spacing="3" Class="mb-4">
+    <MudItem xs="12" lg="7">
+        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <MudText Typo="Typo.subtitle1" Style="font-weight:700;">Lịch sử Độ trễ Ping toàn khu vực (ms)</MudText>
+                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">Apache ECharts · Live</MudChip>
+            </div>
+            <div id="chart-campus-latency" style="width:100%;height:260px;"></div>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" lg="5">
+        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
+            <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Top Băng thông liên kết (Mbps)</MudText>
+            <div id="chart-top-bandwidth" style="width:100%;height:260px;"></div>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
+            <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Top Sử dụng CPU Máy chủ &amp; Phòng Lab (%)</MudText>
+            <div id="chart-top-cpu" style="width:100%;height:220px;"></div>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
+            <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Top Sử dụng RAM (%)</MudText>
+            <div id="chart-top-ram" style="width:100%;height:220px;"></div>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<!-- Live Hot Alerts Panel -->
+<MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
+    <div class="d-flex justify-space-between align-center mb-3">
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.NotificationsActive" Color="Color.Error" />
+            <MudText Typo="Typo.subtitle1" Style="font-weight:700;">Cảnh báo đang hoạt động (Phân cấp Root Cause / Suppressed)</MudText>
+        </div>
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Href="/alerts">Xem tất cả →</MudButton>
+    </div>
+
+    @if (_activeAlerts.Count == 0)
+    {
+        <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+            Toàn bộ hạ tầng đang vận hành bình thường, không có cảnh báo mở.
+        </MudAlert>
+    }
+    else
+    {
+        <MudTable Items="_activeAlerts" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Mức độ</MudTh>
+                <MudTh>Phân loại BFS</MudTh>
+                <MudTh>Thiết bị</MudTh>
+                <MudTh>Nội dung vi phạm</MudTh>
+                <MudTh>Ảnh hưởng</MudTh>
+                <MudTh>Thời điểm</MudTh>
+                <MudTh Style="text-align:right;">Thao tác</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>
+                    <MudChip T="string" Size="Size.Small" Color="@(context.Severity == AlertSeverity.Critical ? Color.Error : Color.Warning)">
+                        @context.Severity
+                    </MudChip>
+                </MudTd>
+                <MudTd>
+                    @if (context.State == AlertState.Suppressed)
+                    {
+                        <MudChip T="string" Size="Size.Small" Class="status-pill-suppressed">Bị cô lập (Suppressed)</MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small" Class="status-pill-critical">
+                            @(context.State == AlertState.Acknowledged ? "Root · Đã Ack" : "Nguyên nhân gốc")
+                        </MudChip>
+                    }
+                </MudTd>
+                <MudTd>
+                    <MudLink Href="@($"/devices/{context.DeviceId}")" Style="font-weight:600;">
+                        @context.Device?.AssetCode
+                    </MudLink>
+                    <MudText Typo="Typo.caption" Class="d-block">@context.Device?.Name</MudText>
+                </MudTd>
+                <MudTd>@context.Message</MudTd>
+                <MudTd>
+                    @if (context.AffectedCount > 0)
+                    {
+                        <MudTooltip Text="@context.AffectedSummary">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">
+                                +@context.AffectedCount thiết bị con
+                            </MudChip>
+                        </MudTooltip>
+                    }
+                    else if (context.RootCauseAlert?.Device is not null)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning">Do @context.RootCauseAlert.Device.AssetCode</MudText>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption">—</MudText>
+                    }
+                </MudTd>
+                <MudTd Class="tabular-nums">@context.FirstSeenUtc.ToLocalTime().ToString("HH:mm:ss dd/MM")</MudTd>
+                <MudTd Style="text-align:right;">
+                    <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
+                        @if (context.State == AlertState.Open)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Done" Size="Size.Small" Color="Color.Success"
+                                           title="Xác nhận (Acknowledge)" OnClick="@(() => AckAlertAsync(context.Id))" />
+                        }
+                        @if (context.State != AlertState.Suppressed)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
+                                       OnClick="@(() => CreateTicketAsync(context.Id))">
+                                Lập BM/04
+                            </MudButton>
+                        }
+                    </AuthorizeView>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudPaper>
+
+@code {
+    private DashboardSummaryDto _summary = new(0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0);
+    private List<Alert> _activeAlerts = [];
+    private List<LatencyPointDto> _latencyHistory = [];
+    private List<TopMetricItemDto> _topCpu = [];
+    private List<TopMetricItemDto> _topRam = [];
+    private List<TopMetricItemDto> _topBw = [];
+    private bool _isLabMode;
+    private DateTime _lastUpdated = DateTime.Now;
+    private bool _disposed;
+    private DateTime _lastAutoRefreshUtc = DateTime.MinValue;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ThemeState.OnChanged += OnThemeChanged;
+        EventBus.OnEvent += OnMonitoringEvent;
+        await LoadDataAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await RenderChartsAsync();
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _summary = await DashboardSvc.GetSummaryAsync();
+        _activeAlerts = (await OpsSvc.GetAlertsAsync(includeResolved: false, maxRows: 12)).ToList();
+        _latencyHistory = await DashboardSvc.GetCampusPingHistoryAsync();
+        _topCpu = await DashboardSvc.GetTopDevicesByMetricAsync(MetricKeys.CpuPercent, "%");
+        _topRam = await DashboardSvc.GetTopDevicesByMetricAsync(MetricKeys.RamPercent, "%");
+        _topBw = await DashboardSvc.GetTopBandwidthLinksAsync();
+        _isLabMode = await SimController.IsEnabledAsync();
+        _lastUpdated = DateTime.Now;
+    }
+
+    private async Task RefreshAllAsync()
+    {
+        await LoadDataAsync();
+        StateHasChanged();
+        await RenderChartsAsync();
+    }
+
+    private async Task RenderChartsAsync()
+    {
+        if (_disposed) return;
+        try
+        {
+            var isDark = ThemeState.IsDarkMode;
+            await JS.InvokeVoidAsync("SmartCampusCharts.renderLatencyChart",
+                "chart-campus-latency",
+                _latencyHistory.Select(x => x.TimeLabel).ToArray(),
+                _latencyHistory.Select(x => x.AvgPingMs).ToArray(),
+                _latencyHistory.Select(x => x.MaxPingMs).ToArray(),
+                isDark);
+
+            await JS.InvokeVoidAsync("SmartCampusCharts.renderHorizontalBarChart",
+                "chart-top-bandwidth",
+                _topBw.Select(x => x.AssetCode).ToArray(),
+                _topBw.Select(x => x.Value).ToArray(),
+                "Mbps", "#10B981", isDark);
+
+            await JS.InvokeVoidAsync("SmartCampusCharts.renderHorizontalBarChart",
+                "chart-top-cpu",
+                _topCpu.Select(x => x.AssetCode).ToArray(),
+                _topCpu.Select(x => x.Value).ToArray(),
+                "%", "#38BDF8", isDark);
+
+            await JS.InvokeVoidAsync("SmartCampusCharts.renderHorizontalBarChart",
+                "chart-top-ram",
+                _topRam.Select(x => x.AssetCode).ToArray(),
+                _topRam.Select(x => x.Value).ToArray(),
+                "%", "#818CF8", isDark);
+        }
+        catch { /* JS not ready or disconnected */ }
+    }
+
+    private void OnThemeChanged() => _ = InvokeAsync(RenderChartsAsync);
+
+    private void OnMonitoringEvent(MonitoringUpdateEvent evt)
+    {
+        if (_disposed) return;
+        // Debounce refreshes to at most once every 2 seconds
+        if ((DateTime.UtcNow - _lastAutoRefreshUtc).TotalSeconds < 2 && evt.EventType == "Metric")
+            return;
+        _lastAutoRefreshUtc = DateTime.UtcNow;
+
+        _ = InvokeAsync(RefreshAllAsync);
+    }
+
+    private async Task SimulateCoreOutageAsync()
+    {
+        var devices = await DeviceSvc.GetDevicesAsync();
+        var core = devices.FirstOrDefault(d => d.AssetCode == "SW-A1-01") ?? devices.FirstOrDefault(d => d.DeviceType == DeviceType.Switch);
+        if (core is null) return;
+        await SimController.InjectDeviceOutageAsync(core.Id, true);
+        Snackbar.Add($"Đã mô phỏng mất kết nối {core.AssetCode} ({core.Name}). Xem BFS khoanh vùng tại Sơ đồ mạng!", Severity.Warning);
+    }
+
+    private async Task ResetSimulationAsync()
+    {
+        await SimController.ResetAllFaultsAsync();
+        Snackbar.Add("Đã khôi phục toàn bộ sự cố mô phỏng.", Severity.Success);
+    }
+
+    private async Task AckAlertAsync(int alertId)
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        await OpsSvc.AcknowledgeAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
+        Snackbar.Add("Đã xác nhận cảnh báo.", Severity.Info);
+        await RefreshAllAsync();
+    }
+
+    private async Task CreateTicketAsync(int alertId)
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        var ticket = await OpsSvc.CreateTicketFromAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
+        Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode} (BM.VP.03.04/04).", Severity.Success);
+        Nav.NavigateTo("/incidents");
+    }
+
+    private static string GetHealthColor(double pct) => pct >= 90 ? "#10B981" : pct >= 70 ? "#F59E0B" : "#EF4444";
+
+    private static string GetRole(ClaimsPrincipal u) =>
+        u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : u.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ThemeState.OnChanged -= OnThemeChanged;
+        EventBus.OnEvent -= OnMonitoringEvent;
+    }
+}

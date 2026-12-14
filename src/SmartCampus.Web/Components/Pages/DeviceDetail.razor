@@ -1,0 +1,451 @@
+@page "/devices/{Id:int}"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@inject DeviceAssetService DeviceSvc
+@inject LocationService LocationSvc
+@inject OperationsService OpsSvc
+@inject UiThemeState ThemeState
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>@(_device?.AssetCode ?? "Chi tiết thiết bị") — Smart Campus Monitor</PageTitle>
+
+@if (_device is null)
+{
+    <MudAlert Severity="Severity.Warning">Không tìm thấy thiết bị #@Id.</MudAlert>
+}
+else
+{
+    <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
+        <div>
+            <div class="d-flex align-center gap-2">
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Href="/devices" />
+                <MudText Typo="Typo.h5" Style="font-weight:800;">@_device.AssetCode — @_device.Name</MudText>
+                <MudChip T="string" Size="Size.Small" Color="@(_device.IsSuppressed ? Color.Warning : GetOpColor(_device.OperationalStatus))">
+                    @(_device.IsSuppressed ? "Suppressed (Bị cô lập)" : _device.OperationalStatus.ToString())
+                </MudChip>
+            </div>
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-10">
+                @_fullLocationPath · IP: @(_device.IpAddress ?? "N/A") · MAC: @(_device.MacAddress ?? "N/A") · @_device.StatusDetail
+            </MudText>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap">
+            <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.TableChart"
+                       OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/bm03/{Id}/excel"))">
+                Excel BM/03
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                       OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/bm03/{Id}/pdf"))">
+                PDF BM/03
+            </MudButton>
+            <AuthorizeView Policy="@AppPolicies.Operator">
+                <MudButton Variant="Variant.Outlined" Color="Color.Info" Size="Size.Small"
+                           OnClick="ToggleMaintenanceAsync">
+                    @(_device.OperationalStatus == OperationalStatus.Maintenance ? "Tắt Bảo trì" : "Bật Bảo trì")
+                </MudButton>
+                @if (_device.MonitoringMode == MonitoringMode.PingAndAgent)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Key" OnClick="RotateAgentKeyAsync">
+                        Cấp mới Agent Key
+                    </MudButton>
+                }
+            </AuthorizeView>
+        </div>
+    </div>
+
+    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-4" ActivePanelIndexChanged="OnTabChangedAsync">
+        <!-- TAB 1: PERFORMANCE -->
+        <MudTabPanel Text="Hiệu năng & Chỉ số" Icon="@Icons.Material.Filled.ShowChart">
+            <MudGrid Spacing="3">
+                <MudItem xs="6" sm="3">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">PING RTT</MudText>
+                        <MudText Typo="Typo.h5" Class="tabular-nums" Style="font-weight:700;">
+                            @(_latestMetrics.TryGetValue(MetricKeys.PingRttMs, out var rtt) ? $"{rtt:0.##} ms" : "—")
+                        </MudText>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">CPU (%)</MudText>
+                        <MudText Typo="Typo.h5" Class="tabular-nums" Style="font-weight:700;">
+                            @(_latestMetrics.TryGetValue(MetricKeys.CpuPercent, out var cpu) ? $"{cpu:0.0}%" : "—")
+                        </MudText>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">RAM (%)</MudText>
+                        <MudText Typo="Typo.h5" Class="tabular-nums" Style="font-weight:700;">
+                            @(_latestMetrics.TryGetValue(MetricKeys.RamPercent, out var ram) ? $"{ram:0.0}%" : "—")
+                        </MudText>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Ổ ĐĨA CAO NHẤT</MudText>
+                        <MudText Typo="Typo.h5" Class="tabular-nums" Style="font-weight:700;">
+                            @(_latestMetrics.TryGetValue(MetricKeys.DiskMaxPercent, out var dsk) ? $"{dsk:0.0}%" : "—")
+                        </MudText>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" lg="6">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudText Typo="Typo.subtitle2" Style="font-weight:700;" Class="mb-2">Lịch sử Độ trễ Ping (ms)</MudText>
+                        <div id="chart-dev-ping" style="width:100%;height:260px;"></div>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" lg="6">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudText Typo="Typo.subtitle2" Style="font-weight:700;" Class="mb-2">Lịch sử CPU / RAM / Ổ đĩa (%)</MudText>
+                        <div id="chart-dev-resources" style="width:100%;height:260px;"></div>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <!-- TAB 2: DEVICE PROFILE (BM.VP.03.04/03) -->
+        <MudTabPanel Text="Lý lịch thiết bị (BM/03)" Icon="@Icons.Material.Filled.Badge">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editDevice.AssetCode" Label="Mã thiết bị (PL/01)" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editDevice.Name" Label="Tên thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="int" @bind-Value="_editDevice.LocationId" Label="Vị trí" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="!_canEdit">
+                        @foreach (var l in _locations)
+                        {
+                            <MudSelectItem Value="@l.Id">@l.Code — @l.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="3"><MudTextField @bind-Value="_editDevice.IpAddress" Label="IP" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="6" sm="3"><MudTextField @bind-Value="_editDevice.MacAddress" Label="MAC" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudSelect T="AssetStatus" @bind-Value="_editDevice.AssetStatus" Label="Trạng thái tài sản" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="!_canEdit">
+                        @foreach (AssetStatus s in Enum.GetValues<AssetStatus>())
+                        {
+                            <MudSelectItem Value="@s">@ExcelExportService.FormatAssetStatus(s)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudSelect T="MonitoringMode" @bind-Value="_editDevice.MonitoringMode" Label="Chế độ giám sát" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="!_canEdit">
+                        @foreach (MonitoringMode m in Enum.GetValues<MonitoringMode>())
+                        {
+                            <MudSelectItem Value="@m">@m</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editProfile.Manufacturer" Label="Hãng sản xuất" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editProfile.Model" Label="Model" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editProfile.SerialNumber" Label="Số Serial (S/N)" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editProfile.HardwareSpec" Label="Cấu hình phần cứng" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editProfile.OsOrFirmware" Label="Hệ điều hành / Firmware" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+
+                <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_editProfile.PurchaseDate" Label="Ngày mua" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="!_canEdit" /></MudItem>
+                <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_editProfile.HandoverDate" Label="Ngày bàn giao" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="!_canEdit" /></MudItem>
+                <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_editProfile.WarrantyExpiryDate" Label="Hạn bảo hành" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="!_canEdit" /></MudItem>
+                <MudItem xs="6" sm="3"><MudNumericField @bind-Value="_editProfile.OriginalValue" Label="Nguyên giá (VNĐ)" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editProfile.AssignedDepartment" Label="Đơn vị sử dụng" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editProfile.AssignedPerson" Label="Người phụ trách" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_editProfile.TechnicalNotes" Label="Ghi chú kỹ thuật" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+            </MudGrid>
+
+            @if (_canEdit)
+            {
+                <div class="d-flex justify-end mt-4">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveProfileAsync">
+                        Lưu cập nhật Lý lịch BM/03
+                    </MudButton>
+                </div>
+            }
+        </MudTabPanel>
+
+        <!-- TAB 3: MAINTENANCE LOGS (BM.VP.03.04/02) -->
+        <MudTabPanel Text="@($"Bảo trì & Nâng cấp ({_device.MaintenanceLogs.Count})")" Icon="@Icons.Material.Filled.Build">
+            <div class="d-flex justify-space-between align-center mb-3">
+                <MudText Typo="Typo.subtitle2" Style="font-weight:700;">Lịch sử theo mẫu BM.VP.03.04/02</MudText>
+                @if (_canEdit)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="@(() => { _newMaint = new MaintenanceLog { DeviceId = Id, PerformedDate = DateTime.Today, NextDueDate = DateTime.Today.AddDays(90), PerformedBy = _currentUserName }; _showAddMaintDialog = true; })">
+                        Ghi nhật ký BM/02
+                    </MudButton>
+                }
+            </div>
+            <MudTable Items="_device.MaintenanceLogs" Dense="true" Hover="true">
+                <HeaderContent>
+                    <MudTh>Ngày</MudTh><MudTh>Loại</MudTh><MudTh>Nội dung</MudTh><MudTh>Linh kiện</MudTh><MudTh>Chi phí</MudTh><MudTh>Người TH</MudTh><MudTh>Hạn kế tiếp</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd Class="tabular-nums">@context.PerformedDate.ToString("dd/MM/yyyy")</MudTd>
+                    <MudTd>@ExcelExportService.FormatActionType(context.ActionType)</MudTd>
+                    <MudTd>@context.Summary</MudTd>
+                    <MudTd>@(context.ReplacedParts ?? "—")</MudTd>
+                    <MudTd Class="tabular-nums">@((context.Cost ?? 0m).ToString("#,##0"))</MudTd>
+                    <MudTd>@context.PerformedBy</MudTd>
+                    <MudTd Class="tabular-nums">@(context.NextDueDate?.ToString("dd/MM/yyyy") ?? "—")</MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudTabPanel>
+
+        <!-- TAB 4: ALERTS & INCIDENT TICKETS (BM.VP.03.04/04) -->
+        <MudTabPanel Text="@($"Cảnh báo & Sự cố ({_device.IncidentTickets.Count})")" Icon="@Icons.Material.Filled.ReportProblem">
+            <MudText Typo="Typo.subtitle2" Style="font-weight:700;" Class="mb-2">Phiếu xử lý sự cố (BM.VP.03.04/04)</MudText>
+            <MudTable Items="_device.IncidentTickets" Dense="true" Hover="true" Class="mb-4">
+                <HeaderContent>
+                    <MudTh>Mã phiếu</MudTh><MudTh>Ngày báo</MudTh><MudTh>Hiện tượng</MudTh><MudTh>Nguyên nhân</MudTh><MudTh>Khắc phục</MudTh><MudTh>Trạng thái</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd><strong>@context.TicketCode</strong></MudTd>
+                    <MudTd Class="tabular-nums">@context.ReportedDate.ToString("dd/MM/yyyy HH:mm")</MudTd>
+                    <MudTd>@context.SymptomDescription</MudTd>
+                    <MudTd>@(context.RootCauseAnalysis ?? "—")</MudTd>
+                    <MudTd>@(context.ResolutionAction ?? "—")</MudTd>
+                    <MudTd><MudChip T="string" Size="Size.Small">@ExcelExportService.FormatTicketStatus(context.Status)</MudChip></MudTd>
+                </RowTemplate>
+            </MudTable>
+
+            <MudText Typo="Typo.subtitle2" Style="font-weight:700;" Class="mb-2">Lịch sử Cảnh báo giám sát</MudText>
+            <MudTable Items="_device.Alerts" Dense="true" Hover="true">
+                <HeaderContent>
+                    <MudTh>Thời điểm</MudTh><MudTh>Mức độ</MudTh><MudTh>Trạng thái</MudTh><MudTh>Nội dung</MudTh><MudTh>Thao tác</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd Class="tabular-nums">@context.FirstSeenUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</MudTd>
+                    <MudTd>@context.Severity</MudTd>
+                    <MudTd>@context.State</MudTd>
+                    <MudTd>@context.Message</MudTd>
+                    <MudTd>
+                        @if (_canEdit && context.State != AlertState.Suppressed)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => CreateTicketFromAlertAsync(context.Id))">
+                                Lập BM/04
+                            </MudButton>
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudTabPanel>
+    </MudTabs>
+}
+
+<!-- Dialog: Add Maintenance Log -->
+<MudDialog @bind-Visible="_showAddMaintDialog">
+    <TitleContent><MudText Typo="Typo.h6">Ghi nhật ký Bảo trì / Sửa chữa / Nâng cấp (BM/02)</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="6">
+                <MudSelect T="MaintenanceActionType" @bind-Value="_newMaint.ActionType" Label="Loại công việc" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (MaintenanceActionType t in Enum.GetValues<MaintenanceActionType>())
+                    {
+                        <MudSelectItem Value="@t">@ExcelExportService.FormatActionType(t)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6"><MudDatePicker @bind-Date="_maintDate" Label="Ngày thực hiện" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="_newMaint.Summary" Label="Nội dung thực hiện" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+            <MudItem xs="6"><MudTextField @bind-Value="_newMaint.ReplacedParts" Label="Linh kiện thay thế (nếu có)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudNumericField @bind-Value="_newMaint.Cost" Label="Chi phí (VNĐ)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField @bind-Value="_newMaint.PerformedBy" Label="Người thực hiện" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudDatePicker @bind-Date="_newMaint.NextDueDate" Label="Hạn kiểm tra kế tiếp" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showAddMaintDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveMaintenanceAsync">Lưu BM/02</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Rotated Key -->
+<MudDialog @bind-Visible="_showKeyDialog">
+    <TitleContent><MudText Typo="Typo.h6">Agent API Key mới (Chỉ hiển thị 1 lần)</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField Value="_rotatedKey" ReadOnly="true" Variant="Variant.Outlined" Label="X-Api-Key" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Outlined" OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.copyToClipboard", _rotatedKey))">Sao chép</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => _showKeyDialog = false)">Đóng</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Device? _device;
+    private Device _editDevice = new();
+    private DeviceProfile _editProfile = new();
+    private List<Location> _locations = [];
+    private Dictionary<string, double> _latestMetrics = new();
+    private string _fullLocationPath = string.Empty;
+    private bool _canEdit;
+    private string _currentUserName = "qtm";
+    private string _currentRole = AppRoles.QTM;
+
+    private bool _showAddMaintDialog;
+    private MaintenanceLog _newMaint = new();
+    private DateTime? _maintDate = DateTime.Today;
+
+    private bool _showKeyDialog;
+    private string _rotatedKey = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _canEdit = user.IsInRole(AppRoles.Admin) || user.IsInRole(AppRoles.QTM);
+        _currentUserName = user.Identity?.Name ?? "qtm";
+        _currentRole = user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : user.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
+
+        _locations = await LocationSvc.GetAllAsync();
+        await LoadDeviceAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _device is not null)
+        {
+            await RenderPerfChartsAsync();
+        }
+    }
+
+    private async Task LoadDeviceAsync()
+    {
+        _device = await DeviceSvc.GetDeviceDetailAsync(Id);
+        if (_device is null) return;
+
+        var locMap = _locations.ToDictionary(l => l.Id);
+        _fullLocationPath = LocationService.BuildFullPath(_device.LocationId, locMap);
+        _latestMetrics = await DeviceSvc.GetLatestMetricsMapAsync(Id);
+
+        _editDevice = new Device
+        {
+            Id = _device.Id,
+            AssetCode = _device.AssetCode,
+            Name = _device.Name,
+            DeviceType = _device.DeviceType,
+            LocationId = _device.LocationId,
+            IpAddress = _device.IpAddress,
+            MacAddress = _device.MacAddress,
+            MonitoringMode = _device.MonitoringMode,
+            TemplateId = _device.TemplateId,
+            AssetStatus = _device.AssetStatus,
+            IsRootGateway = _device.IsRootGateway,
+            PosX = _device.PosX,
+            PosY = _device.PosY
+        };
+
+        var p = _device.Profile ?? new DeviceProfile { DeviceId = _device.Id };
+        _editProfile = new DeviceProfile
+        {
+            DeviceId = p.DeviceId,
+            Manufacturer = p.Manufacturer,
+            Model = p.Model,
+            SerialNumber = p.SerialNumber,
+            HardwareSpec = p.HardwareSpec,
+            OsOrFirmware = p.OsOrFirmware,
+            PurchaseDate = p.PurchaseDate,
+            HandoverDate = p.HandoverDate,
+            WarrantyExpiryDate = p.WarrantyExpiryDate,
+            AssignedDepartment = p.AssignedDepartment,
+            AssignedPerson = p.AssignedPerson,
+            OriginCountry = p.OriginCountry,
+            OriginalValue = p.OriginalValue,
+            TechnicalNotes = p.TechnicalNotes
+        };
+    }
+
+    private async Task OnTabChangedAsync(int idx)
+    {
+        if (idx == 0)
+        {
+            await Task.Delay(50);
+            await RenderPerfChartsAsync();
+        }
+    }
+
+    private async Task RenderPerfChartsAsync()
+    {
+        try
+        {
+            var ping = await DeviceSvc.GetRecentMetricsAsync(Id, MetricKeys.PingRttMs, 24, 60);
+            await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart",
+                "chart-dev-ping",
+                ping.Select(s => s.TimestampUtc.ToLocalTime().ToString("HH:mm")).ToArray(),
+                new[] { new { name = "Ping RTT", color = "#38BDF8", area = true, values = ping.Select(s => s.Value).ToArray() } },
+                "ms", ThemeState.IsDarkMode);
+
+            var cpu = await DeviceSvc.GetRecentMetricsAsync(Id, MetricKeys.CpuPercent, 24, 60);
+            var ram = await DeviceSvc.GetRecentMetricsAsync(Id, MetricKeys.RamPercent, 24, 60);
+            var disk = await DeviceSvc.GetRecentMetricsAsync(Id, MetricKeys.DiskMaxPercent, 24, 60);
+            var labels = (cpu.Count > 0 ? cpu : ram).Select(s => s.TimestampUtc.ToLocalTime().ToString("HH:mm")).ToArray();
+
+            await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart",
+                "chart-dev-resources",
+                labels,
+                new object[]
+                {
+                    new { name = "CPU %", color = "#38BDF8", area = true, values = cpu.Select(s => s.Value).ToArray() },
+                    new { name = "RAM %", color = "#818CF8", area = false, values = ram.Select(s => s.Value).ToArray() },
+                    new { name = "Ổ đĩa %", color = "#F59E0B", area = false, values = disk.Select(s => s.Value).ToArray() }
+                },
+                "%", ThemeState.IsDarkMode);
+        }
+        catch { /* ignore */ }
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        await DeviceSvc.SaveDeviceAsync(_editDevice, _editProfile, null, false, _currentUserName, _currentRole);
+        Snackbar.Add("Đã lưu Lý lịch thiết bị BM.VP.03.04/03.", Severity.Success);
+        await LoadDeviceAsync();
+    }
+
+    private async Task ToggleMaintenanceAsync()
+    {
+        if (_device is null) return;
+        var enable = _device.OperationalStatus != OperationalStatus.Maintenance;
+        await DeviceSvc.ToggleMaintenanceModeAsync(Id, enable, _currentUserName, _currentRole);
+        Snackbar.Add(enable ? "Đã bật chế độ Bảo trì." : "Đã tắt chế độ Bảo trì.", Severity.Info);
+        await LoadDeviceAsync();
+    }
+
+    private async Task RotateAgentKeyAsync()
+    {
+        _rotatedKey = await DeviceSvc.RotateAgentKeyAsync(Id, _currentUserName, _currentRole);
+        _showKeyDialog = true;
+    }
+
+    private async Task SaveMaintenanceAsync()
+    {
+        _newMaint.PerformedDate = _maintDate ?? DateTime.Today;
+        await OpsSvc.SaveMaintenanceLogAsync(_newMaint, _currentUserName, _currentRole);
+        _showAddMaintDialog = false;
+        Snackbar.Add("Đã ghi nhận nhật ký bảo trì BM/02.", Severity.Success);
+        await LoadDeviceAsync();
+    }
+
+    private async Task CreateTicketFromAlertAsync(int alertId)
+    {
+        var t = await OpsSvc.CreateTicketFromAlertAsync(alertId, _currentUserName, _currentRole);
+        Snackbar.Add($"Đã tạo phiếu sự cố {t.TicketCode}.", Severity.Success);
+        Nav.NavigateTo("/incidents");
+    }
+
+    private static Color GetOpColor(OperationalStatus s) => s switch
+    {
+        OperationalStatus.Online => Color.Success,
+        OperationalStatus.Warning => Color.Warning,
+        OperationalStatus.Critical => Color.Error,
+        OperationalStatus.Maintenance => Color.Info,
+        _ => Color.Default
+    };
+}

@@ -1,0 +1,61 @@
+<MudNavMenu Dense="true" Class="pt-2">
+    <div class="nav-section-title">GIÁM SÁT VẬN HÀNH (NOC)</div>
+    <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">
+        Tổng quan hệ thống
+    </MudNavLink>
+    <MudNavLink Href="/noc" Icon="@Icons.Material.Filled.MonitorHeart">
+        Màn hình trực NOC
+    </MudNavLink>
+    <MudNavLink Href="/topology" Icon="@Icons.Material.Filled.Hub">
+        Sơ đồ mạng (Topology)
+    </MudNavLink>
+    <MudNavLink Href="/alerts" Icon="@Icons.Material.Filled.WarningAmber">
+        <div class="d-flex justify-space-between align-center" style="width:100%;">
+            <span>Cảnh báo nóng</span>
+            @if (OpenAlertCount > 0)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled">@OpenAlertCount</MudChip>
+            }
+        </div>
+    </MudNavLink>
+
+    <MudDivider Class="my-2" />
+    <div class="nav-section-title">TÀI SẢN &amp; QT.VP.03.04</div>
+    <MudNavLink Href="/devices" Icon="@Icons.Material.Filled.Dns">
+        Danh mục &amp; Lý lịch (BM/01, 03)
+    </MudNavLink>
+    <MudNavLink Href="/incidents" Icon="@Icons.Material.Filled.ConfirmationNumber">
+        Phiếu xử lý sự cố (BM/04)
+    </MudNavLink>
+    <MudNavLink Href="/maintenance" Icon="@Icons.Material.Filled.BuildCircle">
+        Bảo trì định kỳ (BM/02)
+    </MudNavLink>
+    <MudNavLink Href="/reports" Icon="@Icons.Material.Filled.FileDownload">
+        Xuất biểu mẫu Excel / PDF
+    </MudNavLink>
+
+    <AuthorizeView Policy="@AppPolicies.Operator">
+        <MudDivider Class="my-2" />
+        <div class="nav-section-title">PHÁT HIỆN &amp; CẤU HÌNH</div>
+        <MudNavLink Href="/discovery" Icon="@Icons.Material.Filled.Radar">
+            <div class="d-flex justify-space-between align-center" style="width:100%;">
+                <span>Phát hiện thiết bị</span>
+                @if (PendingDiscoveryCount > 0)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Filled">@PendingDiscoveryCount</MudChip>
+                }
+            </div>
+        </MudNavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Policy="@AppPolicies.Administrator">
+        <MudNavLink Href="/settings" Icon="@Icons.Material.Filled.AdminPanelSettings">
+            Cài đặt &amp; Phân quyền
+        </MudNavLink>
+    </AuthorizeView>
+</MudNavMenu>
+
+@code {
+    [Parameter] public int OpenAlertCount { get; set; }
+    [Parameter] public int PendingDiscoveryCount { get; set; }
+}

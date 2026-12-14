@@ -1,9 +1,143 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject UiThemeState ThemeState
+@inject DashboardQueryService DashboardSvc
+@inject ISimulationController SimController
+@inject IMonitoringEventBus EventBus
+@inject NavigationManager Nav
 
-@Body
+<MudThemeProvider Theme="CampusTheme.Theme" IsDarkMode="@ThemeState.IsDarkMode" />
+<MudPopoverProvider />
+<MudDialogProvider MaxWidth="MaxWidth.Medium" FullWidth="true" />
+<MudSnackbarProvider />
 
-<div id="blazor-error-ui">
-    An unhandled error has occurred.
-    <a href="" class="reload">Reload</a>
-    <a class="dismiss">🗙</a>
-</div>
+<MudLayout>
+    <MudAppBar Elevation="1" Dense="true" Color="Color.Dark">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleDrawer" />
+
+        <div class="d-flex align-center gap-2 ml-1">
+            <span class="live-dot" title="SignalR Real-Time kết nối"></span>
+            <MudText Typo="Typo.subtitle1" Style="font-weight:700;letter-spacing:0.01em;">Smart Campus NOC</MudText>
+        </div>
+
+        @if (_isLabMode)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" Class="ml-3"
+                     Icon="@Icons.Material.Filled.Science">
+                Lab Mode
+            </MudChip>
+        }
+
+        <MudSpacer />
+
+        <MudTooltip Text="Chế độ màn hình NOC (Fullscreen)">
+            <MudIconButton Icon="@Icons.Material.Filled.Tv" Color="Color.Inherit" Href="/noc" />
+        </MudTooltip>
+
+        <MudTooltip Text="Cảnh báo nguyên nhân gốc đang mở">
+            <MudBadge Content="@_openAlertCount" Visible="@(_openAlertCount > 0)" Color="Color.Error" Overlap="true" Class="mx-1">
+                <MudIconButton Icon="@Icons.Material.Filled.NotificationsActive" Color="@(_openAlertCount > 0 ? Color.Error : Color.Inherit)" Href="/alerts" />
+            </MudBadge>
+        </MudTooltip>
+
+        <MudTooltip Text="@(ThemeState.IsDarkMode ? "Chuyển sang giao diện Sáng" : "Chuyển sang chế độ Dark NOC")">
+            <MudIconButton Icon="@(ThemeState.IsDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                           Color="Color.Inherit" OnClick="ToggleTheme" />
+        </MudTooltip>
+
+        <AuthorizeView>
+            <Authorized>
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Class="ml-2">
+                    <ActivatorContent>
+                        <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.AccountCircle"
+                                   EndIcon="@Icons.Material.Filled.ArrowDropDown">
+                            <span class="d-none d-sm-inline">@context.User.Identity?.Name</span>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Filled" Class="ml-2">
+                                @GetRoleLabel(context.User)
+                            </MudChip>
+                        </MudButton>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <MudMenuItem Disabled="true">
+                            <MudText Typo="Typo.caption">Vai trò: @GetRoleLabel(context.User)</MudText>
+                        </MudMenuItem>
+                        <MudDivider />
+                        <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))">
+                            Đăng xuất
+                        </MudMenuItem>
+                    </ChildContent>
+                </MudMenu>
+            </Authorized>
+        </AuthorizeView>
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_drawerOpen" Elevation="2" ClipMode="DrawerClipMode.Always" Variant="DrawerVariant.Responsive">
+        <NavMenu PendingDiscoveryCount="@_pendingDiscoveryCount" OpenAlertCount="@_openAlertCount" />
+    </MudDrawer>
+
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-4 px-4">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private bool _drawerOpen = true;
+    private int _openAlertCount;
+    private int _pendingDiscoveryCount;
+    private bool _isLabMode;
+    private bool _disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ThemeState.OnChanged += HandleThemeChanged;
+        EventBus.OnEvent += HandleMonitoringEvent;
+        await RefreshHeaderStatsAsync();
+    }
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+    private void ToggleTheme() => ThemeState.Toggle();
+    private void HandleThemeChanged() => InvokeAsync(StateHasChanged);
+
+    private void HandleMonitoringEvent(MonitoringUpdateEvent evt)
+    {
+        if (_disposed) return;
+        if (evt.EventType is "Alert" or "Simulation" or "Discovery" or "Topology")
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await RefreshHeaderStatsAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async Task RefreshHeaderStatsAsync()
+    {
+        try
+        {
+            var summary = await DashboardSvc.GetSummaryAsync();
+            _openAlertCount = summary.OpenRootAlertsCount;
+            _pendingDiscoveryCount = summary.PendingDiscoveriesCount;
+            _isLabMode = await SimController.IsEnabledAsync();
+        }
+        catch { /* ignore transient during shutdown */ }
+    }
+
+    private static string GetRoleLabel(ClaimsPrincipal user)
+    {
+        if (user.IsInRole(AppRoles.Admin)) return "Admin";
+        if (user.IsInRole(AppRoles.QTM)) return "QTM";
+        if (user.IsInRole(AppRoles.LanhDao)) return "Lãnh đạo";
+        return "User";
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ThemeState.OnChanged -= HandleThemeChanged;
+        EventBus.OnEvent -= HandleMonitoringEvent;
+    }
+}

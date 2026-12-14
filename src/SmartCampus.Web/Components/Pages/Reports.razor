@@ -1,0 +1,147 @@
+@page "/reports"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@inject LocationService LocationSvc
+@inject DeviceAssetService DeviceSvc
+@inject IJSRuntime JS
+
+<PageTitle>Xuất Biểu mẫu QT.VP.03.04 — Smart Campus Monitor</PageTitle>
+
+<div class="mb-4">
+    <MudText Typo="Typo.h5" Style="font-weight:700;">Trung tâm Xuất Biểu mẫu Chuẩn QT.VP.03.04</MudText>
+    <MudText Typo="Typo.caption" Color="Color.Secondary">
+        Xuất trực tiếp Excel (.xlsx — ClosedXML) và PDF (.pdf — QuestPDF chuẩn tiếng Việt có khung chữ ký) cho Ban Giám hiệu &amp; Thanh tra
+    </MudText>
+</div>
+
+<MudGrid Spacing="3">
+    <!-- BM/01 -->
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="2" Class="pa-5" Style="border-radius:12px;height:100%;">
+            <MudChip T="string" Size="Size.Small" Color="Color.Primary">BM.VP.03.04/01</MudChip>
+            <MudText Typo="Typo.h6" Class="mt-2" Style="font-weight:700;">Danh mục Quản lý Thiết bị CNTT</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                Xuất toàn bộ danh sách thiết bị theo mã PL.VP.03.04/01, vị trí, thông số, đơn vị quản lý và trạng thái vận hành.
+            </MudText>
+
+            <MudSelect T="int?" @bind-Value="_bm01LocationId" Label="Lọc theo Tòa nhà / Tầng / Phòng (tùy chọn)"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-4">
+                @foreach (var l in _locations)
+                {
+                    <MudSelectItem T="int?" Value="@l.Id">@l.Code — @l.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            <div class="d-flex gap-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TableChart"
+                           OnClick="@(() => Download($"/api/exports/bm01/excel{(_bm01LocationId.HasValue ? $"?locationId={_bm01LocationId}" : "")}"))">
+                    Tải Excel (.xlsx)
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                           OnClick="@(() => Download($"/api/exports/bm01/pdf{(_bm01LocationId.HasValue ? $"?locationId={_bm01LocationId}" : "")}"))">
+                    Tải PDF (.pdf)
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+    <!-- BM/02 -->
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="2" Class="pa-5" Style="border-radius:12px;height:100%;">
+            <MudChip T="string" Size="Size.Small" Color="Color.Info">BM.VP.03.04/02</MudChip>
+            <MudText Typo="Typo.h6" Class="mt-2" Style="font-weight:700;">Bảng Theo dõi Sử dụng, Bảo trì, Sửa chữa, Nâng cấp</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                Thống kê chi tiết lịch sử kiểm tra định kỳ, thay thế linh kiện, chi phí và người thực hiện.
+            </MudText>
+
+            <MudSelect T="int?" @bind-Value="_bm02DeviceId" Label="Lọc theo Thiết bị (để trống = tất cả)"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-4">
+                @foreach (var d in _devices)
+                {
+                    <MudSelectItem T="int?" Value="@d.Id">@d.AssetCode — @d.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            <div class="d-flex gap-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TableChart"
+                           OnClick="@(() => Download($"/api/exports/bm02/excel{(_bm02DeviceId.HasValue ? $"?deviceId={_bm02DeviceId}" : "")}"))">
+                    Tải Excel (.xlsx)
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                           OnClick="@(() => Download($"/api/exports/bm02/pdf{(_bm02DeviceId.HasValue ? $"?deviceId={_bm02DeviceId}" : "")}"))">
+                    Tải PDF (.pdf)
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+    <!-- BM/03 -->
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="2" Class="pa-5" Style="border-radius:12px;height:100%;">
+            <MudChip T="string" Size="Size.Small" Color="Color.Secondary">BM.VP.03.04/03</MudChip>
+            <MudText Typo="Typo.h6" Class="mt-2" Style="font-weight:700;">Phiếu Lý lịch Thiết bị CNTT</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                Xuất hồ sơ lý lịch chi tiết của một thiết bị cụ thể (cấu hình, serial, bảo hành, lịch sử sửa chữa/nâng cấp).
+            </MudText>
+
+            <MudSelect T="int" @bind-Value="_bm03DeviceId" Label="Chọn Thiết bị xuất Lý lịch"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4">
+                @foreach (var d in _devices)
+                {
+                    <MudSelectItem Value="@d.Id">@d.AssetCode — @d.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            <div class="d-flex gap-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TableChart"
+                           Disabled="@(_bm03DeviceId == 0)"
+                           OnClick="@(() => Download($"/api/exports/bm03/{_bm03DeviceId}/excel"))">
+                    Tải Excel (.xlsx)
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                           Disabled="@(_bm03DeviceId == 0)"
+                           OnClick="@(() => Download($"/api/exports/bm03/{_bm03DeviceId}/pdf"))">
+                    Tải PDF (.pdf)
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+    <!-- BM/04 -->
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="2" Class="pa-5" Style="border-radius:12px;height:100%;">
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning">BM.VP.03.04/04</MudChip>
+            <MudText Typo="Typo.h6" Class="mt-2" Style="font-weight:700;">Phiếu Theo dõi &amp; Xử lý Sự cố Thiết bị</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                Tổng hợp toàn bộ các sự cố đã tiếp nhận, phân tích nguyên nhân gốc (Root Cause) và kết quả khắc phục.
+            </MudText>
+
+            <div class="d-flex gap-2 mt-8">
+                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TableChart"
+                           OnClick="@(() => Download("/api/exports/bm04/excel"))">
+                    Tải Excel (.xlsx)
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                           OnClick="@(() => Download("/api/exports/bm04/pdf"))">
+                    Tải PDF (.pdf)
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<Location> _locations = [];
+    private List<Device> _devices = [];
+    private int? _bm01LocationId;
+    private int? _bm02DeviceId;
+    private int _bm03DeviceId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _locations = await LocationSvc.GetAllAsync();
+        _devices = await DeviceSvc.GetDevicesAsync();
+        _bm03DeviceId = _devices.FirstOrDefault()?.Id ?? 0;
+    }
+
+    private Task Download(string url) => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", url).AsTask();
+}

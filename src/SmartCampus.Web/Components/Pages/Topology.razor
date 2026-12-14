@@ -1,0 +1,414 @@
+@page "/topology"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@implements IAsyncDisposable
+@inject TopologyService TopologySvc
+@inject LocationService LocationSvc
+@inject DeviceAssetService DeviceSvc
+@inject ISimulationController SimController
+@inject IMonitoringEventBus EventBus
+@inject UiThemeState ThemeState
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Sơ đồ mạng (Network Topology) — Smart Campus Monitor</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+    <div>
+        <MudText Typo="Typo.h5" Style="font-weight:700;">Sơ đồ mạng Tương tác (Network Topology)</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">
+            Kéo-thả lưu tọa độ tự động · Nhấp nút để xem thông số nóng &amp; khoanh vùng BFS · Cập nhật băng thông real-time
+        </MudText>
+    </div>
+
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudSelect T="int?" Value="_filterLocationId" ValueChanged="OnLocationFilterChanged" Label="Lọc Tòa / Tầng / Phòng"
+                   Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Style="min-width:210px;" Clearable="true">
+            @foreach (var loc in _locations)
+            {
+                <MudSelectItem T="int?" Value="@loc.Id">@GetLocIndent(loc.Type) @loc.Name</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
+            <MudIconButton Icon="@Icons.Material.Filled.ZoomIn" OnClick="@(() => ZoomAsync(1.2))" title="Phóng to" />
+            <MudIconButton Icon="@Icons.Material.Filled.ZoomOut" OnClick="@(() => ZoomAsync(0.8))" title="Thu nhỏ" />
+            <MudIconButton Icon="@Icons.Material.Filled.CenterFocusStrong" OnClick="FitCanvasAsync" title="Vừa khung nhìn" />
+            <MudIconButton Icon="@Icons.Material.Filled.AutoGraph" OnClick="AutoLayoutAsync" title="Tự sắp xếp phân cấp" />
+        </MudButtonGroup>
+
+        <AuthorizeView Policy="@AppPolicies.Operator">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.AddLink" OnClick="@(() => _showAddLinkDialog = true)">
+                Nối liên kết
+            </MudButton>
+            @if (_isLabMode)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Restore" OnClick="ResetLabFaultsAsync">
+                    Khôi phục Lab
+                </MudButton>
+            }
+        </AuthorizeView>
+    </div>
+</div>
+
+<!-- Legend bar -->
+<div class="d-flex flex-wrap gap-3 align-center mb-2" style="font-size:12px;">
+    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;background:#10B981;display:inline-block;"></span> Online</span>
+    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;background:#F59E0B;display:inline-block;"></span> Warning</span>
+    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;background:#EF4444;display:inline-block;"></span> Critical (Nguyên nhân gốc - Nhấp nháy)</span>
+    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;border:2px dashed #FB923C;display:inline-block;"></span> Bị cô lập (Suppressed BFS)</span>
+    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;background:#3B82F6;display:inline-block;"></span> Đang bảo trì</span>
+    <span class="d-flex align-center gap-1 ml-2"><span style="width:18px;height:3px;background:#10B981;display:inline-block;"></span> Cáp quang (Fiber)</span>
+    <span class="d-flex align-center gap-1"><span style="width:18px;height:2px;background:#38BDF8;display:inline-block;"></span> Ethernet</span>
+</div>
+
+<MudGrid Spacing="2">
+    <MudItem xs="12" lg="@(_selectedNode is not null || _selectedEdge is not null ? 9 : 12)">
+        <div class="topology-canvas-shell">
+            <!-- Isolated div: Blazor never renders child nodes inside #topology-canvas -->
+            <div id="topology-canvas"></div>
+        </div>
+    </MudItem>
+
+    @if (_selectedNode is not null)
+    {
+        <MudItem xs="12" lg="3">
+            <MudPaper Elevation="3" Class="pa-4" Style="border-radius:12px;height:100%;">
+                <div class="d-flex justify-space-between align-start">
+                    <div>
+                        <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(_selectedNode.Status)">
+                            @_selectedNode.Status
+                        </MudChip>
+                        <MudText Typo="Typo.h6" Class="mt-1" Style="font-weight:700;">@_selectedNode.AssetCode</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@_selectedNode.Name</MudText>
+                    </div>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _selectedNode = null)" />
+                </div>
+
+                <MudDivider Class="my-3" />
+
+                <div class="d-flex flex-column gap-2" style="font-size:13px;">
+                    <div><strong>Loại:</strong> @_selectedNode.DeviceType</div>
+                    <div><strong>IP:</strong> <span class="tabular-nums">@_selectedNode.IpAddress</span></div>
+                    <div><strong>Vị trí:</strong> @_selectedNode.LocationName</div>
+                    <div><strong>Chi tiết trạng thái:</strong> @_selectedNode.StatusDetail</div>
+                </div>
+
+                <MudGrid Spacing="2" Class="my-3">
+                    <MudItem xs="4">
+                        <MudPaper Outlined="true" Class="pa-2 text-center">
+                            <MudText Typo="Typo.caption">Ping</MudText>
+                            <MudText Typo="Typo.subtitle2" Class="tabular-nums">@(_selectedNode.LatestPingMs.HasValue ? $"{_selectedNode.LatestPingMs}ms" : "—")</MudText>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="4">
+                        <MudPaper Outlined="true" Class="pa-2 text-center">
+                            <MudText Typo="Typo.caption">CPU</MudText>
+                            <MudText Typo="Typo.subtitle2" Class="tabular-nums">@(_selectedNode.LatestCpuPercent.HasValue ? $"{_selectedNode.LatestCpuPercent}%" : "—")</MudText>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="4">
+                        <MudPaper Outlined="true" Class="pa-2 text-center">
+                            <MudText Typo="Typo.caption">RAM</MudText>
+                            <MudText Typo="Typo.subtitle2" Class="tabular-nums">@(_selectedNode.LatestRamPercent.HasValue ? $"{_selectedNode.LatestRamPercent}%" : "—")</MudText>
+                        </MudPaper>
+                    </MudItem>
+                </MudGrid>
+
+                <div class="d-flex flex-column gap-2 mt-3">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                               Href="@($"/devices/{_selectedNode.Id}")" StartIcon="@Icons.Material.Filled.Description">
+                        Mở Lý lịch (BM/03) &amp; Hiệu năng
+                    </MudButton>
+
+                    <AuthorizeView Policy="@AppPolicies.Operator">
+                        @{
+                            var isMaint = _selectedNode.Status == "Maintenance";
+                        }
+                        <MudButton Variant="Variant.Outlined" Color="Color.Info" FullWidth="true"
+                                   OnClick="@(() => ToggleMaintenanceAsync(_selectedNode.Id, !isMaint))">
+                            @(isMaint ? "Tắt chế độ Bảo trì" : "Bật chế độ Bảo trì")
+                        </MudButton>
+
+                        @if (_isLabMode)
+                        {
+                            var isForcedDown = SimController.GetForcedDownDeviceIds().Contains(_selectedNode.Id);
+                            <MudButton Variant="Variant.Filled" Color="@(isForcedDown ? Color.Success : Color.Error)" FullWidth="true"
+                                       StartIcon="@(isForcedDown ? Icons.Material.Filled.Power : Icons.Material.Filled.PowerOff)"
+                                       OnClick="@(() => ToggleSimOutageAsync(_selectedNode.Id, !isForcedDown))">
+                                @(isForcedDown ? "Khôi phục kết nối (Lab)" : "Mô phỏng mất kết nối (Lab)")
+                            </MudButton>
+                        }
+                    </AuthorizeView>
+                </div>
+            </MudPaper>
+        </MudItem>
+    }
+    else if (_selectedEdge is not null)
+    {
+        <MudItem xs="12" lg="3">
+            <MudPaper Elevation="3" Class="pa-4" Style="border-radius:12px;">
+                <div class="d-flex justify-space-between align-center">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:700;">Chi tiết Liên kết</MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _selectedEdge = null)" />
+                </div>
+                <MudDivider Class="my-2" />
+                <div class="d-flex flex-column gap-2" style="font-size:13px;">
+                    <div><strong>Loại cáp:</strong> @_selectedEdge.LinkType (@_selectedEdge.BandwidthMbps Mbps)</div>
+                    <div><strong>Cổng:</strong> @_selectedEdge.SourcePort ↔ @_selectedEdge.TargetPort</div>
+                    <div><strong>Lưu lượng:</strong> <span class="tabular-nums">@_selectedEdge.Label</span></div>
+                    <div><strong>Trạng thái:</strong> @_selectedEdge.Status</div>
+                </div>
+                <AuthorizeView Policy="@AppPolicies.Operator">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" FullWidth="true" Class="mt-4"
+                               StartIcon="@Icons.Material.Filled.LinkOff" OnClick="@(() => DeleteSelectedLinkAsync(_selectedEdge.Id))">
+                        Xóa liên kết này
+                    </MudButton>
+                </AuthorizeView>
+            </MudPaper>
+        </MudItem>
+    }
+</MudGrid>
+
+<!-- Dialog Add Link -->
+<MudDialog @bind-Visible="_showAddLinkDialog">
+    <TitleContent><MudText Typo="Typo.h6">Tạo liên kết Topology mới</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int" @bind-Value="_newLinkSourceId" Label="Thiết bị nguồn (Cha)" Variant="Variant.Outlined" Dense="true">
+                    @foreach (var n in _graph.Nodes)
+                    {
+                        <MudSelectItem Value="@n.Id">@n.AssetCode — @n.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int" @bind-Value="_newLinkTargetId" Label="Thiết bị đích (Con)" Variant="Variant.Outlined" Dense="true">
+                    @foreach (var n in _graph.Nodes)
+                    {
+                        <MudSelectItem Value="@n.Id">@n.AssetCode — @n.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6">
+                <MudTextField @bind-Value="_newLinkSrcPort" Label="Cổng nguồn (VD: Gi1/0/5)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudTextField @bind-Value="_newLinkDstPort" Label="Cổng đích (VD: SFP1)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudSelect T="LinkType" @bind-Value="_newLinkType" Label="Loại đường truyền" Variant="Variant.Outlined" Dense="true">
+                    @foreach (LinkType lt in Enum.GetValues<LinkType>())
+                    {
+                        <MudSelectItem Value="@lt">@lt</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="_newLinkBandwidth" Label="Băng thông (Mbps)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="10" Max="100000" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showAddLinkDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateLinkAsync">Lưu liên kết</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private TopologyGraphDto _graph = new([], []);
+    private List<Location> _locations = [];
+    private int? _filterLocationId;
+    private TopologyNodeDto? _selectedNode;
+    private TopologyEdgeDto? _selectedEdge;
+    private bool _isLabMode;
+    private bool _canEdit;
+    private bool _canvasReady;
+    private bool _disposed;
+    private DotNetObjectReference<Topology>? _dotNetRef;
+
+    private bool _showAddLinkDialog;
+    private int _newLinkSourceId;
+    private int _newLinkTargetId;
+    private string _newLinkSrcPort = "Gi0/1";
+    private string _newLinkDstPort = "Uplink";
+    private LinkType _newLinkType = LinkType.Ethernet;
+    private int _newLinkBandwidth = 1000;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _canEdit = user.IsInRole(AppRoles.Admin) || user.IsInRole(AppRoles.QTM);
+        _locations = await LocationSvc.GetAllAsync();
+        _isLabMode = await SimController.IsEnabledAsync();
+        _graph = await TopologySvc.GetGraphAsync(_filterLocationId);
+        if (_graph.Nodes.Count >= 2)
+        {
+            _newLinkSourceId = _graph.Nodes[0].Id;
+            _newLinkTargetId = _graph.Nodes[1].Id;
+        }
+
+        ThemeState.OnChanged += OnThemeChanged;
+        EventBus.OnEvent += OnMonitoringEvent;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _dotNetRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("SmartCampusTopology.init", "topology-canvas", _graph, _dotNetRef, ThemeState.IsDarkMode, _canEdit);
+            _canvasReady = true;
+        }
+    }
+
+    [JSInvokable]
+    public void OnNodeSelected(int deviceId)
+    {
+        _selectedEdge = null;
+        _selectedNode = _graph.Nodes.FirstOrDefault(n => n.Id == deviceId);
+        InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public void OnEdgeSelected(int linkId)
+    {
+        _selectedNode = null;
+        _selectedEdge = _graph.Edges.FirstOrDefault(e => e.Id == linkId);
+        InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnNodePositionChanged(int deviceId, double x, double y)
+    {
+        if (!_canEdit) return;
+        await TopologySvc.SaveNodePositionAsync(deviceId, x, y);
+    }
+
+    private async Task OnLocationFilterChanged(int? locationId)
+    {
+        _filterLocationId = locationId;
+        _selectedNode = null;
+        _selectedEdge = null;
+        await RefreshCanvasDeltaAsync(fitAfter: true);
+    }
+
+    private async Task RefreshCanvasDeltaAsync(bool fitAfter = false)
+    {
+        if (_disposed || !_canvasReady) return;
+        try
+        {
+            _graph = await TopologySvc.GetGraphAsync(_filterLocationId);
+            _isLabMode = await SimController.IsEnabledAsync();
+
+            if (_selectedNode is not null)
+                _selectedNode = _graph.Nodes.FirstOrDefault(n => n.Id == _selectedNode.Id);
+            if (_selectedEdge is not null)
+                _selectedEdge = _graph.Edges.FirstOrDefault(e => e.Id == _selectedEdge.Id);
+
+            await JS.InvokeVoidAsync("SmartCampusTopology.updateDelta", "topology-canvas", _graph, ThemeState.IsDarkMode);
+            if (fitAfter)
+                await JS.InvokeVoidAsync("SmartCampusTopology.fit", "topology-canvas");
+            StateHasChanged();
+        }
+        catch { /* ignore circuit teardown */ }
+    }
+
+    private void OnThemeChanged() => _ = InvokeAsync(() => RefreshCanvasDeltaAsync());
+
+    private void OnMonitoringEvent(MonitoringUpdateEvent evt)
+    {
+        if (_disposed || !_canvasReady) return;
+        if (evt.EventType is "Topology" or "Alert" or "DeviceStatus" or "Simulation")
+        {
+            _ = InvokeAsync(() => RefreshCanvasDeltaAsync());
+        }
+    }
+
+    private Task ZoomAsync(double factor) => JS.InvokeVoidAsync("SmartCampusTopology.zoom", "topology-canvas", factor).AsTask();
+    private Task FitCanvasAsync() => JS.InvokeVoidAsync("SmartCampusTopology.fit", "topology-canvas").AsTask();
+    private Task AutoLayoutAsync() => JS.InvokeVoidAsync("SmartCampusTopology.autoLayout", "topology-canvas").AsTask();
+
+    private async Task CreateLinkAsync()
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        var (ok, err) = await TopologySvc.AddLinkAsync(_newLinkSourceId, _newLinkTargetId, _newLinkSrcPort, _newLinkDstPort,
+            _newLinkType, _newLinkBandwidth, user.Identity?.Name ?? "qtm", GetRole(user));
+        if (!ok)
+        {
+            Snackbar.Add(err ?? "Không tạo được liên kết.", Severity.Error);
+            return;
+        }
+        _showAddLinkDialog = false;
+        Snackbar.Add("Đã thêm liên kết Topology.", Severity.Success);
+        await RefreshCanvasDeltaAsync();
+    }
+
+    private async Task DeleteSelectedLinkAsync(int linkId)
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        await TopologySvc.DeleteLinkAsync(linkId, user.Identity?.Name ?? "qtm", GetRole(user));
+        _selectedEdge = null;
+        Snackbar.Add("Đã xóa liên kết.", Severity.Info);
+        await RefreshCanvasDeltaAsync();
+    }
+
+    private async Task ToggleMaintenanceAsync(int deviceId, bool enable)
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        await DeviceSvc.ToggleMaintenanceModeAsync(deviceId, enable, user.Identity?.Name ?? "qtm", GetRole(user));
+        Snackbar.Add(enable ? "Đã bật chế độ Bảo trì (tạm dừng cảnh báo)." : "Đã tắt chế độ Bảo trì.", Severity.Info);
+        await RefreshCanvasDeltaAsync();
+    }
+
+    private async Task ToggleSimOutageAsync(int deviceId, bool isDown)
+    {
+        await SimController.InjectDeviceOutageAsync(deviceId, isDown);
+        Snackbar.Add(isDown ? "Đã tiêm sự cố mất kết nối — BFS đang khoanh vùng!" : "Đã khôi phục kết nối mô phỏng.",
+            isDown ? Severity.Warning : Severity.Success);
+    }
+
+    private async Task ResetLabFaultsAsync()
+    {
+        await SimController.ResetAllFaultsAsync();
+        Snackbar.Add("Đã khôi phục toàn bộ nút mô phỏng.", Severity.Success);
+    }
+
+    private static Color GetStatusColor(string status) => status switch
+    {
+        "Online" => Color.Success,
+        "Warning" or "Suppressed" => Color.Warning,
+        "Critical" => Color.Error,
+        "Maintenance" => Color.Info,
+        _ => Color.Default
+    };
+
+    private static string GetLocIndent(LocationType type) => type switch
+    {
+        LocationType.School => "🏫",
+        LocationType.Building => "  🏢",
+        LocationType.Floor => "    📐",
+        LocationType.Room => "      🚪",
+        _ => ""
+    };
+
+    private static string GetRole(ClaimsPrincipal u) =>
+        u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : u.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        ThemeState.OnChanged -= OnThemeChanged;
+        EventBus.OnEvent -= OnMonitoringEvent;
+        try
+        {
+            if (_canvasReady)
+                await JS.InvokeVoidAsync("SmartCampusTopology.dispose", "topology-canvas");
+        }
+        catch { /* circuit already closed */ }
+        _dotNetRef?.Dispose();
+    }
+}

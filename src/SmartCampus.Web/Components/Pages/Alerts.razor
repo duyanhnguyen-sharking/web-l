@@ -1,0 +1,162 @@
+@page "/alerts"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@implements IDisposable
+@inject OperationsService OpsSvc
+@inject IMonitoringEventBus EventBus
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Cảnh báo Sự cố — Smart Campus Monitor</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Style="font-weight:700;">Cảnh báo Hệ thống (Real-time &amp; Phân cấp BFS)</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">
+            Tự động nén cảnh báo thứ cấp khi nút cha mất kết nối · 1-click lập phiếu sự cố BM.VP.03.04/04
+        </MudText>
+    </div>
+
+    <div class="d-flex align-center gap-3">
+        <MudSwitch T="bool" Value="_includeResolved" ValueChanged="OnToggleResolvedAsync" Color="Color.Primary" Label="Hiện cả đã phục hồi (Resolved)" />
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="LoadAlertsAsync" />
+    </div>
+</div>
+
+<MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
+    <MudTable Items="_alerts" Dense="true" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Mức độ</MudTh>
+            <MudTh>Trạng thái / BFS</MudTh>
+            <MudTh>Thiết bị</MudTh>
+            <MudTh>Vị trí</MudTh>
+            <MudTh>Nội dung cảnh báo</MudTh>
+            <MudTh>Ảnh hưởng</MudTh>
+            <MudTh>Phát hiện</MudTh>
+            <MudTh Style="text-align:right;">Thao tác</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd>
+                <MudChip T="string" Size="Size.Small" Color="@(context.Severity == AlertSeverity.Critical ? Color.Error : context.Severity == AlertSeverity.Warning ? Color.Warning : Color.Info)">
+                    @context.Severity
+                </MudChip>
+            </MudTd>
+            <MudTd>
+                @if (context.State == AlertState.Suppressed)
+                {
+                    <MudChip T="string" Size="Size.Small" Class="status-pill-suppressed">Suppressed</MudChip>
+                }
+                else if (context.State == AlertState.Resolved)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">Resolved</MudChip>
+                }
+                else if (context.State == AlertState.Acknowledged)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info">Đã Ack (@context.AcknowledgedBy)</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Class="status-pill-critical">Root Cause · Open</MudChip>
+                }
+            </MudTd>
+            <MudTd>
+                <MudLink Href="@($"/devices/{context.DeviceId}")" Style="font-weight:700;">@context.Device?.AssetCode</MudLink>
+                <MudText Typo="Typo.caption" Class="d-block">@context.Device?.Name</MudText>
+            </MudTd>
+            <MudTd>@context.Device?.Location?.Name</MudTd>
+            <MudTd>@context.Message</MudTd>
+            <MudTd>
+                @if (context.AffectedCount > 0)
+                {
+                    <MudTooltip Text="@context.AffectedSummary">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">+@context.AffectedCount thiết bị</MudChip>
+                    </MudTooltip>
+                }
+                else if (context.RootCauseAlert?.Device is not null)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Warning">Nút gốc: @context.RootCauseAlert.Device.AssetCode</MudText>
+                }
+                else
+                {
+                    <span>—</span>
+                }
+            </MudTd>
+            <MudTd Class="tabular-nums">
+                <div>@context.FirstSeenUtc.ToLocalTime().ToString("HH:mm:ss dd/MM")</div>
+                @if (context.ResolvedUtc.HasValue)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Success">Đóng: @context.ResolvedUtc.Value.ToLocalTime().ToString("HH:mm:ss")</MudText>
+                }
+            </MudTd>
+            <MudTd Style="text-align:right;">
+                <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
+                    @if (context.State == AlertState.Open)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" OnClick="@(() => AckAsync(context.Id))">Ack</MudButton>
+                    }
+                    @if (context.State != AlertState.Suppressed)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => CreateTicketAsync(context.Id))">
+                            Lập phiếu BM/04
+                        </MudButton>
+                    }
+                </AuthorizeView>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Class="pa-4">Không có cảnh báo nào.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private List<Alert> _alerts = [];
+    private bool _includeResolved;
+    private bool _disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        EventBus.OnEvent += HandleEvent;
+        await LoadAlertsAsync();
+    }
+
+    private void HandleEvent(MonitoringUpdateEvent evt)
+    {
+        if (_disposed) return;
+        if (evt.EventType is "Alert" or "Topology" or "Simulation")
+            _ = InvokeAsync(async () => { await LoadAlertsAsync(); StateHasChanged(); });
+    }
+
+    private async Task OnToggleResolvedAsync(bool val)
+    {
+        _includeResolved = val;
+        await LoadAlertsAsync();
+    }
+
+    private async Task LoadAlertsAsync() => _alerts = await OpsSvc.GetAlertsAsync(_includeResolved);
+
+    private async Task AckAsync(int alertId)
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        await OpsSvc.AcknowledgeAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
+        Snackbar.Add("Đã xác nhận cảnh báo.", Severity.Info);
+        await LoadAlertsAsync();
+    }
+
+    private async Task CreateTicketAsync(int alertId)
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        var ticket = await OpsSvc.CreateTicketFromAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
+        Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode} (BM.VP.03.04/04).", Severity.Success);
+        Nav.NavigateTo("/incidents");
+    }
+
+    private static string GetRole(ClaimsPrincipal u) =>
+        u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : u.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
+
+    public void Dispose()
+    {
+        _disposed = true;
+        EventBus.OnEvent -= HandleEvent;
+    }
+}

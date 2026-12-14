@@ -1,0 +1,180 @@
+@page "/incidents"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@inject OperationsService OpsSvc
+@inject DeviceAssetService DeviceSvc
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Phiếu Xử lý Sự cố (BM.VP.03.04/04) — Smart Campus Monitor</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Style="font-weight:700;">Phiếu Theo dõi &amp; Xử lý Sự cố Thiết bị (BM.VP.03.04/04)</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Theo dõi tiếp nhận, phân tích nguyên nhân gốc và kết quả khắc phục sự cố</MudText>
+    </div>
+
+    <div class="d-flex gap-2 flex-wrap">
+        <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.TableChart"
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm04/excel"))">Excel BM/04</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm04/pdf"))">PDF BM/04</MudButton>
+        <AuthorizeView Policy="@AppPolicies.Operator">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="OpenNewTicketDialog">Lập phiếu sự cố mới</MudButton>
+        </AuthorizeView>
+    </div>
+</div>
+
+<MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
+    <div class="d-flex gap-2 mb-3">
+        <MudSelect T="TicketStatus?" Value="_filterStatus" ValueChanged="OnFilterChangedAsync" Label="Lọc trạng thái"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Clearable="true" Style="max-width:220px;">
+            @foreach (TicketStatus st in Enum.GetValues<TicketStatus>())
+            {
+                <MudSelectItem T="TicketStatus?" Value="@st">@ExcelExportService.FormatTicketStatus(st)</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+
+    <MudTable Items="_tickets" Dense="true" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Mã phiếu</MudTh>
+            <MudTh>Ngày báo</MudTh>
+            <MudTh>Thiết bị</MudTh>
+            <MudTh>Hiện tượng sự cố</MudTh>
+            <MudTh>Nguyên nhân gốc</MudTh>
+            <MudTh>Biện pháp khắc phục</MudTh>
+            <MudTh>Trạng thái</MudTh>
+            <MudTh Style="text-align:right;">Thao tác</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd><strong>@context.TicketCode</strong></MudTd>
+            <MudTd Class="tabular-nums">@context.ReportedDate.ToString("dd/MM/yyyy HH:mm")</MudTd>
+            <MudTd>
+                <MudLink Href="@($"/devices/{context.DeviceId}")">@context.Device?.AssetCode</MudLink>
+                <MudText Typo="Typo.caption" Class="d-block">@context.Device?.Name</MudText>
+            </MudTd>
+            <MudTd>@context.SymptomDescription</MudTd>
+            <MudTd>@(context.RootCauseAnalysis ?? "—")</MudTd>
+            <MudTd>@(context.ResolutionAction ?? "—")</MudTd>
+            <MudTd>
+                <MudChip T="string" Size="Size.Small" Color="@(context.Status == TicketStatus.Closed ? Color.Success : context.Status == TicketStatus.InProgress ? Color.Warning : Color.Error)">
+                    @ExcelExportService.FormatTicketStatus(context.Status)
+                </MudChip>
+            </MudTd>
+            <MudTd Style="text-align:right;">
+                <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Size="Size.Small" Color="Color.Error" title="In phiếu BM/04 (PDF)"
+                               OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/bm04/pdf?ticketId={context.Id}"))" />
+                <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Primary" title="Cập nhật xử lý"
+                                   OnClick="@(() => OpenEditTicketDialog(context))" />
+                </AuthorizeView>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+</MudPaper>
+
+<MudDialog @bind-Visible="_showDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">@(_editing.Id == 0 ? "Lập Phiếu sự cố mới (BM.VP.03.04/04)" : $"Cập nhật Phiếu {_editing.TicketCode}")</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int" @bind-Value="_editing.DeviceId" Label="Thiết bị gặp sự cố" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var d in _devices)
+                    {
+                        <MudSelectItem Value="@d.Id">@d.AssetCode — @d.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="TicketStatus" @bind-Value="_editing.Status" Label="Trạng thái phiếu" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (TicketStatus st in Enum.GetValues<TicketStatus>())
+                    {
+                        <MudSelectItem Value="@st">@ExcelExportService.FormatTicketStatus(st)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.Reporter" Label="Người báo cáo" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.HandledBy" Label="Người xử lý (QTM)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="_editing.SymptomDescription" Label="Mô tả hiện tượng" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="_editing.RootCauseAnalysis" Label="Phân tích nguyên nhân gốc" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="_editing.ResolutionAction" Label="Biện pháp khắc phục &amp; Kết quả" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveTicketAsync">Lưu phiếu BM/04</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<IncidentTicket> _tickets = [];
+    private List<Device> _devices = [];
+    private TicketStatus? _filterStatus;
+    private bool _showDialog;
+    private IncidentTicket _editing = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _devices = await DeviceSvc.GetDevicesAsync();
+        await LoadTicketsAsync();
+    }
+
+    private async Task LoadTicketsAsync() => _tickets = await OpsSvc.GetIncidentTicketsAsync(_filterStatus);
+
+    private async Task OnFilterChangedAsync(TicketStatus? st)
+    {
+        _filterStatus = st;
+        await LoadTicketsAsync();
+    }
+
+    private async Task OpenNewTicketDialog()
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _editing = new IncidentTicket
+        {
+            DeviceId = _devices.FirstOrDefault()?.Id ?? 0,
+            ReportedDate = DateTime.Now,
+            Reporter = user.Identity?.Name ?? "QTM",
+            HandledBy = user.Identity?.Name ?? "QTM",
+            Status = TicketStatus.Open
+        };
+        _showDialog = true;
+    }
+
+    private void OpenEditTicketDialog(IncidentTicket t)
+    {
+        _editing = new IncidentTicket
+        {
+            Id = t.Id,
+            TicketCode = t.TicketCode,
+            DeviceId = t.DeviceId,
+            AlertId = t.AlertId,
+            ReportedDate = t.ReportedDate,
+            Reporter = t.Reporter,
+            SymptomDescription = t.SymptomDescription,
+            RootCauseAnalysis = t.RootCauseAnalysis,
+            ResolutionAction = t.ResolutionAction,
+            HandledBy = t.HandledBy,
+            ResolvedDate = t.ResolvedDate,
+            Status = t.Status
+        };
+        _showDialog = true;
+    }
+
+    private async Task SaveTicketAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editing.SymptomDescription) || _editing.DeviceId == 0)
+        {
+            Snackbar.Add("Vui lòng chọn thiết bị và nhập mô tả hiện tượng.", Severity.Warning);
+            return;
+        }
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        await OpsSvc.SaveIncidentTicketAsync(_editing, user.Identity?.Name ?? "qtm",
+            user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
+        _showDialog = false;
+        Snackbar.Add("Đã lưu phiếu xử lý sự cố BM/04.", Severity.Success);
+        await LoadTicketsAsync();
+    }
+}

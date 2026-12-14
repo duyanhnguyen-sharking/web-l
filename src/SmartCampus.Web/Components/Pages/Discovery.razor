@@ -1,0 +1,210 @@
+@page "/discovery"
+@attribute [Authorize(Policy = AppPolicies.Operator)]
+@inject TopologyService TopologySvc
+@inject IDiscoveryRunner DiscoveryRunner
+@inject LocationService LocationSvc
+@inject DeviceAssetService DeviceSvc
+@inject OperationsService OpsSvc
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Phát hiện Thiết bị mới — Smart Campus Monitor</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Style="font-weight:700;">Khám phá Thiết bị &amp; Hàng đợi Chờ duyệt (Hybrid Discovery)</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">
+            Quét ICMP / ARP / SNMP LLDP-CDP trong dải Subnet được Admin cho phép — không bao giờ tự ghi đè sơ đồ đang vận hành
+        </MudText>
+    </div>
+
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_scanning"
+               StartIcon="@Icons.Material.Filled.Radar" OnClick="RunScanNowAsync">
+        @(_scanning ? "Đang quét Subnet..." : "Quét dải Subnet ngay")
+    </MudButton>
+</div>
+
+<MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
+    <MudTable Items="_items" Dense="true" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Địa chỉ IP</MudTh>
+            <MudTh>MAC</MudTh>
+            <MudTh>Hostname</MudTh>
+            <MudTh>Nguồn quét</MudTh>
+            <MudTh>Gợi ý nút cha</MudTh>
+            <MudTh>Chi tiết</MudTh>
+            <MudTh>Trạng thái</MudTh>
+            <MudTh Style="text-align:right;">Phê duyệt</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd Class="tabular-nums"><strong>@context.IpAddress</strong></MudTd>
+            <MudTd Class="tabular-nums">@(context.MacAddress ?? "—")</MudTd>
+            <MudTd>@(context.Hostname ?? "—")</MudTd>
+            <MudTd><MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">@context.DiscoverySource</MudChip></MudTd>
+            <MudTd>@(context.ParentDevice is not null ? $"{context.ParentDevice.AssetCode} ({context.ParentPort})" : "—")</MudTd>
+            <MudTd>@context.Details</MudTd>
+            <MudTd>
+                <MudChip T="string" Size="Size.Small" Color="@(context.ReviewStatus == DiscoveryReviewStatus.Pending ? Color.Warning : context.ReviewStatus == DiscoveryReviewStatus.Approved ? Color.Success : Color.Default)">
+                    @context.ReviewStatus
+                </MudChip>
+            </MudTd>
+            <MudTd Style="text-align:right;">
+                @if (context.ReviewStatus == DiscoveryReviewStatus.Pending)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Class="mr-1"
+                               OnClick="@(() => OpenApproveDialogAsync(context))">Duyệt vào Sơ đồ</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default"
+                               OnClick="@(() => IgnoreAsync(context.Id))">Bỏ qua</MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+</MudPaper>
+
+<MudDialog @bind-Visible="_showApproveDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Phê duyệt Thiết bị vào Danh mục BM/01 &amp; Sơ đồ mạng</MudText></TitleContent>
+    <DialogContent>
+        @if (_selectedPending is not null)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                IP: <strong>@_selectedPending.IpAddress</strong> · MAC: @(_selectedPending.MacAddress ?? "—") · Nguồn: @_selectedPending.DiscoverySource
+            </MudAlert>
+            <MudGrid Spacing="2">
+                <MudItem xs="6">
+                    <MudSelect T="DeviceType" Value="_approveType" ValueChanged="OnApproveTypeChangedAsync" Label="Loại thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (DeviceType dt in Enum.GetValues<DeviceType>())
+                        {
+                            <MudSelectItem Value="@dt">@dt</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6">
+                    <MudSelect T="int" Value="_approveLocationId" ValueChanged="OnApproveLocChangedAsync" Label="Vị trí (Phòng/Tầng)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var l in _locations)
+                        {
+                            <MudSelectItem Value="@l.Id">@l.Code — @l.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6"><MudTextField @bind-Value="_approveAssetCode" Label="Mã tài sản (PL.VP.03.04/01)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+                <MudItem xs="6"><MudTextField @bind-Value="_approveName" Label="Tên thiết bị chính thức" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+                <MudItem xs="6">
+                    <MudSelect T="MonitoringMode" @bind-Value="_approveMode" Label="Chế độ giám sát" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (MonitoringMode m in Enum.GetValues<MonitoringMode>())
+                        {
+                            <MudSelectItem Value="@m">@m</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6">
+                    <MudSelect T="int?" @bind-Value="_approveParentId" Label="Nối dây vào Thiết bị cha (Topology)" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                        @foreach (var d in _existingDevices)
+                        {
+                            <MudSelectItem T="int?" Value="@d.Id">@d.AssetCode — @d.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showApproveDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="ConfirmApproveAsync">Xác nhận thêm vào hệ thống</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<PendingDiscovery> _items = [];
+    private List<Location> _locations = [];
+    private List<Device> _existingDevices = [];
+    private List<MonitoringTemplate> _templates = [];
+    private bool _scanning;
+
+    private bool _showApproveDialog;
+    private PendingDiscovery? _selectedPending;
+    private DeviceType _approveType;
+    private int _approveLocationId;
+    private string _approveAssetCode = "";
+    private string _approveName = "";
+    private MonitoringMode _approveMode = MonitoringMode.PingOnly;
+    private int? _approveParentId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _locations = await LocationSvc.GetAllAsync();
+        _existingDevices = await DeviceSvc.GetDevicesAsync();
+        _templates = await OpsSvc.GetTemplatesAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _items = await TopologySvc.GetPendingDiscoveriesAsync();
+
+    private async Task RunScanNowAsync()
+    {
+        _scanning = true;
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var res = await DiscoveryRunner.RunScanAsync(user.Identity?.Name ?? "qtm");
+            Snackbar.Add($"Quét xong {res.SubnetsScanned} subnet: phát hiện mới {res.NewPendingCount}, cập nhật {res.UpdatedPendingCount}.", Severity.Success);
+            await LoadAsync();
+        }
+        finally
+        {
+            _scanning = false;
+        }
+    }
+
+    private async Task OpenApproveDialogAsync(PendingDiscovery item)
+    {
+        _selectedPending = item;
+        _approveType = item.DetectedDeviceType;
+        _approveLocationId = _locations.LastOrDefault()?.Id ?? 0;
+        _approveName = string.IsNullOrWhiteSpace(item.Hostname) ? $"Thiết bị {item.IpAddress}" : item.Hostname;
+        _approveMode = MonitoringMode.PingOnly;
+        _approveParentId = item.ParentDeviceId;
+        _approveAssetCode = await DeviceSvc.SuggestAssetCodeAsync(_approveType, _approveLocationId);
+        _showApproveDialog = true;
+    }
+
+    private async Task OnApproveTypeChangedAsync(DeviceType t)
+    {
+        _approveType = t;
+        _approveAssetCode = await DeviceSvc.SuggestAssetCodeAsync(t, _approveLocationId);
+    }
+
+    private async Task OnApproveLocChangedAsync(int locId)
+    {
+        _approveLocationId = locId;
+        _approveAssetCode = await DeviceSvc.SuggestAssetCodeAsync(_approveType, locId);
+    }
+
+    private async Task ConfirmApproveAsync()
+    {
+        if (_selectedPending is null) return;
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        var (ok, err, created) = await TopologySvc.ApproveDiscoveryAsync(
+            _selectedPending.Id, _approveAssetCode, _approveName, _approveType, _approveLocationId,
+            _approveMode, _templates.FirstOrDefault()?.Id, _approveParentId,
+            user.Identity?.Name ?? "qtm", user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
+
+        if (!ok)
+        {
+            Snackbar.Add(err ?? "Duyệt thất bại.", Severity.Error);
+            return;
+        }
+        _showApproveDialog = false;
+        Snackbar.Add($"Đã duyệt thành thiết bị chính thức {created?.AssetCode} trên Sơ đồ mạng!", Severity.Success);
+        _existingDevices = await DeviceSvc.GetDevicesAsync();
+        await LoadAsync();
+    }
+
+    private async Task IgnoreAsync(int id)
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        await TopologySvc.IgnoreDiscoveryAsync(id, user.Identity?.Name ?? "qtm",
+            user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
+        Snackbar.Add("Đã bỏ qua mục phát hiện.", Severity.Info);
+        await LoadAsync();
+    }
+}

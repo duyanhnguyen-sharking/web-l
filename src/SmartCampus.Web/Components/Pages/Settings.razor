@@ -1,0 +1,346 @@
+@page "/settings"
+@attribute [Authorize(Policy = AppPolicies.Administrator)]
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@inject OperationsService OpsSvc
+@inject ISimulationController SimController
+@inject IEmailSender EmailSender
+@inject IRetentionRunner RetentionRunner
+@inject UserManager<ApplicationUser> UserManager
+@inject IAuditService AuditSvc
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Cài đặt Hệ thống &amp; Phân quyền — Smart Campus Monitor</PageTitle>
+
+<div class="mb-4">
+    <MudText Typo="Typo.h5" Style="font-weight:700;">Quản trị Hệ thống, Email SMTP, Ngưỡng &amp; Phân quyền RBAC</MudText>
+    <MudText Typo="Typo.caption" Color="Color.Secondary">Khu vực dành riêng cho vai trò Admin hệ thống</MudText>
+</div>
+
+<MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+    <!-- TAB 1: GENERAL, LAB MODE & RETENTION -->
+    <MudTabPanel Text="Vận hành & Lab Mode" Icon="@Icons.Material.Filled.Tune">
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Chế độ Lab / Simulation Mode</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                        Khi bật, hệ thống sinh dữ liệu giám sát thực tế ảo và cho phép giả lập ngắt nút mạng để kiểm thử thuật toán BFS khoanh vùng mà không cần rút cáp thật. Tắt để chuyển sang quét ICMP/SNMP mạng LAN thật.
+                    </MudText>
+                    <MudSwitch T="bool" Value="_labMode" ValueChanged="OnToggleLabModeAsync" Color="Color.Warning"
+                               Label="@(_labMode ? "ĐANG BẬT Lab / Simulation Mode" : "Đang chạy Giám sát Mạng thật (ICMP + SNMP + Agent)")" />
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" md="6">
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Dọn dẹp SQL Server Express (RetentionJob)</MudText>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="6"><MudTextField @bind-Value="_rawDays" Label="Giữ raw metric (ngày)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                        <MudItem xs="6"><MudTextField @bind-Value="_hourlyDays" Label="Giữ tổng hợp giờ (ngày)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    </MudGrid>
+                    <div class="d-flex gap-2 mt-3">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="SaveGeneralSettingsAsync">Lưu tham số</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" OnClick="RunRetentionNowAsync">Chạy RetentionJob ngay</MudButton>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-3">Dải Subnet được phép quét &amp; Thông tin Cơ quan (QT.VP.03.04)</MudText>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12"><MudTextField @bind-Value="_allowedSubnets" Label="Dải Subnet CIDR được phép quét (ngăn cách dấu phẩy)" HelperText="VD: 10.10.1.0/24, 10.10.2.0/24" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="_orgName" Label="Tên Trường / Cơ quan (in trên biểu mẫu)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="_deptName" Label="Đơn vị quản lý CNTT" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    </MudGrid>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" OnClick="SaveGeneralSettingsAsync">Lưu cấu hình chung</MudButton>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+
+    <!-- TAB 2: SMTP EMAIL -->
+    <MudTabPanel Text="Email Cảnh báo (SMTP)" Icon="@Icons.Material.Filled.Email">
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+            Mật khẩu SMTP được mã hóa bảo mật bằng <strong>ASP.NET Core Data Protection API</strong> trước khi lưu vào SQL Server. Hệ thống chỉ gửi Email cho cảnh báo <strong>Nguyên nhân gốc (Root Cause)</strong> và <strong>[RESOLVED]</strong>.
+        </MudAlert>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudSwitch @bind-Value="_smtp.IsEnabled" Color="Color.Success" Label="Kích hoạt gửi Email cảnh báo tự động" />
+            </MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_smtp.Host" Label="SMTP Host (VD: smtp.gmail.com)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="_smtp.Port" Label="Cổng (587 / 465)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudSwitch @bind-Value="_smtp.UseStartTls" Color="Color.Primary" Label="StartTLS" Class="mt-2" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_smtp.Username" Label="Tài khoản SMTP" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_smtp.Password" InputType="InputType.Password" Label="Mật khẩu / App Password" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_smtp.FromAddress" Label="Email người gửi" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_smtp.FromName" Label="Tên hiển thị" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_smtp.AlertRecipients" Label="Danh sách Email nhận cảnh báo (cách nhau dấu phẩy)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudTextField @bind-Value="_smtp.WebBaseUrl" Label="URL Web nội bộ (link trong mail)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="_smtp.CooldownMinutes" Label="Cooldown chống spam (phút)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" /></MudItem>
+        </MudGrid>
+
+        <div class="d-flex flex-wrap gap-3 align-center mt-4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveSmtpAsync">Lưu cấu hình SMTP</MudButton>
+            <MudTextField @bind-Value="_testEmailTo" Label="Email nhận thử" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:260px;" />
+            <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.Send" Disabled="_sendingTest" OnClick="SendTestEmailAsync">
+                @(_sendingTest ? "Đang gửi..." : "Gửi Email thử")
+            </MudButton>
+        </div>
+    </MudTabPanel>
+
+    <!-- TAB 3: TEMPLATES & TRIGGER RULES -->
+    <MudTabPanel Text="Template & Ngưỡng Cảnh báo" Icon="@Icons.Material.Filled.Rule">
+        @foreach (var tpl in _templates)
+        {
+            <MudPaper Outlined="true" Class="pa-4 mb-3">
+                <div class="d-flex justify-space-between align-center mb-2">
+                    <div>
+                        <MudText Typo="Typo.subtitle1" Style="font-weight:700;">@tpl.Name</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@tpl.Description · Chu kỳ đo: @tpl.PollingIntervalSeconds giây</MudText>
+                    </div>
+                </div>
+                <MudTable Items="tpl.TriggerRules" Dense="true" Hover="true">
+                    <HeaderContent>
+                        <MudTh>Tên luật cảnh báo</MudTh><MudTh>Chỉ số</MudTh><MudTh>Warning</MudTh><MudTh>Critical</MudTh><MudTh>Lỗi liên tiếp</MudTh><MudTh>Phục hồi</MudTh><MudTh>Cooldown (p)</MudTh><MudTh>Bật</MudTh><MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>@context.Name</MudTd>
+                        <MudTd><code>@context.MetricKey</code></MudTd>
+                        <MudTd><MudNumericField @bind-Value="context.WarningThreshold" Margin="Margin.Dense" Style="max-width:85px;" /></MudTd>
+                        <MudTd><MudNumericField @bind-Value="context.CriticalThreshold" Margin="Margin.Dense" Style="max-width:85px;" /></MudTd>
+                        <MudTd><MudNumericField @bind-Value="context.ConsecutiveBreaches" Margin="Margin.Dense" Style="max-width:65px;" Min="1" /></MudTd>
+                        <MudTd><MudNumericField @bind-Value="context.RecoveryCount" Margin="Margin.Dense" Style="max-width:65px;" Min="1" /></MudTd>
+                        <MudTd><MudNumericField @bind-Value="context.CooldownMinutes" Margin="Margin.Dense" Style="max-width:75px;" Min="1" /></MudTd>
+                        <MudTd><MudSwitch @bind-Value="context.IsEnabled" Color="Color.Success" /></MudTd>
+                        <MudTd>
+                            <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" Color="Color.Primary" title="Lưu luật này"
+                                           OnClick="@(() => SaveRuleAsync(context))" />
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        }
+    </MudTabPanel>
+
+    <!-- TAB 4: USERS & RBAC -->
+    <MudTabPanel Text="Tài khoản & Phân quyền (RBAC)" Icon="@Icons.Material.Filled.Group">
+        <div class="d-flex justify-end mb-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PersonAdd"
+                       OnClick="@(() => _showNewUserDialog = true)">Tạo tài khoản mới</MudButton>
+        </div>
+
+        <MudTable Items="_users" Dense="true" Hover="true">
+            <HeaderContent>
+                <MudTh>Email</MudTh><MudTh>Họ tên</MudTh><MudTh>Đơn vị</MudTh><MudTh>Vai trò RBAC</MudTh><MudTh>Trạng thái</MudTh><MudTh Style="text-align:right;">Thao tác</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd><strong>@context.User.Email</strong></MudTd>
+                <MudTd>@context.User.FullName</MudTd>
+                <MudTd>@(context.User.Department ?? "—")</MudTd>
+                <MudTd><MudChip T="string" Size="Size.Small" Color="Color.Info">@AppRoles.GetDisplayName(context.Role)</MudChip></MudTd>
+                <MudTd>
+                    <MudChip T="string" Size="Size.Small" Color="@(context.User.IsActive ? Color.Success : Color.Error)">
+                        @(context.User.IsActive ? "Hoạt động" : "Đã khóa")
+                    </MudChip>
+                </MudTd>
+                <MudTd Style="text-align:right;">
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="@(context.User.IsActive ? Color.Error : Color.Success)"
+                               OnClick="@(() => ToggleUserActiveAsync(context.User))">
+                        @(context.User.IsActive ? "Khóa" : "Mở khóa")
+                    </MudButton>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+
+    <!-- TAB 5: AUDIT LOGS -->
+    <MudTabPanel Text="Nhật ký Kiểm toán (AuditLog)" Icon="@Icons.Material.Filled.History">
+        <MudTable Items="_auditLogs" Dense="true" Hover="true" Striped="true">
+            <HeaderContent>
+                <MudTh>Thời điểm</MudTh><MudTh>Tài khoản</MudTh><MudTh>Hành động</MudTh><MudTh>Đối tượng</MudTh><MudTh>Chi tiết</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd Class="tabular-nums">@context.TimestampUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</MudTd>
+                <MudTd>@context.UserName</MudTd>
+                <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@context.Action</MudChip></MudTd>
+                <MudTd>@context.EntityType @(context.EntityId is not null ? $"#{context.EntityId}" : "")</MudTd>
+                <MudTd>@context.Details</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+</MudTabs>
+
+<MudDialog @bind-Visible="_showNewUserDialog">
+    <TitleContent><MudText Typo="Typo.h6">Tạo Tài khoản Người dùng mới</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12"><MudTextField @bind-Value="_newUserEmail" Label="Email đăng nhập" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="_newUserFullName" Label="Họ và tên" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="_newUserDept" Label="Đơn vị công tác" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField @bind-Value="_newUserPass" InputType="InputType.Password" Label="Mật khẩu (VD: User@123)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+            <MudItem xs="6">
+                <MudSelect T="string" @bind-Value="_newUserRole" Label="Vai trò RBAC" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var r in AppRoles.All)
+                    {
+                        <MudSelectItem Value="@r">@AppRoles.GetDisplayName(r)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showNewUserDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateUserAsync">Tạo tài khoản</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private sealed record UserRoleRow(ApplicationUser User, string Role);
+
+    private bool _labMode;
+    private string _allowedSubnets = "";
+    private string _rawDays = "30";
+    private string _hourlyDays = "365";
+    private string _orgName = "";
+    private string _deptName = "";
+
+    private SmtpConfig _smtp = new();
+    private string _testEmailTo = "qtm@campus.local";
+    private bool _sendingTest;
+
+    private List<MonitoringTemplate> _templates = [];
+    private List<UserRoleRow> _users = [];
+    private List<AuditLog> _auditLogs = [];
+
+    private bool _showNewUserDialog;
+    private string _newUserEmail = "";
+    private string _newUserFullName = "";
+    private string _newUserDept = "";
+    private string _newUserPass = "Campus@123";
+    private string _newUserRole = AppRoles.QTM;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _labMode = await SimController.IsEnabledAsync();
+        _allowedSubnets = await OpsSvc.GetSettingAsync(SettingKeys.AllowedSubnets, "10.10.1.0/24");
+        _rawDays = await OpsSvc.GetSettingAsync(SettingKeys.RawRetentionDays, "30");
+        _hourlyDays = await OpsSvc.GetSettingAsync(SettingKeys.HourlyRetentionDays, "365");
+        _orgName = await OpsSvc.GetSettingAsync(SettingKeys.OrganizationName);
+        _deptName = await OpsSvc.GetSettingAsync(SettingKeys.DepartmentName);
+        _smtp = await OpsSvc.GetSmtpConfigAsync();
+        _testEmailTo = _smtp.AlertRecipients.Split(',')[0].Trim();
+        _templates = await OpsSvc.GetTemplatesAsync();
+        await LoadUsersAsync();
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        var list = await UserManager.Users.OrderBy(u => u.Email).ToListAsync();
+        var rows = new List<UserRoleRow>();
+        foreach (var u in list)
+        {
+            var roles = await UserManager.GetRolesAsync(u);
+            rows.Add(new UserRoleRow(u, roles.FirstOrDefault() ?? AppRoles.LanhDao));
+        }
+        _users = rows;
+    }
+
+    private async Task<string> GetActorAsync() =>
+        (await AuthState.GetAuthenticationStateAsync()).User.Identity?.Name ?? "admin";
+
+    private async Task OnToggleLabModeAsync(bool val)
+    {
+        _labMode = val;
+        await SimController.SetEnabledAsync(val, await GetActorAsync());
+        Snackbar.Add(val ? "Đã bật Lab/Simulation Mode." : "Đã tắt Lab Mode — chuyển sang quét mạng thật.", Severity.Info);
+    }
+
+    private async Task SaveGeneralSettingsAsync()
+    {
+        var actor = await GetActorAsync();
+        await OpsSvc.SaveSettingAsync(SettingKeys.AllowedSubnets, _allowedSubnets, actor, AppRoles.Admin);
+        await OpsSvc.SaveSettingAsync(SettingKeys.RawRetentionDays, _rawDays, actor, AppRoles.Admin);
+        await OpsSvc.SaveSettingAsync(SettingKeys.HourlyRetentionDays, _hourlyDays, actor, AppRoles.Admin);
+        await OpsSvc.SaveSettingAsync(SettingKeys.OrganizationName, _orgName, actor, AppRoles.Admin);
+        await OpsSvc.SaveSettingAsync(SettingKeys.DepartmentName, _deptName, actor, AppRoles.Admin);
+        Snackbar.Add("Đã lưu cấu hình hệ thống.", Severity.Success);
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private async Task RunRetentionNowAsync()
+    {
+        var res = await RetentionRunner.RunRetentionAsync();
+        Snackbar.Add($"RetentionJob xong: tổng hợp {res.HourlyRollupsUpserted} giờ, xóa {res.RawSamplesDeleted} raw, {res.HourlyRollupsDeleted} rollup cũ.", Severity.Success);
+    }
+
+    private async Task SaveSmtpAsync()
+    {
+        await OpsSvc.SaveSmtpConfigAsync(_smtp, await GetActorAsync(), AppRoles.Admin);
+        Snackbar.Add("Đã mã hóa và lưu cấu hình SMTP.", Severity.Success);
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private async Task SendTestEmailAsync()
+    {
+        _sendingTest = true;
+        try
+        {
+            var (ok, err) = await EmailSender.SendTestEmailAsync(_smtp, _testEmailTo);
+            if (ok) Snackbar.Add($"Đã gửi Email kiểm thử thành công tới {_testEmailTo}!", Severity.Success);
+            else Snackbar.Add($"Gửi Email thất bại: {err}", Severity.Error);
+        }
+        finally { _sendingTest = false; }
+    }
+
+    private async Task SaveRuleAsync(TriggerRule rule)
+    {
+        await OpsSvc.SaveTriggerRuleAsync(rule, await GetActorAsync(), AppRoles.Admin);
+        Snackbar.Add($"Đã lưu ngưỡng cảnh báo '{rule.Name}'.", Severity.Success);
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private async Task CreateUserAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newUserEmail) || string.IsNullOrWhiteSpace(_newUserPass))
+        {
+            Snackbar.Add("Vui lòng nhập Email và Mật khẩu.", Severity.Warning);
+            return;
+        }
+        var u = new ApplicationUser
+        {
+            UserName = _newUserEmail.Trim(),
+            Email = _newUserEmail.Trim(),
+            EmailConfirmed = true,
+            FullName = _newUserFullName.Trim(),
+            Department = _newUserDept.Trim(),
+            IsActive = true
+        };
+        var res = await UserManager.CreateAsync(u, _newUserPass);
+        if (!res.Succeeded)
+        {
+            Snackbar.Add("Tạo tài khoản thất bại: " + string.Join("; ", res.Errors.Select(e => e.Description)), Severity.Error);
+            return;
+        }
+        await UserManager.AddToRoleAsync(u, _newUserRole);
+        await AuditSvc.LogAsync(await GetActorAsync(), AppRoles.Admin, "CreateUser", "User", u.Id, $"Tạo tài khoản {u.Email} ({_newUserRole})");
+        _showNewUserDialog = false;
+        Snackbar.Add($"Đã tạo tài khoản {u.Email} ({AppRoles.GetDisplayName(_newUserRole)}).", Severity.Success);
+        await LoadUsersAsync();
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private async Task ToggleUserActiveAsync(ApplicationUser u)
+    {
+        var tracked = await UserManager.FindByIdAsync(u.Id);
+        if (tracked is null) return;
+        tracked.IsActive = !tracked.IsActive;
+        await UserManager.UpdateAsync(tracked);
+        await AuditSvc.LogAsync(await GetActorAsync(), AppRoles.Admin, "ToggleUserActive", "User", tracked.Id, $"{tracked.Email} Active={tracked.IsActive}");
+        Snackbar.Add($"Đã {(tracked.IsActive ? "mở khóa" : "khóa")} tài khoản {tracked.Email}.", Severity.Info);
+        await LoadUsersAsync();
+    }
+}

@@ -1,0 +1,378 @@
+// Isolated Cytoscape.js module for Smart Campus Network Topology
+// Keeps <div id="topology-canvas"> completely outside Blazor DOM diffing.
+
+window.SmartCampusTopology = (function () {
+    const instances = {};
+
+    const STATUS_COLORS = {
+        Online: { border: '#10B981', bg: '#064E3B', bgLight: '#ECFDF5', badge: '#10B981' },
+        Warning: { border: '#F59E0B', bg: '#78350F', bgLight: '#FFFBEB', badge: '#F59E0B' },
+        Critical: { border: '#EF4444', bg: '#7F1D1D', bgLight: '#FEF2F2', badge: '#EF4444' },
+        Suppressed: { border: '#FB923C', bg: '#7C2D12', bgLight: '#FFF7ED', badge: '#FB923C' },
+        Maintenance: { border: '#3B82F6', bg: '#1E3A8A', bgLight: '#EFF6FF', badge: '#3B82F6' },
+        Unknown: { border: '#64748B', bg: '#1E293B', bgLight: '#F1F5F9', badge: '#64748B' }
+    };
+
+    function getDeviceSvgDataUri(deviceType, color) {
+        const stroke = encodeURIComponent(color);
+        const icons = {
+            Firewall: `<path d="M12 3l7 3v5c0 4.9-3 8.8-7 10-4-1.2-7-5.1-7-10V6l7-3z" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M9 12h6M12 9v6" stroke="${stroke}" stroke-width="1.8"/>`,
+            Router: `<rect x="3" y="11" width="18" height="8" rx="2" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M7 11V6M17 11V6M7 15h2M11 15h2M15 15h2" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>`,
+            Switch: `<rect x="2" y="7" width="20" height="10" rx="2" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M6 12h2M10 12h2M14 12h2M18 12h0.5" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round"/>`,
+            AccessPoint: `<circle cx="12" cy="17" r="2" fill="${stroke}"/><path d="M8.5 14a5 5 0 0 1 7 0M5.5 11a9 9 0 0 1 13 0" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>`,
+            Server: `<rect x="4" y="3" width="16" height="7" rx="1.5" fill="none" stroke="${stroke}" stroke-width="2"/><rect x="4" y="14" width="16" height="7" rx="1.5" fill="none" stroke="${stroke}" stroke-width="2"/><circle cx="8" cy="6.5" r="1" fill="${stroke}"/><circle cx="8" cy="17.5" r="1" fill="${stroke}"/>`,
+            Workstation: `<rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M8 20h8M12 16v4" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>`,
+            UPS: `<rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M13 7l-3 5h4l-3 5" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>`,
+            Printer: `<path d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" fill="none" stroke="${stroke}" stroke-width="2"/><rect x="6" y="14" width="12" height="6" fill="none" stroke="${stroke}" stroke-width="2"/>`
+        };
+        const path = icons[deviceType] || icons.Switch;
+        return `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="44" height="44">${path}</svg>`;
+    }
+
+    function buildElements(graphData, isDark) {
+        const elements = [];
+        for (const n of graphData.nodes) {
+            const palette = STATUS_COLORS[n.status] || STATUS_COLORS.Unknown;
+            const iconColor = isDark ? '#F8FAFC' : palette.border;
+            const subLine = n.status === 'Critical'
+                ? '● MẤT KẾT NỐI (ROOT)'
+                : n.status === 'Suppressed'
+                    ? '▲ BỊ CÔ LẬP (SUPPRESSED)'
+                    : n.latestPingMs != null
+                        ? `${n.ipAddress} · ${n.latestPingMs}ms`
+                        : n.ipAddress;
+
+            elements.push({
+                group: 'nodes',
+                data: {
+                    id: 'd_' + n.id,
+                    deviceId: n.id,
+                    label: `${n.assetCode}\n${n.name}\n${subLine}`,
+                    status: n.status,
+                    deviceType: n.deviceType,
+                    isRoot: n.isRootGateway,
+                    borderColor: palette.border,
+                    bgColor: isDark ? palette.bg : palette.bgLight,
+                    iconUrl: getDeviceSvgDataUri(n.deviceType, iconColor)
+                },
+                position: { x: n.posX || 200, y: n.posY || 200 },
+                classes: n.status.toLowerCase() + (n.isRootGateway ? ' root-node' : '')
+            });
+        }
+
+        for (const e of graphData.edges) {
+            elements.push({
+                group: 'edges',
+                data: {
+                    id: 'l_' + e.id,
+                    linkId: e.id,
+                    source: 'd_' + e.source,
+                    target: 'd_' + e.target,
+                    label: e.label || '',
+                    linkType: e.linkType,
+                    status: e.status
+                },
+                classes: (e.status || 'Up').toLowerCase() + ' link-' + (e.linkType || 'Ethernet').toLowerCase()
+            });
+        }
+        return elements;
+    }
+
+    function buildStyle(isDark) {
+        const textColor = isDark ? '#E2E8F0' : '#0F172A';
+        const textBg = isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.90)';
+        const edgeLabelBg = isDark ? '#0F172A' : '#FFFFFF';
+        const edgeLabelColor = isDark ? '#CBD5E1' : '#334155';
+
+        return [
+            {
+                selector: 'node',
+                style: {
+                    'shape': 'round-rectangle',
+                    'width': 64,
+                    'height': 64,
+                    'background-color': 'data(bgColor)',
+                    'background-image': 'data(iconUrl)',
+                    'background-width': '62%',
+                    'background-height': '62%',
+                    'border-width': 3,
+                    'border-color': 'data(borderColor)',
+                    'label': 'data(label)',
+                    'text-valign': 'bottom',
+                    'text-halign': 'center',
+                    'text-margin-y': 8,
+                    'text-wrap': 'wrap',
+                    'font-family': 'Segoe UI, Inter, sans-serif',
+                    'font-size': 11,
+                    'font-weight': 600,
+                    'color': textColor,
+                    'text-background-color': textBg,
+                    'text-background-opacity': 1,
+                    'text-background-padding': '4px',
+                    'text-background-shape': 'roundrectangle',
+                    'transition-property': 'border-width, border-color, background-color',
+                    'transition-duration': '0.25s'
+                }
+            },
+            {
+                selector: 'node.root-node',
+                style: {
+                    'width': 74,
+                    'height': 74,
+                    'border-width': 4
+                }
+            },
+            {
+                selector: 'node.critical',
+                style: {
+                    'border-width': 5,
+                    'border-color': '#EF4444',
+                    'overlay-color': '#EF4444',
+                    'overlay-opacity': 0.25,
+                    'overlay-padding': 10
+                }
+            },
+            {
+                selector: 'node.critical.pulse-on',
+                style: {
+                    'overlay-opacity': 0.48,
+                    'overlay-padding': 18,
+                    'border-width': 6
+                }
+            },
+            {
+                selector: 'node.suppressed',
+                style: {
+                    'border-style': 'dashed',
+                    'border-width': 3,
+                    'border-color': '#FB923C',
+                    'opacity': 0.88
+                }
+            },
+            {
+                selector: 'node:selected',
+                style: {
+                    'overlay-color': '#38BDF8',
+                    'overlay-opacity': 0.32,
+                    'overlay-padding': 12
+                }
+            },
+            {
+                selector: 'edge',
+                style: {
+                    'width': 2.5,
+                    'line-color': isDark ? '#38BDF8' : '#0284C7',
+                    'curve-style': 'bezier',
+                    'label': 'data(label)',
+                    'font-size': 10,
+                    'font-family': 'Consolas, Segoe UI, monospace',
+                    'color': edgeLabelColor,
+                    'text-background-color': edgeLabelBg,
+                    'text-background-opacity': 0.92,
+                    'text-background-padding': '3px',
+                    'text-background-shape': 'roundrectangle',
+                    'text-border-width': 1,
+                    'text-border-color': isDark ? '#334155' : '#CBD5E1',
+                    'text-border-opacity': 1
+                }
+            },
+            {
+                selector: 'edge.link-fiber',
+                style: {
+                    'width': 4,
+                    'line-color': '#10B981'
+                }
+            },
+            {
+                selector: 'edge.link-wireless',
+                style: {
+                    'line-style': 'dotted',
+                    'line-color': '#A855F7'
+                }
+            },
+            {
+                selector: 'edge.down',
+                style: {
+                    'line-color': '#EF4444',
+                    'line-style': 'dashed',
+                    'width': 3,
+                    'color': '#FCA5A5',
+                    'text-border-color': '#EF4444'
+                }
+            },
+            {
+                selector: 'edge:selected',
+                style: {
+                    'width': 5,
+                    'line-color': '#F59E0B'
+                }
+            }
+        ];
+    }
+
+    function init(containerId, graphData, dotNetRef, isDark, canEdit) {
+        dispose(containerId);
+        const container = document.getElementById(containerId);
+        if (!container || typeof cytoscape === 'undefined') return;
+
+        const cy = cytoscape({
+            container: container,
+            elements: buildElements(graphData, isDark),
+            style: buildStyle(isDark),
+            layout: { name: 'preset' },
+            minZoom: 0.35,
+            maxZoom: 2.5,
+            wheelSensitivity: 0.2,
+            autoungrabify: !canEdit
+        });
+
+        cy.on('tap', 'node', function (evt) {
+            const devId = evt.target.data('deviceId');
+            if (dotNetRef && devId) {
+                dotNetRef.invokeMethodAsync('OnNodeSelected', devId);
+            }
+        });
+
+        cy.on('tap', 'edge', function (evt) {
+            const linkId = evt.target.data('linkId');
+            if (dotNetRef && linkId) {
+                dotNetRef.invokeMethodAsync('OnEdgeSelected', linkId);
+            }
+        });
+
+        cy.on('dragfree', 'node', function (evt) {
+            if (!canEdit || !dotNetRef) return;
+            const node = evt.target;
+            const pos = node.position();
+            dotNetRef.invokeMethodAsync('OnNodePositionChanged', node.data('deviceId'), pos.x, pos.y);
+        });
+
+        // Blink pulse for Critical Root-Cause nodes
+        let pulseState = false;
+        const pulseTimer = setInterval(() => {
+            if (cy.destroyed()) return;
+            pulseState = !pulseState;
+            const critNodes = cy.nodes('.critical');
+            if (pulseState) critNodes.addClass('pulse-on');
+            else critNodes.removeClass('pulse-on');
+        }, 700);
+
+        cy.fit(undefined, 48);
+        instances[containerId] = { cy, pulseTimer, isDark, canEdit };
+    }
+
+    function updateDelta(containerId, graphData, isDark) {
+        const inst = instances[containerId];
+        if (!inst || !inst.cy || inst.cy.destroyed()) return;
+        const cy = inst.cy;
+
+        const themeChanged = inst.isDark !== isDark;
+        if (themeChanged) {
+            inst.isDark = isDark;
+            cy.style(buildStyle(isDark));
+        }
+
+        const expectedNodeIds = new Set();
+        const expectedEdgeIds = new Set();
+
+        cy.batch(() => {
+            for (const n of graphData.nodes) {
+                const id = 'd_' + n.id;
+                expectedNodeIds.add(id);
+                const palette = STATUS_COLORS[n.status] || STATUS_COLORS.Unknown;
+                const iconColor = isDark ? '#F8FAFC' : palette.border;
+                const subLine = n.status === 'Critical'
+                    ? '● MẤT KẾT NỐI (ROOT)'
+                    : n.status === 'Suppressed'
+                        ? '▲ BỊ CÔ LẬP (SUPPRESSED)'
+                        : n.latestPingMs != null
+                            ? `${n.ipAddress} · ${n.latestPingMs}ms`
+                            : n.ipAddress;
+
+                const existing = cy.getElementById(id);
+                if (existing.length > 0) {
+                    existing.data({
+                        label: `${n.assetCode}\n${n.name}\n${subLine}`,
+                        status: n.status,
+                        borderColor: palette.border,
+                        bgColor: isDark ? palette.bg : palette.bgLight,
+                        iconUrl: getDeviceSvgDataUri(n.deviceType, iconColor)
+                    });
+                    existing.classes(n.status.toLowerCase() + (n.isRootGateway ? ' root-node' : ''));
+                } else {
+                    cy.add({
+                        group: 'nodes',
+                        data: {
+                            id, deviceId: n.id,
+                            label: `${n.assetCode}\n${n.name}\n${subLine}`,
+                            status: n.status, deviceType: n.deviceType, isRoot: n.isRootGateway,
+                            borderColor: palette.border,
+                            bgColor: isDark ? palette.bg : palette.bgLight,
+                            iconUrl: getDeviceSvgDataUri(n.deviceType, iconColor)
+                        },
+                        position: { x: n.posX || 200, y: n.posY || 200 },
+                        classes: n.status.toLowerCase() + (n.isRootGateway ? ' root-node' : '')
+                    });
+                }
+            }
+
+            for (const e of graphData.edges) {
+                const id = 'l_' + e.id;
+                expectedEdgeIds.add(id);
+                const existing = cy.getElementById(id);
+                const cls = (e.status || 'Up').toLowerCase() + ' link-' + (e.linkType || 'Ethernet').toLowerCase();
+                if (existing.length > 0) {
+                    existing.data({ label: e.label || '', status: e.status });
+                    existing.classes(cls);
+                } else if (cy.getElementById('d_' + e.source).length > 0 && cy.getElementById('d_' + e.target).length > 0) {
+                    cy.add({
+                        group: 'edges',
+                        data: { id, linkId: e.id, source: 'd_' + e.source, target: 'd_' + e.target, label: e.label || '', status: e.status },
+                        classes: cls
+                    });
+                }
+            }
+
+            cy.edges().forEach(edge => { if (!expectedEdgeIds.has(edge.id())) cy.remove(edge); });
+            cy.nodes().forEach(node => { if (!expectedNodeIds.has(node.id())) cy.remove(node); });
+        });
+    }
+
+    function fit(containerId) {
+        const inst = instances[containerId];
+        if (inst && inst.cy && !inst.cy.destroyed()) inst.cy.fit(undefined, 48);
+    }
+
+    function zoom(containerId, factor) {
+        const inst = instances[containerId];
+        if (!inst || !inst.cy || inst.cy.destroyed()) return;
+        const cy = inst.cy;
+        cy.zoom({ level: cy.zoom() * factor, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+    }
+
+    function autoLayout(containerId) {
+        const inst = instances[containerId];
+        if (!inst || !inst.cy || inst.cy.destroyed()) return;
+        const roots = inst.cy.nodes('.root-node');
+        inst.cy.layout({
+            name: 'breadthfirst',
+            directed: true,
+            roots: roots.length > 0 ? roots : undefined,
+            padding: 40,
+            spacingFactor: 1.45,
+            animate: true,
+            animationDuration: 350
+        }).run();
+    }
+
+    function dispose(containerId) {
+        const inst = instances[containerId];
+        if (inst) {
+            clearInterval(inst.pulseTimer);
+            if (inst.cy && !inst.cy.destroyed()) inst.cy.destroy();
+            delete instances[containerId];
+        }
+    }
+
+    return { init, updateDelta, fit, zoom, autoLayout, dispose };
+})();
