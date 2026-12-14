@@ -1,0 +1,112 @@
+{
+  "name": "projects/16062863827627310287",
+  "projectId": "16062863827627310287",
+  "title": "Smart Campus Monitor — NOC & QT.VP.03.04",
+  "stitchUrl": "https://stitch.withgoogle.com/projects/16062863827627310287",
+  "visibility": "PRIVATE",
+  "deviceType": "DESKTOP",
+  "designSystem": {
+    "assetId": "298c5b9a41c746f2be4447955ac49e3f",
+    "resourceName": "assets/298c5b9a41c746f2be4447955ac49e3f",
+    "displayName": "Smart Campus Monitor NOC",
+    "designMdScreenId": "4430987376027510577"
+  },
+  "screens": {
+    "login": {
+      "id": "61157583564f47d69f1bf741a1ab4460",
+      "instanceId": "mcp-screen-61157583564f47d69f1bf741a1ab4460",
+      "sourceScreen": "projects/16062863827627310287/screens/61157583564f47d69f1bf741a1ab4460",
+      "title": "01. Đăng nhập (RBAC 3 vai trò)",
+      "blazorRoute": "/Account/Login",
+      "blazorComponent": "src/SmartCampus.Web/Components/Account/Login.razor"
+    },
+    "dashboard": {
+      "id": "f64122af5d264e619d65a633c2f1b7fa",
+      "instanceId": "mcp-screen-f64122af5d264e619d65a633c2f1b7fa",
+      "sourceScreen": "projects/16062863827627310287/screens/f64122af5d264e619d65a633c2f1b7fa",
+      "title": "02. Tổng quan Hệ thống (Dashboard)",
+      "blazorRoute": "/",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/Home.razor"
+    },
+    "noc": {
+      "id": "25c5c437f3ca4d63940ad8017f6d01ba",
+      "instanceId": "mcp-screen-25c5c437f3ca4d63940ad8017f6d01ba",
+      "sourceScreen": "projects/16062863827627310287/screens/25c5c437f3ca4d63940ad8017f6d01ba",
+      "title": "03. Màn hình Trực NOC Fullscreen",
+      "blazorRoute": "/noc",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/NocView.razor"
+    },
+    "topology": {
+      "id": "176d5aa266774639b3accf8696682a3b",
+      "instanceId": "mcp-screen-176d5aa266774639b3accf8696682a3b",
+      "sourceScreen": "projects/16062863827627310287/screens/176d5aa266774639b3accf8696682a3b",
+      "title": "04. Sơ đồ mạng Tương tác (Topology BFS)",
+      "blazorRoute": "/topology",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/Topology.razor"
+    },
+    "devices": {
+      "id": "d632010d9c144b68b7c2ed03f15c631e",
+      "instanceId": "mcp-screen-d632010d9c144b68b7c2ed03f15c631e",
+      "sourceScreen": "projects/16062863827627310287/screens/d632010d9c144b68b7c2ed03f15c631e",
+      "title": "05. Danh mục Thiết bị & Cây Vị trí (BM.VP.03.04/01)",
+      "blazorRoute": "/devices",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/Devices.razor"
+    },
+    "device-detail": {
+      "id": "d2d23805b33245bdb9ada91ba04bdcf8",
+      "instanceId": "mcp-screen-d2d23805b33245bdb9ada91ba04bdcf8",
+      "sourceScreen": "projects/16062863827627310287/screens/d2d23805b33245bdb9ada91ba04bdcf8",
+      "title": "06. Chi tiết Thiết bị 4 Tab (BM.VP.03.04/03)",
+      "blazorRoute": "/devices/{id}",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/DeviceDetail.razor"
+    },
+    "alerts": {
+      "id": "11db2baf513c4b2689685f48f56ed470",
+      "instanceId": "mcp-screen-11db2baf513c4b2689685f48f56ed470",
+      "sourceScreen": "projects/16062863827627310287/screens/11db2baf513c4b2689685f48f56ed470",
+      "title": "07. Cảnh báo Hệ thống (Real-time & BFS)",
+      "blazorRoute": "/alerts",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/Alerts.razor"
+    },
+    "incidents": {
+      "id": "2dac555098864b6b8d7a16f2e794ccdc",
+      "instanceId": "mcp-screen-2dac555098864b6b8d7a16f2e794ccdc",
+      "sourceScreen": "projects/16062863827627310287/screens/2dac555098864b6b8d7a16f2e794ccdc",
+      "title": "08. Phiếu Theo dõi & Xử lý Sự cố (BM.VP.03.04/04)",
+      "blazorRoute": "/incidents",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/Incidents.razor"
+    },
+    "maintenance": {
+      "id": "c8e66e8de3d14365b54562faa03344df",
+      "instanceId": "mcp-screen-c8e66e8de3d14365b54562faa03344df",
+      "sourceScreen": "projects/16062863827627310287/screens/c8e66e8de3d14365b54562faa03344df",
+      "title": "09. Bảo trì Định kỳ & Nâng cấp (BM.VP.03.04/02)",
+      "blazorRoute": "/maintenance",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/Maintenance.razor"
+    },
+    "reports": {
+      "id": "536df3f30c334735afb7dbce3cf89aa1",
+      "instanceId": "mcp-screen-536df3f30c334735afb7dbce3cf89aa1",
+      "sourceScreen": "projects/16062863827627310287/screens/536df3f30c334735afb7dbce3cf89aa1",
+      "title": "10. Trung tâm Xuất Biểu mẫu QT.VP.03.04 (Excel/PDF)",
+      "blazorRoute": "/reports",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/Reports.razor"
+    },
+    "discovery": {
+      "id": "903409e0ae32492c9e03b07ecc1e9b59",
+      "instanceId": "mcp-screen-903409e0ae32492c9e03b07ecc1e9b59",
+      "sourceScreen": "projects/16062863827627310287/screens/903409e0ae32492c9e03b07ecc1e9b59",
+      "title": "11. Khám phá Thiết bị & Chờ duyệt (Discovery)",
+      "blazorRoute": "/discovery",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/Discovery.razor"
+    },
+    "settings": {
+      "id": "d436b7c4099d4d70ac2af4427f0fee0f",
+      "instanceId": "mcp-screen-d436b7c4099d4d70ac2af4427f0fee0f",
+      "sourceScreen": "projects/16062863827627310287/screens/d436b7c4099d4d70ac2af4427f0fee0f",
+      "title": "12. Quản trị Hệ thống, SMTP & Phân quyền RBAC",
+      "blazorRoute": "/settings",
+      "blazorComponent": "src/SmartCampus.Web/Components/Pages/Settings.razor"
+    }
+  }
+}
