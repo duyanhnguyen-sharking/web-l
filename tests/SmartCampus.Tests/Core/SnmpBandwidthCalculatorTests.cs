@@ -42,3 +42,4 @@ public class SnmpBandwidthCalculatorTests
         result.Should().Be(0.0);
     }
 }
+

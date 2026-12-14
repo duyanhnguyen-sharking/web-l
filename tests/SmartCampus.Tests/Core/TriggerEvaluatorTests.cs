@@ -79,3 +79,4 @@ public class TriggerEvaluatorTests
         _sut.ShouldSendAlertEmail(now.AddMinutes(-30), 30, now).Should().BeTrue();
     }
 }
+

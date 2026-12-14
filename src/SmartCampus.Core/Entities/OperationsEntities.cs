@@ -64,3 +64,4 @@ public class SystemSetting
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
     public string? UpdatedBy { get; set; }
 }
+

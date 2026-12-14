@@ -54,3 +54,4 @@ public sealed record TriggerEvaluationOutcome(
     AlertSeverity? Severity,
     bool IsBreachingSample,
     string? Note = null);
+

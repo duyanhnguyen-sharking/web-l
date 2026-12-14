@@ -71,3 +71,4 @@ public class RetentionJobTests
         rollup.SampleCount.Should().Be(3);
     }
 }
+

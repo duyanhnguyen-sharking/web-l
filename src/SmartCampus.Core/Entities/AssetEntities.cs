@@ -81,3 +81,4 @@ public class DeviceProfile
     public decimal? OriginalValue { get; set; }
     public string? TechnicalNotes { get; set; }
 }
+

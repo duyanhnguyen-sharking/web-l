@@ -118,3 +118,4 @@ public sealed class TopologyAnalyzer : ITopologyAnalyzer
             readOnlyAffected);
     }
 }
+

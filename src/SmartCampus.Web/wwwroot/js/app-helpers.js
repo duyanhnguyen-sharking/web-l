@@ -20,3 +20,4 @@ window.SmartCampusHelpers = {
         window.open(url, '_blank');
     }
 };
+

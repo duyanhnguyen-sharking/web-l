@@ -92,3 +92,4 @@ public class Alert
     public DateTime? LastEmailSentUtc { get; set; }
     public bool ResolvedEmailSent { get; set; }
 }
+

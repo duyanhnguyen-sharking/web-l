@@ -84,3 +84,4 @@ public interface IAlertEvaluationProcessor
     Task EvaluateTopologyAndSuppressionAsync(CancellationToken ct = default);
     Task EvaluateAgentHeartbeatsAsync(CancellationToken ct = default);
 }
+

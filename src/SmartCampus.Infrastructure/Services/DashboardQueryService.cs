@@ -145,3 +145,4 @@ public sealed class DashboardQueryService
         return grouped;
     }
 }
+

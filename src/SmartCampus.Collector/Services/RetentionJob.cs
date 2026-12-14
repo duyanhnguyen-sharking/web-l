@@ -171,3 +171,4 @@ public sealed class RetentionJob : BackgroundService, IRetentionRunner
         return int.TryParse(setting?.Value, out var val) && val > 0 ? val : fallback;
     }
 }
+

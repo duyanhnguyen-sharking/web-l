@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Cài đặt SmartCampus.Agent làm Windows Service chạy nền tự khởi động cùng hệ điều hành.
 .EXAMPLE
@@ -43,3 +43,4 @@ sc.exe failure $serviceName reset= 86400 actions= restart/5000/restart/15000/res
 Start-Service -Name $serviceName
 
 Write-Host "Hoàn tất! Dịch vụ '$serviceName' đang chạy." -ForegroundColor Green
+

@@ -23,3 +23,4 @@ public static class AppPolicies
     public const string Operator = "RequireOperator";
     public const string Administrator = "RequireAdmin";
 }
+

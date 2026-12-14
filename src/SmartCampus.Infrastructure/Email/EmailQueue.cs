@@ -19,3 +19,4 @@ public sealed class EmailQueue : IEmailQueue
     public IAsyncEnumerable<EmailMessage> ReadAllAsync(CancellationToken ct = default)
         => _channel.Reader.ReadAllAsync(ct);
 }
+

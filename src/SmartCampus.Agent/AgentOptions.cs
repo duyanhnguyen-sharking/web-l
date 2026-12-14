@@ -9,3 +9,4 @@ public sealed class AgentOptions
     public int IntervalSeconds { get; set; } = 20;
     public List<string> MonitoredServices { get; set; } = [];
 }
+

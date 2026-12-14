@@ -25,3 +25,4 @@ public sealed class PassthroughSecretProtector : SmartCampus.Core.Interfaces.ISe
     public string Protect(string plainText) => plainText;
     public string? Unprotect(string? protectedText) => protectedText;
 }
+

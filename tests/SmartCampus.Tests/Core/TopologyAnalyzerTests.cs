@@ -146,3 +146,4 @@ public class TopologyAnalyzerTests
         result.SuppressedToRootCauseMap.Should().BeEmpty();
     }
 }
+

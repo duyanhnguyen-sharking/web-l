@@ -196,3 +196,4 @@ window.SmartCampusCharts = (function () {
 
     return { renderLatencyChart, renderHorizontalBarChart, renderDeviceMetricsChart, dispose };
 })();
+

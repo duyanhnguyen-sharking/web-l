@@ -23,3 +23,4 @@ public sealed record DiscoveryScanResult(
     int NewPendingCount,
     int UpdatedPendingCount,
     IReadOnlyList<string> Notes);
+

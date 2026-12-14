@@ -124,3 +124,4 @@ public enum TicketStatus
     InProgress = 1,
     Closed = 2
 }
+

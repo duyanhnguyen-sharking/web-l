@@ -270,3 +270,4 @@ public sealed class DeviceAssetService
         return map;
     }
 }
+

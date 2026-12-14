@@ -58,3 +58,4 @@ public static class AssetCodeGenerator
         return string.IsNullOrEmpty(cleaned) ? "GEN" : (cleaned.Length > 6 ? cleaned[..6] : cleaned);
     }
 }
+

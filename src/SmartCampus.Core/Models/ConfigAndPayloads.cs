@@ -65,3 +65,4 @@ public sealed class EmailMessage
     public int? AlertId { get; set; }
     public bool IsResolvedNotification { get; set; }
 }
+

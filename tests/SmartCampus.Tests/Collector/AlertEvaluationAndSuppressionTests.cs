@@ -187,3 +187,4 @@ public class AlertEvaluationAndSuppressionTests
         (await verifyDb.MetricSamples.CountAsync()).Should().Be(0);
     }
 }
+

@@ -45,3 +45,4 @@ public class PendingDiscovery
     public DateTime? ReviewedUtc { get; set; }
     public int? ApprovedDeviceId { get; set; }
 }
+

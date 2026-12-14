@@ -18,3 +18,4 @@ public class AssetCodeGeneratorTests
         nextAp.Should().Be("AP-A2-01");
     }
 }
+

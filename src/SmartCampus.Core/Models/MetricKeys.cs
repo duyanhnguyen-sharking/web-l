@@ -45,3 +45,4 @@ public static class SettingKeys
     public const string OrganizationName = "Organization.Name";
     public const string DepartmentName = "Organization.Department";
 }
+

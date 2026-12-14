@@ -95,3 +95,4 @@ public sealed class TriggerEvaluator : ITriggerEvaluator
         _ => false
     };
 }
+

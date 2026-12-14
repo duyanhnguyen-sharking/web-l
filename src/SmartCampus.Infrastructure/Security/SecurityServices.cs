@@ -60,3 +60,4 @@ public sealed class Sha256ApiKeyHasher : IApiKeyHasher
             Encoding.UTF8.GetBytes(storedHash.Trim().ToLowerInvariant()));
     }
 }
+

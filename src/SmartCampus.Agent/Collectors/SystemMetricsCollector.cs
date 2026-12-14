@@ -288,3 +288,4 @@ public sealed class SystemMetricsCollector : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
 }
+

@@ -24,3 +24,4 @@ public sealed class SnmpBandwidthCalculator : ISnmpBandwidthCalculator
         return Math.Round(mbps, 3);
     }
 }
+
