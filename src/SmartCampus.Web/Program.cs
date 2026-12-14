@@ -113,6 +113,7 @@ app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapAgentEndpoints();
+app.MapExportEndpoints();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

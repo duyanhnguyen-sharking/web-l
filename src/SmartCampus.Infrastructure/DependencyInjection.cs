@@ -5,6 +5,7 @@ using SmartCampus.Core.Engines;
 using SmartCampus.Core.Interfaces;
 using SmartCampus.Infrastructure.Data;
 using SmartCampus.Infrastructure.Email;
+using SmartCampus.Infrastructure.Exports;
 using SmartCampus.Infrastructure.Security;
 using SmartCampus.Infrastructure.Services;
 
@@ -39,6 +40,15 @@ public static class DependencyInjection
         // Email pipeline
         services.AddSingleton<IEmailQueue, EmailQueue>();
         services.AddSingleton<IEmailSender, MailKitEmailSender>();
+
+        // Application / QT.VP.03.04 services & exporters
+        services.AddSingleton<LocationService>();
+        services.AddSingleton<DeviceAssetService>();
+        services.AddSingleton<TopologyService>();
+        services.AddSingleton<OperationsService>();
+        services.AddSingleton<DashboardQueryService>();
+        services.AddSingleton<ExcelExportService>();
+        services.AddSingleton<PdfExportService>();
 
         return services;
     }

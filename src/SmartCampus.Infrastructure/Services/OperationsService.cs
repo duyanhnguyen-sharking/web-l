@@ -1,0 +1,372 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using SmartCampus.Core.Entities;
+using SmartCampus.Core.Enums;
+using SmartCampus.Core.Interfaces;
+using SmartCampus.Core.Models;
+using SmartCampus.Infrastructure.Data;
+
+namespace SmartCampus.Infrastructure.Services;
+
+public sealed class OperationsService
+{
+    private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly ISecretProtector _protector;
+    private readonly IAuditService _audit;
+    private readonly IMonitoringEventBus _eventBus;
+
+    public OperationsService(
+        IDbContextFactory<AppDbContext> dbFactory,
+        ISecretProtector protector,
+        IAuditService audit,
+        IMonitoringEventBus eventBus)
+    {
+        _dbFactory = dbFactory;
+        _protector = protector;
+        _audit = audit;
+        _eventBus = eventBus;
+    }
+
+    // ---------------- ALERTS ----------------
+
+    public async Task<List<Alert>> GetAlertsAsync(bool includeResolved = false, int maxRows = 200, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var q = db.Alerts
+            .AsNoTracking()
+            .Include(a => a.Device)
+                .ThenInclude(d => d!.Location)
+            .Include(a => a.TriggerRule)
+            .Include(a => a.RootCauseAlert)
+                .ThenInclude(r => r!.Device)
+            .AsQueryable();
+
+        if (!includeResolved)
+            q = q.Where(a => a.State != AlertState.Resolved);
+
+        return await q
+            .OrderBy(a => a.State == AlertState.Suppressed ? 1 : 0)
+            .ThenByDescending(a => a.Severity)
+            .ThenByDescending(a => a.FirstSeenUtc)
+            .Take(maxRows)
+            .ToListAsync(ct);
+    }
+
+    public async Task AcknowledgeAlertAsync(int alertId, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var alert = await db.Alerts.FirstOrDefaultAsync(a => a.Id == alertId, ct);
+        if (alert is null || alert.State == AlertState.Resolved) return;
+
+        alert.State = AlertState.Acknowledged;
+        alert.AcknowledgedBy = actor;
+        alert.AcknowledgedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        await _audit.LogAsync(actor, role, "AcknowledgeAlert", "Alert", alertId.ToString(),
+            $"Xác nhận cảnh báo #{alertId}: {alert.Message}", ct: ct);
+        _eventBus.Publish(new MonitoringUpdateEvent("Alert", DeviceId: alert.DeviceId, AlertId: alertId));
+    }
+
+    // ---------------- INCIDENT TICKETS (BM.VP.03.04/04) ----------------
+
+    public async Task<List<IncidentTicket>> GetIncidentTicketsAsync(TicketStatus? status = null, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var q = db.IncidentTickets
+            .AsNoTracking()
+            .Include(t => t.Device)
+                .ThenInclude(d => d!.Location)
+            .Include(t => t.Alert)
+            .AsQueryable();
+
+        if (status.HasValue) q = q.Where(t => t.Status == status.Value);
+        return await q.OrderByDescending(t => t.ReportedDate).ToListAsync(ct);
+    }
+
+    public async Task<IncidentTicket> CreateTicketFromAlertAsync(int alertId, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var existing = await db.IncidentTickets
+            .Include(t => t.Device)
+            .FirstOrDefaultAsync(t => t.AlertId == alertId, ct);
+        if (existing is not null)
+            return existing;
+
+        var alert = await db.Alerts
+            .Include(a => a.Device)
+            .FirstAsync(a => a.Id == alertId, ct);
+
+        var code = await GenerateNextTicketCodeAsync(db, ct);
+        var rootNote = alert.AffectedCount > 0
+            ? $"Cảnh báo nguyên nhân gốc (BFS) ảnh hưởng {alert.AffectedCount} thiết bị phụ thuộc: {alert.AffectedSummary}"
+            : "Đang kiểm tra nguyên nhân gốc từ cảnh báo hệ thống.";
+
+        var ticket = new IncidentTicket
+        {
+            TicketCode = code,
+            DeviceId = alert.DeviceId,
+            AlertId = alert.Id,
+            ReportedDate = DateTime.Now,
+            Reporter = $"Hệ thống giám sát / {actor}",
+            SymptomDescription = $"[{alert.Severity}] {alert.Message} (Phát hiện lúc {alert.FirstSeenUtc.ToLocalTime():dd/MM/yyyy HH:mm:ss})",
+            RootCauseAnalysis = rootNote,
+            HandledBy = actor,
+            Status = TicketStatus.Open,
+            CreatedUtc = DateTime.UtcNow
+        };
+
+        db.IncidentTickets.Add(ticket);
+
+        if (alert.State == AlertState.Open)
+        {
+            alert.State = AlertState.Acknowledged;
+            alert.AcknowledgedBy = actor;
+            alert.AcknowledgedUtc = DateTime.UtcNow;
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        await _audit.LogAsync(actor, role, "CreateIncidentFromAlert", "IncidentTicket", ticket.Id.ToString(),
+            $"Lập nhanh phiếu sự cố {ticket.TicketCode} từ cảnh báo #{alertId}", ct: ct);
+        _eventBus.Publish(new MonitoringUpdateEvent("Alert", DeviceId: alert.DeviceId, AlertId: alertId));
+        return ticket;
+    }
+
+    public async Task<IncidentTicket> SaveIncidentTicketAsync(IncidentTicket ticket, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        if (ticket.Id == 0)
+        {
+            if (string.IsNullOrWhiteSpace(ticket.TicketCode))
+                ticket.TicketCode = await GenerateNextTicketCodeAsync(db, ct);
+            ticket.CreatedUtc = DateTime.UtcNow;
+            db.IncidentTickets.Add(ticket);
+            await db.SaveChangesAsync(ct);
+            await _audit.LogAsync(actor, role, "CreateIncidentTicket", "IncidentTicket", ticket.Id.ToString(),
+                $"Tạo phiếu sự cố {ticket.TicketCode}", ct: ct);
+        }
+        else
+        {
+            var existing = await db.IncidentTickets.FirstAsync(t => t.Id == ticket.Id, ct);
+            existing.DeviceId = ticket.DeviceId;
+            existing.ReportedDate = ticket.ReportedDate;
+            existing.Reporter = ticket.Reporter;
+            existing.SymptomDescription = ticket.SymptomDescription;
+            existing.RootCauseAnalysis = ticket.RootCauseAnalysis;
+            existing.ResolutionAction = ticket.ResolutionAction;
+            existing.HandledBy = ticket.HandledBy;
+            existing.Status = ticket.Status;
+            existing.ResolvedDate = ticket.Status == TicketStatus.Closed
+                ? (ticket.ResolvedDate ?? DateTime.Now)
+                : ticket.ResolvedDate;
+            await db.SaveChangesAsync(ct);
+            await _audit.LogAsync(actor, role, "UpdateIncidentTicket", "IncidentTicket", ticket.Id.ToString(),
+                $"Cập nhật phiếu sự cố {existing.TicketCode} -> {existing.Status}", ct: ct);
+        }
+        return ticket;
+    }
+
+    private static async Task<string> GenerateNextTicketCodeAsync(AppDbContext db, CancellationToken ct)
+    {
+        var prefix = $"SC-{DateTime.Today:yyyyMMdd}-";
+        var countToday = await db.IncidentTickets.CountAsync(t => t.TicketCode.StartsWith(prefix), ct);
+        return $"{prefix}{(countToday + 1):D3}";
+    }
+
+    // ---------------- MAINTENANCE LOGS (BM.VP.03.04/02) ----------------
+
+    public async Task<List<MaintenanceLog>> GetMaintenanceLogsAsync(int? deviceId = null, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var q = db.MaintenanceLogs
+            .AsNoTracking()
+            .Include(m => m.Device)
+                .ThenInclude(d => d!.Location)
+            .AsQueryable();
+
+        if (deviceId.HasValue) q = q.Where(m => m.DeviceId == deviceId.Value);
+        return await q.OrderByDescending(m => m.PerformedDate).ToListAsync(ct);
+    }
+
+    public async Task<MaintenanceLog> SaveMaintenanceLogAsync(MaintenanceLog log, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        if (log.Id == 0)
+        {
+            log.CreatedUtc = DateTime.UtcNow;
+            db.MaintenanceLogs.Add(log);
+            await db.SaveChangesAsync(ct);
+            await _audit.LogAsync(actor, role, "CreateMaintenanceLog", "MaintenanceLog", log.Id.ToString(),
+                $"Ghi nhật ký bảo trì BM/02 cho thiết bị #{log.DeviceId} ({log.ActionType})", ct: ct);
+        }
+        else
+        {
+            var existing = await db.MaintenanceLogs.FirstAsync(m => m.Id == log.Id, ct);
+            existing.DeviceId = log.DeviceId;
+            existing.ActionType = log.ActionType;
+            existing.PerformedDate = log.PerformedDate;
+            existing.NextDueDate = log.NextDueDate;
+            existing.Summary = log.Summary;
+            existing.ReplacedParts = log.ReplacedParts;
+            existing.Cost = log.Cost;
+            existing.PerformedBy = log.PerformedBy;
+            existing.VerifiedBy = log.VerifiedBy;
+            existing.Status = log.Status;
+            existing.Notes = log.Notes;
+            await db.SaveChangesAsync(ct);
+            await _audit.LogAsync(actor, role, "UpdateMaintenanceLog", "MaintenanceLog", log.Id.ToString(),
+                $"Cập nhật nhật ký bảo trì #{log.Id}", ct: ct);
+        }
+        return log;
+    }
+
+    public async Task<(List<MaintenanceLog> DueOrOverdue, List<Device> ExpiringWarranties)> GetUpcomingRemindersAsync(CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var soonMaintenance = DateTime.Today.AddDays(14);
+        var soonWarranty = DateTime.Today.AddDays(60);
+
+        // Latest log per device with a NextDueDate <= today + 14d
+        var allLogsWithDue = await db.MaintenanceLogs
+            .AsNoTracking()
+            .Include(m => m.Device)
+                .ThenInclude(d => d!.Location)
+            .Where(m => m.NextDueDate != null)
+            .OrderByDescending(m => m.PerformedDate)
+            .ToListAsync(ct);
+
+        var latestPerDevice = allLogsWithDue
+            .GroupBy(m => m.DeviceId)
+            .Select(g => g.First())
+            .Where(m => m.NextDueDate <= soonMaintenance)
+            .OrderBy(m => m.NextDueDate)
+            .ToList();
+
+        var expiringWarranties = await db.Devices
+            .AsNoTracking()
+            .Include(d => d.Location)
+            .Include(d => d.Profile)
+            .Where(d => d.AssetStatus != AssetStatus.Decommissioned
+                     && d.Profile != null
+                     && d.Profile.WarrantyExpiryDate != null
+                     && d.Profile.WarrantyExpiryDate <= soonWarranty)
+            .OrderBy(d => d.Profile!.WarrantyExpiryDate)
+            .ToListAsync(ct);
+
+        return (latestPerDevice, expiringWarranties);
+    }
+
+    // ---------------- TEMPLATES & TRIGGER RULES ----------------
+
+    public async Task<List<MonitoringTemplate>> GetTemplatesAsync(CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        return await db.MonitoringTemplates
+            .AsNoTracking()
+            .Include(t => t.TriggerRules)
+            .OrderBy(t => t.Name)
+            .ToListAsync(ct);
+    }
+
+    public async Task SaveTriggerRuleAsync(TriggerRule rule, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        if (rule.Id == 0)
+        {
+            db.TriggerRules.Add(rule);
+        }
+        else
+        {
+            var existing = await db.TriggerRules.FirstAsync(r => r.Id == rule.Id, ct);
+            existing.Name = rule.Name;
+            existing.MetricKey = rule.MetricKey;
+            existing.Operator = rule.Operator;
+            existing.WarningThreshold = rule.WarningThreshold;
+            existing.CriticalThreshold = rule.CriticalThreshold;
+            existing.ConsecutiveBreaches = rule.ConsecutiveBreaches;
+            existing.RecoveryCount = rule.RecoveryCount;
+            existing.CooldownMinutes = rule.CooldownMinutes;
+            existing.IsEnabled = rule.IsEnabled;
+            existing.Unit = rule.Unit;
+        }
+        await db.SaveChangesAsync(ct);
+        await _audit.LogAsync(actor, role, "SaveTriggerRule", "TriggerRule", rule.Id.ToString(),
+            $"Cập nhật ngưỡng cảnh báo '{rule.Name}' (Warn={rule.WarningThreshold}, Crit={rule.CriticalThreshold})", ct: ct);
+    }
+
+    // ---------------- SYSTEM SETTINGS & AUDIT LOGS ----------------
+
+    public async Task<SmtpConfig> GetSmtpConfigAsync(CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var s = await db.SystemSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Key == SettingKeys.SmtpConfig, ct);
+        if (s is null) return new SmtpConfig();
+        var raw = s.IsEncrypted ? _protector.Unprotect(s.Value) : s.Value;
+        return string.IsNullOrWhiteSpace(raw) ? new SmtpConfig() : (JsonSerializer.Deserialize<SmtpConfig>(raw) ?? new SmtpConfig());
+    }
+
+    public async Task SaveSmtpConfigAsync(SmtpConfig config, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var encrypted = _protector.Protect(JsonSerializer.Serialize(config));
+        var s = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == SettingKeys.SmtpConfig, ct);
+        if (s is null)
+        {
+            db.SystemSettings.Add(new SystemSetting
+            {
+                Key = SettingKeys.SmtpConfig,
+                Value = encrypted,
+                IsEncrypted = true,
+                Description = "Cấu hình máy chủ SMTP (mã hóa Data Protection)",
+                UpdatedBy = actor,
+                UpdatedUtc = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            s.Value = encrypted;
+            s.IsEncrypted = true;
+            s.UpdatedBy = actor;
+            s.UpdatedUtc = DateTime.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
+        await _audit.LogAsync(actor, role, "UpdateSmtpConfig", "SystemSetting", SettingKeys.SmtpConfig,
+            $"Cập nhật SMTP {config.Host}:{config.Port} (Enabled={config.IsEnabled})", ct: ct);
+    }
+
+    public async Task<string> GetSettingAsync(string key, string fallback = "", CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var s = await db.SystemSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Key == key, ct);
+        return s?.Value ?? fallback;
+    }
+
+    public async Task SaveSettingAsync(string key, string value, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var s = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == key, ct);
+        if (s is null)
+        {
+            db.SystemSettings.Add(new SystemSetting { Key = key, Value = value, UpdatedBy = actor, UpdatedUtc = DateTime.UtcNow });
+        }
+        else
+        {
+            s.Value = value;
+            s.UpdatedBy = actor;
+            s.UpdatedUtc = DateTime.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
+        await _audit.LogAsync(actor, role, "UpdateSetting", "SystemSetting", key, $"Cập nhật {key} = {value}", ct: ct);
+    }
+
+    public async Task<List<AuditLog>> GetAuditLogsAsync(int maxRows = 150, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        return await db.AuditLogs
+            .AsNoTracking()
+            .OrderByDescending(a => a.TimestampUtc)
+            .Take(maxRows)
+            .ToListAsync(ct);
+    }
+}
