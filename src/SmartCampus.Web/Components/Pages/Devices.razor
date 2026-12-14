@@ -7,13 +7,13 @@
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthState
 
-<PageTitle>Danh mục Thiết bị (BM.VP.03.04/01) — Smart Campus Monitor</PageTitle>
+<PageTitle>Danh mục Thiết bị &amp; Cây Vị trí — Smart Campus Monitor</PageTitle>
 
 <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
     <div>
-        <MudText Typo="Typo.h5" Style="font-weight:700;">Danh mục Thiết bị &amp; Cây Vị trí (BM.VP.03.04/01)</MudText>
+        <MudText Typo="Typo.h5" Style="font-weight:700;">Danh mục Thiết bị &amp; Cây Vị trí</MudText>
         <MudText Typo="Typo.caption" Color="Color.Secondary">
-            Single Source of Truth: Host giám sát · Node Sơ đồ mạng · Tài sản chuẩn mã PL.VP.03.04/01
+            Quản lý tập trung Host giám sát · Node sơ đồ mạng · Tài sản mã PL.VP.03.04/01
         </MudText>
     </div>
 
@@ -21,12 +21,12 @@
         <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small"
                    StartIcon="@Icons.Material.Filled.TableChart"
                    OnClick="@(() => ExportBm01("excel"))">
-            Xuất Excel BM/01
+            Xuất Excel
         </MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
                    StartIcon="@Icons.Material.Filled.PictureAsPdf"
                    OnClick="@(() => ExportBm01("pdf"))">
-            Xuất PDF BM/01
+            Xuất PDF
         </MudButton>
         <AuthorizeView Policy="@AppPolicies.Operator">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
@@ -40,7 +40,7 @@
 <MudGrid Spacing="3">
     <!-- Left Column: Location Tree -->
     <MudItem xs="12" md="3">
-        <MudPaper Elevation="2" Class="pa-3" Style="border-radius:12px;">
+        <MudPaper Elevation="0" Class="pa-4 noc-card">
             <div class="d-flex justify-space-between align-center mb-2">
                 <MudText Typo="Typo.subtitle2" Style="font-weight:700;">CÂY VỊ TRÍ</MudText>
                 <AuthorizeView Policy="@AppPolicies.Operator">
@@ -68,7 +68,7 @@
 
     <!-- Right Column: Devices Table -->
     <MudItem xs="12" md="9">
-        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
+        <MudPaper Elevation="0" Class="pa-4 noc-card">
             <MudGrid Spacing="2" Class="mb-3">
                 <MudItem xs="12" sm="5">
                     <MudTextField Value="_search" ValueChanged="@((string v) => OnSearchChangedAsync(v))"
@@ -96,7 +96,7 @@
                 </MudItem>
             </MudGrid>
 
-            <MudTable Items="_devices" Dense="true" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm">
+            <MudTable Items="_devices" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
                 <HeaderContent>
                     <MudTh>Mã PL/01</MudTh>
                     <MudTh>Tên thiết bị</MudTh>

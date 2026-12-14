@@ -1,0 +1,251 @@
+<!DOCTYPE html><html class="dark" lang="vi"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Đăng nhập — Smart Campus Monitor (QT.VP.03.04)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary-container": "#613b00",
+            "on-primary-fixed": "#001e2c",
+            "error-container": "#93000a",
+            "on-tertiary": "#472a00",
+            "secondary-fixed": "#cce5ff",
+            "primary-container": "#38bdf8",
+            "surface": "#111827",
+            "amber": "#F59E0B",
+            "on-background": "#dde2f8",
+            "tertiary": "#ffc176",
+            "on-tertiary-fixed": "#2a1700",
+            "surface-container-high": "#242a3a",
+            "canvas": "#0B1120",
+            "on-primary": "#00354a",
+            "surface-bright": "#33394a",
+            "on-surface": "#dde2f8",
+            "on-tertiary-fixed-variant": "#653e00",
+            "on-secondary-fixed-variant": "#004b73",
+            "surface-container-low": "#151b2b",
+            "on-primary-container": "#004965",
+            "on-error": "#690005",
+            "on-secondary-fixed": "#001d31",
+            "chrome": "#0F172A",
+            "secondary-fixed-dim": "#93ccff",
+            "surface-container": "#191f2f",
+            "on-error-container": "#ffdad6",
+            "outline": "#87929a",
+            "on-secondary-container": "#002c47",
+            "background": "#0d1322",
+            "surface-tint": "#7bd0ff",
+            "indigo": "#818CF8",
+            "outline-variant": "#3e484f",
+            "crimson": "#EF4444",
+            "tertiary-container": "#f1a02b",
+            "on-primary-fixed-variant": "#004c69",
+            "inverse-on-surface": "#2a3040",
+            "on-secondary": "#003351",
+            "text-secondary": "#94A3B8",
+            "inverse-surface": "#dde2f8",
+            "primary-fixed-dim": "#7bd0ff",
+            "inverse-primary": "#00668a",
+            "error": "#ffb4ab",
+            "on-surface-variant": "#bdc8d1",
+            "surface-container-highest": "#2f3445",
+            "text-primary": "#F1F5F9",
+            "secondary-container": "#3198dc",
+            "cobalt": "#3B82F6",
+            "tangerine": "#FB923C",
+            "tertiary-fixed": "#ffddb8",
+            "border-subtle": "#1E293B",
+            "primary": "#8ed5ff",
+            "primary-fixed": "#c4e7ff",
+            "emerald": "#10B981",
+            "surface-container-lowest": "#080e1d",
+            "surface-variant": "#2f3445",
+            "border-muted": "#334155",
+            "tertiary-fixed-dim": "#ffb960",
+            "secondary": "#93ccff",
+            "surface-dim": "#0d1322"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-xl": "2rem",
+            "space-sm": "0.5rem",
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "gutter": "1.5rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem"
+          },
+          "fontFamily": {
+            "headline-lg": ["Inter"],
+            "headline-sm": ["Inter"],
+            "body-sm": ["Inter"],
+            "body-md": ["Inter"],
+            "overline": ["Inter"],
+            "label-mono": ["JetBrains Mono"],
+            "headline-md": ["Inter"]
+          },
+          "fontSize": {
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "overline": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "700" }],
+            "label-mono": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .noc-dot-grid {
+      background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-gradient-to-br from-on-secondary-container via-canvas to-surface-container-lowest text-text-primary font-body-md antialiased selection:bg-primary-container/30 selection:text-primary">
+<!-- Main Content Area with Technical Dot Matrix -->
+<main class="relative flex-1 flex flex-col items-center justify-center px-4 py-10 noc-dot-grid">
+<!-- Subtle Ambient Glow -->
+<div class="pointer-events-none absolute inset-0 overflow-hidden flex items-center justify-center">
+<div class="w-96 h-96 rounded-full bg-secondary-container/10 blur-3xl"></div>
+</div>
+<!-- Central Login Card (~440px) -->
+<div class="relative z-10 w-full max-w-md bg-surface border border-border-subtle rounded-full shadow-2xl p-8">
+<!-- Brand Header -->
+<div class="flex flex-col items-center text-center mb-6">
+<div class="flex items-center justify-center gap-3 mb-4"><img src="https://lh3.googleusercontent.com/aida-public/AB6AXuD3tYmi6bchusOWu09xoaQlfbPwPiqf_F05NQCRL6PeNufememcyp8WAp-83dr1qt26caP-naz-fmOgWZnEC9IqSAlEg2vRZrkdgsQLSch5f2-vuxzQ_Hl0QvPo3Ar-QJjhzrY9WOoYf7Lm3dTgVYhzA1wjWC5-RMYllaKSA78GZcotrXPzr86R9d1ItrQTaTMkloEDWYeBRm_eAWLKe7INaN1HxUSvDeeCMEbKQRvmCdUx06oDg4ZUgw" alt="Học viện Kỹ thuật và Công nghệ An ninh" class="w-12 h-12 object-contain rounded-full shadow-md shrink-0"><span class="font-headline-sm text-headline-sm text-text-primary text-left leading-tight">Học viện Kỹ thuật và Công nghệ An ninh</span></div>
+<h1 class="font-headline-lg text-headline-lg text-text-primary">Smart Campus Monitor</h1>
+
+<!-- Connection Status Badge -->
+<div class="mt-4 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald/10 border border-border-subtle">
+<span class="relative flex h-2 w-2">
+<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald opacity-75"></span>
+<span class="relative inline-flex rounded-full h-2 w-2 bg-emerald"></span>
+</span>
+
+</div>
+</div>
+<!-- Login Form -->
+<form class="space-y-4" id="loginForm" onsubmit="handleLogin(event)">
+<!-- Email Field -->
+<div>
+<label class="block font-headline-sm text-headline-sm text-text-primary mb-1.5" for="email">
+            Email đăng nhập
+          </label>
+<div class="relative">
+
+<input class="w-full pl-10 pr-3.5 py-2.5 bg-chrome border border-border-muted rounded-xl font-body-md text-body-md text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container transition-colors" id="email" name="email" placeholder="admin@campus.local" required="" type="email" value="admin@campus.local">
+</div>
+</div>
+<!-- Password Field -->
+<div>
+<label class="block font-headline-sm text-headline-sm text-text-primary mb-1.5" for="password">
+            Mật khẩu
+          </label>
+<div class="relative">
+
+<input class="w-full pl-10 pr-10 py-2.5 bg-chrome border border-border-muted rounded-xl font-body-md text-body-md text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container transition-colors" id="password" name="password" placeholder="••••••••••••" required="" type="password" value="Noc@2025#Secure">
+<button aria-label="Hiện hoặc ẩn mật khẩu" class="absolute right-3 top-1/2 -translate-y-1/2 hover:text-primary transition-colors flex items-center justify-center text-text-primary" id="togglePassword" type="button">
+<span class="material-symbols-outlined text-lg select-none" id="toggleIcon">visibility</span>
+</button>
+</div>
+</div>
+<!-- Primary Submit Button -->
+<button class="w-full mt-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-secondary-container to-primary-container hover:opacity-95 active:opacity-85 font-headline-sm text-headline-sm shadow-md flex items-center justify-center gap-2 transition-all duration-150 text-text-primary" type="submit">
+<span class="material-symbols-outlined text-lg">login</span>
+<span>Đăng nhập vào hệ thống</span>
+</button>
+</form>
+<!-- Divider -->
+<div class="my-6 flex items-center gap-3">
+<div class="h-px flex-1 bg-border-subtle"></div>
+<span class="font-overline text-overline uppercase tracking-wider text-text-primary"><br></span>
+<div class="h-px flex-1 bg-border-subtle"></div>
+</div>
+<!-- Quick Pilot Account Selection (3 RBAC Roles) -->
+<div>
+<p class="font-body-sm text-body-sm text-center mb-3 text-text-primary">
+          Chọn nhanh tài khoản&nbsp;</p>
+<div class="grid grid-cols-3 gap-2.5">
+<!-- Admin -->
+<button class="role-btn flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-chrome border transition-colors border-border-muted hover:text-text-primary hover:bg-surface-container-high text-text-primary" onclick="selectRole('admin@campus.local', 'Noc@2025#Admin', this)" type="button">
+<span class="material-symbols-outlined text-lg">admin_panel_settings</span>
+<span class="font-headline-sm text-headline-sm">Admin</span>
+</button>
+<!-- Quản trị mạng -->
+<button class="role-btn flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-chrome border transition-colors border-border-muted hover:text-text-primary hover:bg-surface-container-high text-text-primary" onclick="selectRole('netops@campus.local', 'Noc@2025#NetOps', this)" type="button">
+<span class="material-symbols-outlined text-lg">router</span>
+<span class="font-headline-sm text-headline-sm text-center leading-tight">Quản trị mạng</span>
+</button>
+<!-- Lãnh đạo -->
+<button class="role-btn flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-chrome border transition-colors border-border-muted hover:text-text-primary hover:bg-surface-container-high text-text-primary" onclick="selectRole('director@campus.local', 'Noc@2025#Exec', this)" type="button">
+<span class="material-symbols-outlined text-lg">shield_person</span>
+<span class="font-headline-sm text-headline-sm">Lãnh đạo</span>
+</button>
+</div>
+</div>
+<!-- Technical Footer Caption inside Card -->
+<div class="mt-6 pt-4 border-t border-border-subtle text-center">
+
+</div>
+</div>
+</main>
+<!-- Shared Footer Component -->
+
+<script>
+    const toggleBtn = document.getElementById('togglePassword');
+    const passwordInput = document.getElementById('password');
+    const toggleIcon = document.getElementById('toggleIcon');
+
+    toggleBtn.addEventListener('click', () => {
+      const isPassword = passwordInput.type === 'password';
+      passwordInput.type = isPassword ? 'text' : 'password';
+      toggleIcon.textContent = isPassword ? 'visibility_off' : 'visibility';
+    });
+
+    function selectRole(email, pass, btn) {
+      document.getElementById('email').value = email;
+      document.getElementById('password').value = pass;
+      document.querySelectorAll('.role-btn').forEach(el => {
+        el.classList.remove('ring-2', 'ring-primary-container');
+      });
+      btn.classList.add('ring-2', 'ring-primary-container');
+    }
+
+    function handleLogin(e) {
+      e.preventDefault();
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      const originalHTML = submitBtn.innerHTML;
+      submitBtn.innerHTML = '<span class="material-symbols-outlined text-lg animate-spin">progress_activity</span><span>Đang xác thực RBAC...</span>';
+      submitBtn.disabled = true;
+      setTimeout(() => {
+        submitBtn.innerHTML = originalHTML;
+        submitBtn.disabled = false;
+      }, 1200);
+    }
+  </script>
+
+
+
+
+
+
+
+
+</body></html>

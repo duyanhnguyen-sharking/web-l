@@ -42,3 +42,4 @@ All interfaces use deep slate-navy surfaces to eliminate screen glare in dim con
 * **Persistent App Chrome:** Consistent sidebar + top status bar across all 11 authenticated screens (only Login and Access Denied use a centered focused card over a subtle radial midnight gradient).
 * **12-Column Responsive Grid:** Generous `16px`–`24px` gutters; KPI summaries sit in a crisp top 6-column horizontal strip, followed by asymmetric analytical splits (`7:5` or `8:4` for charts + tables, `3:9` for Location Tree + Device Catalog, `9:3` for Topology Canvas + Inspector Drawer).
 * **Vietnamese Enterprise Clarity:** All labels, breadcrumbs, status badges, and `QT.VP.03.04` form headers (`BM.VP.03.04/01`, `BM/02`, `BM/03`, `BM/04`, `PL.VP.03.04/01`) are written in authentic, natural Vietnamese technical terminology.
+

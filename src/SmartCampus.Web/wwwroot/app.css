@@ -1,49 +1,170 @@
-/* Smart Campus NOC — OpManager-inspired engineering theme */
+/* Smart Campus Monitor — Stitch Dark NOC Design System Tokens & Utilities */
 
-html, body {
-    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
-    margin: 0;
-    padding: 0;
+:root {
+    --noc-canvas: #0B1120;
+    --noc-chrome: #0F172A;
+    --noc-surface: #111827;
+    --noc-surface-low: #151B2B;
+    --noc-surface-container: #191F2F;
+    --noc-surface-high: #242A3A;
+    --noc-border-subtle: #1E293B;
+    --noc-border-muted: #334155;
+    --noc-text-primary: #F1F5F9;
+    --noc-text-secondary: #94A3B8;
+    --noc-cyan: #38BDF8;
+    --noc-cerulean: #3198DC;
+    --noc-emerald: #10B981;
+    --noc-amber: #F59E0B;
+    --noc-crimson: #EF4444;
+    --noc-tangerine: #FB923C;
+    --noc-cobalt: #3B82F6;
+    --noc-indigo: #818CF8;
 }
 
-.tabular-nums {
+html, body {
+    font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+}
+
+.font-mono, .tabular-nums {
+    font-family: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
     font-variant-numeric: tabular-nums;
 }
 
-.kpi-card {
+/* Custom sleek NOC scrollbars */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--noc-canvas); }
+::-webkit-scrollbar-thumb { background: var(--noc-border-subtle); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--noc-border-muted); }
+
+/* Subtle engineering dot matrix */
+.noc-dot-grid {
+    background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+    background-size: 24px 24px;
+}
+
+/* Stitch Flat Hairline Surface Cards */
+.noc-card {
     border-radius: 12px !important;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    border: 1px solid rgba(148, 163, 184, 0.16) !important;
+    box-shadow: none !important;
 }
 
-.kpi-card:hover {
-    transform: translateY(-2px);
+.noc-kpi-card {
+    border-radius: 12px !important;
+    border: 1px solid rgba(148, 163, 184, 0.16) !important;
+    box-shadow: none !important;
+    transition: border-color 0.15s ease, transform 0.15s ease;
 }
 
+.noc-kpi-card:hover {
+    border-color: rgba(56, 189, 248, 0.45) !important;
+    transform: translateY(-1px);
+}
+
+.noc-overline {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.08em !important;
+    text-transform: uppercase !important;
+    opacity: 0.78;
+}
+
+.noc-kpi-value {
+    font-family: 'JetBrains Mono', 'Consolas', monospace !important;
+    font-variant-numeric: tabular-nums;
+    font-size: 26px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+}
+
+/* Progress meter tracks matching Stitch Dashboard */
+.noc-meter-track {
+    width: 100%;
+    height: 10px;
+    border-radius: 9999px;
+    background: rgba(148, 163, 184, 0.14);
+    overflow: hidden;
+}
+
+.noc-meter-fill {
+    height: 100%;
+    border-radius: 9999px;
+    transition: width 0.35s ease;
+}
+
+/* Live SignalR Ping Dot */
 .live-dot {
+    position: relative;
     display: inline-block;
     width: 9px;
     height: 9px;
     border-radius: 50%;
     background-color: #10B981;
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75);
     animation: pulse-green 2s infinite;
 }
 
 @keyframes pulse-green {
-    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); }
     70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
     100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
 }
 
+/* Appbar hairline separator */
+.noc-appbar {
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14) !important;
+    box-shadow: none !important;
+}
+
+.noc-drawer {
+    border-right: 1px solid rgba(148, 163, 184, 0.14) !important;
+}
+
+/* Sidebar styling matching Stitch */
+.nav-section-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.72;
+    padding: 16px 14px 6px 14px;
+}
+
+.mud-nav-link {
+    border-radius: 10px !important;
+    margin: 2px 8px !important;
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+    font-size: 13.5px !important;
+}
+
+.mud-nav-link.active:not(.mud-nav-link-disabled) {
+    background-color: rgba(56, 189, 248, 0.14) !important;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    font-weight: 600 !important;
+}
+
+.noc-sidebar-engine-box {
+    margin: 14px 12px 12px 12px;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    background: rgba(17, 24, 39, 0.75);
+}
+
+/* Topology Canvas */
 .topology-canvas-shell {
     position: relative;
     width: 100%;
-    height: calc(100vh - 210px);
+    height: calc(100vh - 220px);
     min-height: 540px;
     border-radius: 12px;
     overflow: hidden;
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    background-image: radial-gradient(rgba(148, 163, 184, 0.18) 1px, transparent 1px);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    background-image: radial-gradient(rgba(148, 163, 184, 0.15) 1px, transparent 1px);
     background-size: 24px 24px;
 }
 
@@ -53,28 +174,100 @@ html, body {
 }
 
 .noc-wallboard {
-    min-height: calc(100vh - 96px);
-    padding: 16px;
+    min-height: calc(100vh - 88px);
+    padding: 18px;
     border-radius: 12px;
+    border: 1px solid #1E293B;
+}
+
+/* Semantic Status Pills matching Stitch */
+.noc-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 9999px;
+    font-size: 12px;
+    font-weight: 500;
+    border: 1px solid rgba(148, 163, 184, 0.25);
 }
 
 .status-pill-critical {
-    background: rgba(239, 68, 68, 0.16) !important;
-    color: #F87171 !important;
-    border: 1px solid rgba(239, 68, 68, 0.45);
+    background: rgba(239, 68, 68, 0.15) !important;
+    color: #FCA5A5 !important;
+    border: 1px solid rgba(239, 68, 68, 0.45) !important;
 }
 
 .status-pill-suppressed {
-    background: rgba(251, 146, 60, 0.16) !important;
-    color: #FB923C !important;
-    border: 1px dashed rgba(251, 146, 60, 0.55);
+    background: rgba(251, 146, 60, 0.15) !important;
+    color: #FDBA74 !important;
+    border: 1px dashed rgba(251, 146, 60, 0.55) !important;
 }
 
-.nav-section-title {
-    font-size: 0.70rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    opacity: 0.6;
-    padding: 14px 16px 6px 16px;
+.status-pill-online {
+    background: rgba(16, 185, 129, 0.15) !important;
+    color: #6EE7B7 !important;
+    border: 1px solid rgba(16, 185, 129, 0.40) !important;
+}
+
+.status-pill-warning {
+    background: rgba(245, 158, 11, 0.15) !important;
+    color: #FCD34D !important;
+    border: 1px solid rgba(245, 158, 11, 0.45) !important;
+}
+
+.status-pill-lab {
+    background: rgba(245, 158, 11, 0.15) !important;
+    border: 1px solid #334155 !important;
+    color: #FCD34D !important;
+}
+
+.status-pill-role {
+    background: rgba(56, 189, 248, 0.15) !important;
+    border: 1px solid #334155 !important;
+    color: #8ED5FF !important;
+}
+
+.noc-badge-red {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 9999px;
+    background: rgba(239, 68, 68, 0.20);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    color: #FCA5A5;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.noc-badge-emerald {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 9999px;
+    background: rgba(16, 185, 129, 0.20);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #6EE7B7;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* Dense table header matching Stitch */
+.noc-table .mud-table-head .mud-table-row {
+    background-color: rgba(15, 23, 42, 0.65);
+}
+
+.noc-table .mud-table-head th {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.08em !important;
+    text-transform: uppercase !important;
 }

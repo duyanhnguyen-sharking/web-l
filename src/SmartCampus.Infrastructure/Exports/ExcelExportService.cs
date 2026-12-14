@@ -240,7 +240,7 @@ public sealed class ExcelExportService
     private static async Task<(string Org, string Dept)> LoadOrgHeaderAsync(AppDbContext db, CancellationToken ct)
     {
         var org = (await db.SystemSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Key == SettingKeys.OrganizationName, ct))?.Value
-            ?? "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ - KỸ THUẬT";
+            ?? "HỌC VIỆN KỸ THUẬT VÀ CÔNG NGHỆ AN NINH";
         var dept = (await db.SystemSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Key == SettingKeys.DepartmentName, ct))?.Value
             ?? "TRUNG TÂM HẠ TẦNG MẠNG & CNTT";
         return (org, dept);

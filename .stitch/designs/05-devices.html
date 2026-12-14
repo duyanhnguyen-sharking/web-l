@@ -1,0 +1,597 @@
+<!DOCTYPE html><html class="dark" lang="vi"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Danh mục Thiết bị &amp; Cây Vị trí - Smart Campus Monitor</title>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-bright": "#33394a",
+            "indigo": "#818CF8",
+            "secondary-fixed": "#cce5ff",
+            "tangerine": "#FB923C",
+            "crimson": "#EF4444",
+            "on-primary-fixed-variant": "#004c69",
+            "tertiary": "#ffc176",
+            "secondary-container": "#3198dc",
+            "text-secondary": "#94A3B8",
+            "surface-dim": "#0d1322",
+            "on-surface": "#dde2f8",
+            "on-background": "#dde2f8",
+            "on-primary-fixed": "#001e2c",
+            "inverse-primary": "#00668a",
+            "surface-variant": "#2f3445",
+            "border-subtle": "#1E293B",
+            "surface-tint": "#7bd0ff",
+            "emerald": "#10B981",
+            "surface-container": "#191f2f",
+            "on-tertiary-fixed-variant": "#653e00",
+            "primary-container": "#38bdf8",
+            "text-primary": "#F1F5F9",
+            "on-tertiary-fixed": "#2a1700",
+            "on-surface-variant": "#bdc8d1",
+            "on-error": "#690005",
+            "tertiary-fixed": "#ffddb8",
+            "on-secondary-container": "#002c47",
+            "outline-variant": "#3e484f",
+            "inverse-on-surface": "#2a3040",
+            "error-container": "#93000a",
+            "chrome": "#0F172A",
+            "on-secondary": "#003351",
+            "on-secondary-fixed": "#001d31",
+            "tertiary-container": "#f1a02b",
+            "surface-container-lowest": "#080e1d",
+            "surface-container-highest": "#2f3445",
+            "on-secondary-fixed-variant": "#004b73",
+            "tertiary-fixed-dim": "#ffb960",
+            "amber": "#F59E0B",
+            "primary-fixed-dim": "#7bd0ff",
+            "cobalt": "#3B82F6",
+            "secondary": "#93ccff",
+            "surface-container-high": "#242a3a",
+            "border-muted": "#334155",
+            "on-tertiary-container": "#613b00",
+            "outline": "#87929a",
+            "canvas": "#0B1120",
+            "on-tertiary": "#472a00",
+            "surface": "#111827",
+            "inverse-surface": "#dde2f8",
+            "primary-fixed": "#c4e7ff",
+            "on-error-container": "#ffdad6",
+            "error": "#ffb4ab",
+            "surface-container-low": "#151b2b",
+            "on-primary-container": "#004965",
+            "background": "#0d1322",
+            "secondary-fixed-dim": "#93ccff",
+            "on-primary": "#00354a",
+            "primary": "#8ed5ff"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "gutter": "1.5rem",
+            "space-lg": "1.5rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "space-sm": "0.5rem",
+            "margin": "1.5rem"
+          },
+          "fontFamily": {
+            "label-mono": ["JetBrains Mono"],
+            "overline": ["Inter"],
+            "headline-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-md": ["Inter"],
+            "body-sm": ["Inter"],
+            "headline-sm": ["Inter"]
+          },
+          "fontSize": {
+            "label-mono": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "overline": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "700" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0B1120; }
+    ::-webkit-scrollbar-thumb { background: #1E293B; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #334155; }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-body-md text-body-md antialiased min-h-screen flex">
+<!-- Left Persistent Sidebar (260px) -->
+<aside class="w-[260px] shrink-0 bg-chrome border-r border-border-subtle flex flex-col justify-between hidden lg:flex sticky top-0 h-screen">
+<div>
+<!-- Brand Header -->
+<div class="h-14 px-4 flex items-center gap-3 border-b border-border-subtle">
+<img src="https://lh3.googleusercontent.com/aida-public/AB6AXuBUfQ2HttOFCQgVq5-z-h0ArMvXPrSFQdQwMYEFv-8-ifVlq5UAV0sr_LhAPIqwzPCcT2Avniwd8qqCo9XOo0Ogs4R_m7CWTQWTlkJTvXuiNY5HI1yG-5e0GljrXuvcTRJazIgKb6-lELGLv740wg6YXfm-lHj-flDLJtxJdRbjCFhwHKso-kZoy3wvEoq79MSdSBvTI9I2jFBKXzb0idJnEao6sc523RHDSv9CLvNidYYUgVut_cVQbw" alt="Học viện Kỹ thuật và Công nghệ An ninh" class="w-8 h-8 rounded-full object-contain shrink-0">
+<div class="flex flex-col"><span class="font-headline-sm text-headline-sm text-text-primary tracking-tight leading-tight">Học viện Kỹ thuật và Công nghệ An ninh</span></div>
+</div>
+<!-- Navigation -->
+<nav class="p-3 space-y-1"><div class="px-3 pt-2 pb-1"><span class="font-overline text-overline uppercase text-text-primary">GIÁM SÁT VẬN HÀNH</span></div><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">dashboard</span><span class="font-body-sm text-body-sm">Tổng quan hệ thống</span></a><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">monitoring</span><span class="font-body-sm text-body-sm">Màn hình trực NOC</span></a><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">account_tree</span><span class="font-body-sm text-body-sm">Sơ đồ mạng</span></a><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">notifications_active</span><span class="font-body-sm text-body-sm">Cảnh báo nóng</span><span class="ml-auto px-1.5 py-0.5 rounded-full bg-crimson/20 font-label-mono text-label-mono text-text-primary">2</span></a><div class="px-3 pt-4 pb-1"><span class="font-overline text-overline uppercase text-text-primary">HẠ TẦNG MẠNG</span></div><a class="flex items-center gap-3 px-3 py-2 rounded-xl bg-primary/15 border font-medium border-border-subtle text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">inventory_2</span><span class="font-body-sm text-body-sm">Danh mục &amp; Lý lịch</span></a><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">assignment_late</span><span class="font-body-sm text-body-sm">Phiếu xử lý sự cố</span></a><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">build</span><span class="font-body-sm text-body-sm">Bảo trì định kỳ</span></a><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">description</span><span class="font-body-sm text-body-sm">Xuất biểu mẫu Excel / PDF</span></a><div class="px-3 pt-4 pb-1"><span class="font-overline text-overline uppercase text-text-primary">PHÁT HIỆN &amp; CẤU HÌNH</span></div><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">radar</span><span class="font-body-sm text-body-sm">Phát hiện thiết bị</span></a><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[18px]">settings</span><span class="font-body-sm text-body-sm">Cài đặt &amp; Phân quyền</span></a></nav>
+</div>
+<!-- Sidebar Bottom Status -->
+<div class="p-3 border-t border-border-subtle">
+<div class="p-3 rounded-xl bg-surface border border-border-subtle">
+<div class="flex items-center justify-between mb-1">
+<span class="font-overline text-overline uppercase text-text-primary">Polling Engine</span>
+<span class="w-2 h-2 rounded-full bg-emerald animate-pulse"></span>
+</div>
+<p class="font-label-mono text-label-mono text-text-primary">12 Hosts · 100% Active</p>
+</div>
+</div>
+</aside>
+<!-- Main Content Wrapper -->
+<div class="flex-1 flex flex-col min-w-0">
+<!-- Top Operational Status Bar -->
+<header class="h-14 bg-chrome border-b border-border-subtle px-6 flex items-center justify-between sticky top-0 z-20">
+<div class="flex items-center gap-3">
+<button class="lg:hidden hover:text-text-primary text-text-primary">
+<span class="material-symbols-outlined">menu</span>
+</button>
+<div class="flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald/10 border border-border-subtle">
+<span class="w-2 h-2 rounded-full bg-emerald animate-pulse"></span>
+<span class="font-label-mono text-label-mono text-text-primary">Live SignalR</span>
+</div>
+<div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber/10 border border-border-subtle">
+<span class="material-symbols-outlined text-[14px] text-text-primary">science</span>
+<span class="font-label-mono text-label-mono text-text-primary">Lab Mode</span>
+</div>
+</div>
+<div class="flex items-center gap-4">
+<span class="hidden md:inline font-label-mono text-label-mono text-text-primary">QT.VP.03.04 · v2.4.1</span>
+<div class="h-4 w-px bg-border-subtle hidden md:block"></div>
+<div class="flex items-center gap-2.5">
+<div class="w-7 h-7 rounded-full bg-cobalt/20 border flex items-center justify-center border-border-subtle text-text-primary">
+<span class="material-symbols-outlined text-[16px]">person</span>
+</div>
+<span class="font-label-mono text-label-mono text-text-primary">admin@campus.local</span>
+</div>
+</div>
+</header>
+<!-- Main Workspace -->
+<main class="flex-1 p-6 max-w-[1600px] w-full mx-auto space-y-6">
+<!-- 1. Page Header -->
+<div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+<div>
+<h1 class="font-headline-lg text-headline-lg text-text-primary">Danh mục Thiết bị &amp; Cây Vị trí</h1>
+
+</div>
+<div class="flex flex-wrap items-center gap-2.5">
+<button class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border font-headline-sm text-headline-sm transition-colors border-border-subtle hover:text-text-primary hover:bg-surface-container-low text-text-primary">
+<span class="material-symbols-outlined text-[18px]">table_view</span>
+<span>Xuất Excel</span>
+</button>
+<button class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border font-headline-sm text-headline-sm transition-colors border-border-subtle hover:text-text-primary hover:bg-surface-container-low text-text-primary">
+<span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+<span>Xuất PDF&nbsp;</span>
+</button>
+<button class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cobalt hover:bg-cobalt/90 text-text-primary font-headline-sm text-headline-sm transition-colors" style="background-color: rgb(56, 189, 248); color: rgb(255, 255, 255);">
+<span class="material-symbols-outlined text-[18px]">add</span>
+<span>+ Thêm thiết bị</span>
+</button>
+</div>
+</div>
+<!-- 2. Main 2-Column Layout (3:9) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+<!-- Left Column (3 cols): CÂY VỊ TRÍ -->
+<section class="lg:col-span-3 bg-surface border border-border-subtle rounded-xl overflow-hidden">
+<div class="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
+<span class="font-overline text-overline uppercase text-text-primary">CÂY VỊ TRÍ</span>
+<button class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-border-muted font-body-sm text-body-sm transition-colors text-text-primary">
+<span class="material-symbols-outlined text-[15px]">add_location_alt</span>
+<span>+ Thêm vị trí</span>
+</button>
+</div>
+<div class="p-2 space-y-0.5 font-body-sm text-body-sm" id="location-tree">
+<!-- All Locations (Active) -->
+<button class="location-node w-full flex items-center justify-between px-3 py-2 rounded-lg bg-primary/15 border-l-2 font-medium transition-colors text-left border-border-subtle text-text-primary" data-location="all">
+<span class="flex items-center gap-2 truncate">
+<span class="material-symbols-outlined text-[17px]">domain</span>
+<span class="truncate">Tất cả vị trí</span>
+</span>
+<span class="px-1.5 py-0.5 rounded-md bg-primary/20 font-label-mono text-label-mono tabular-nums text-text-primary">12</span>
+</button>
+<!-- Cơ sở chính Nhà trường -->
+<button class="location-node w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-text-primary hover:bg-surface-container-low transition-colors text-left" data-location="all">
+<span class="flex items-center gap-2 truncate">
+<span class="material-symbols-outlined text-[16px] text-text-primary">expand_more</span>
+<span class="truncate">Cơ sở chính Nhà trường</span>
+</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">12</span>
+</button>
+<!-- Tòa nhà A -->
+<div class="pl-3 space-y-0.5">
+<button class="location-node w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-text-primary hover:bg-surface-container-low transition-colors text-left" data-location="all">
+<span class="flex items-center gap-2 truncate">
+<span class="material-symbols-outlined text-[16px] text-text-primary">expand_more</span>
+<span class="truncate">Tòa nhà A (Khu thực hành &amp; CNTT)</span>
+</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">12</span>
+</button>
+<!-- Tầng 1 - Tòa A -->
+<div class="pl-4 space-y-0.5 border-l border-border-subtle ml-3">
+<button class="location-node w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-text-primary hover:bg-surface-container-low transition-colors text-left" data-location="Tầng 1">
+<span class="flex items-center gap-1.5 truncate">
+<span class="material-symbols-outlined text-[15px] text-text-primary">expand_more</span>
+<span class="truncate">Tầng 1 - Tòa A</span>
+</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">6</span>
+</button>
+<div class="pl-4 space-y-0.5 border-l border-border-subtle ml-2.5">
+<button class="location-node w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container-low transition-colors text-left text-text-primary" data-location="Phòng Server A101">
+<span class="truncate">Phòng Server A101</span>
+<span class="font-label-mono text-label-mono tabular-nums">5</span>
+</button>
+<button class="location-node w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container-low transition-colors text-left text-text-primary" data-location="Sảnh &amp; Hành lang Tầng 1">
+<span class="truncate">Sảnh &amp; Hành lang Tầng 1</span>
+<span class="font-label-mono text-label-mono tabular-nums">1</span>
+</button>
+</div>
+<!-- Tầng 2 - Tòa A -->
+<button class="location-node w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-text-primary hover:bg-surface-container-low transition-colors text-left mt-1" data-location="Tầng 2">
+<span class="flex items-center gap-1.5 truncate">
+<span class="material-symbols-outlined text-[15px] text-text-primary">expand_more</span>
+<span class="truncate">Tầng 2 - Tòa A</span>
+</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">6</span>
+</button>
+<div class="pl-4 space-y-0.5 border-l border-border-subtle ml-2.5">
+<button class="location-node w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container-low transition-colors text-left text-text-primary" data-location="Phòng Máy thực hành A201">
+<span class="truncate">Phòng Máy thực hành A201</span>
+<span class="font-label-mono text-label-mono tabular-nums">4</span>
+</button>
+<button class="location-node w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container-low transition-colors text-left text-text-primary" data-location="Hành lang Tầng 2">
+<span class="truncate">Hành lang Tầng 2</span>
+<span class="font-label-mono text-label-mono tabular-nums">2</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Right Column (9 cols): Filter Bar & High-Density Data Table -->
+<section class="lg:col-span-9 bg-surface border border-border-subtle rounded-xl overflow-hidden flex flex-col">
+<!-- 3-Column Filter Bar -->
+<div class="p-4 border-b border-border-subtle grid grid-cols-1 md:grid-cols-12 gap-3">
+<div class="md:col-span-6 relative">
+<span class="material-symbols-outlined text-[18px] absolute left-3 top-1/2 -translate-y-1/2 text-text-primary">search</span>
+<input class="w-full pl-9 pr-3 py-2 bg-chrome border border-border-muted rounded-xl text-body-sm font-body-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="search-input" placeholder="Tìm mã PL/01, tên thiết bị, IP, MAC..." type="text">
+</div>
+<div class="md:col-span-3">
+<select class="w-full px-3 py-2 bg-chrome border border-border-muted rounded-xl text-body-sm font-body-sm text-text-primary focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="type-filter">
+<option value="all">Loại thiết bị (Tất cả)</option>
+<option value="Firewall">Firewall</option>
+<option value="Switch">Switch</option>
+<option value="Server">Server</option>
+<option value="UPS">UPS</option>
+<option value="Access Point">Access Point</option>
+<option value="Workstation">Workstation</option>
+</select>
+</div>
+<div class="md:col-span-3">
+<select class="w-full px-3 py-2 bg-chrome border border-border-muted rounded-xl text-body-sm font-body-sm text-text-primary focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="status-filter">
+<option value="all">Trạng thái vận hành (Tất cả)</option>
+<option value="Online">Online</option>
+<option value="Warning">Warning</option>
+<option value="Critical">Critical</option>
+<option value="Suppressed">Suppressed</option>
+</select>
+</div>
+</div>
+<!-- High-Density Data Table -->
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="border-b border-border-subtle bg-chrome/60">
+<th class="px-4 py-3 font-overline text-overline uppercase whitespace-nowrap text-text-primary">Mã PL/01</th>
+<th class="px-4 py-3 font-overline text-overline uppercase whitespace-nowrap text-text-primary">Tên thiết bị</th>
+<th class="px-4 py-3 font-overline text-overline uppercase whitespace-nowrap text-text-primary">Loại</th>
+<th class="px-4 py-3 font-overline text-overline uppercase whitespace-nowrap text-text-primary">Địa chỉ IP</th>
+<th class="px-4 py-3 font-overline text-overline uppercase whitespace-nowrap text-text-primary">Vị trí</th>
+<th class="px-4 py-3 font-overline text-overline uppercase whitespace-nowrap text-text-primary">Chế độ giám sát</th>
+<th class="px-4 py-3 font-overline text-overline uppercase whitespace-nowrap text-text-primary">Trạng thái vận hành</th>
+<th class="px-4 py-3 font-overline text-overline uppercase text-right whitespace-nowrap text-text-primary">Thao tác</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-border-subtle" id="device-table-body">
+<!-- Row 1 -->
+<tr class="device-row hover:bg-surface-container-low transition-colors" data-location="Phòng Server A101" data-status="Online" data-type="Firewall">
+<td class="px-4 whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-semibold hover:underline text-text-primary" href="#">FW-A1-01</a>
+</td>
+<td class="px-4 py-4">
+<div class="font-headline-sm text-headline-sm text-text-primary">Firewall Gateway</div>
+<div class="font-body-sm text-body-sm text-text-primary">FortiGate 100F</div>
+</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Firewall</td>
+<td class="px-4 whitespace-nowrap font-label-mono text-label-mono text-text-primary tabular-nums py-4">10.10.1.1</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Phòng Server A101</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="py-0.5 rounded-full border font-label-mono text-label-mono text-text-primary px-1.5 border-border-subtle">PingAndSnmp</span>
+</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald"></span>Online
+                    </span>
+</td>
+<td class="px-4 whitespace-nowrap text-right py-4">
+<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-border-muted font-body-sm text-body-sm transition-colors text-text-primary" href="#">Chi tiết →</a>
+</td>
+</tr>
+<!-- Row 2 -->
+<tr class="device-row hover:bg-surface-container-low transition-colors" data-location="Phòng Server A101" data-status="Critical" data-type="Switch">
+<td class="px-4 whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-semibold hover:underline text-text-primary" href="#">SW-A1-01</a>
+</td>
+<td class="px-4 py-4">
+<div class="font-headline-sm text-headline-sm text-text-primary">Core Switch Tầng 1</div>
+<div class="font-body-sm text-body-sm text-text-primary">Cisco Catalyst 9300</div>
+</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Switch</td>
+<td class="px-4 whitespace-nowrap font-label-mono text-label-mono text-text-primary tabular-nums py-4">10.10.1.2</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Phòng Server A101</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="py-0.5 rounded-full border font-label-mono text-label-mono text-text-primary px-1.5 border-border-subtle">PingAndSnmp</span>
+</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-crimson/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-crimson animate-pulse"></span>Critical
+                    </span>
+</td>
+<td class="px-4 whitespace-nowrap text-right py-4">
+<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-border-muted font-body-sm text-body-sm transition-colors text-text-primary" href="#">Chi tiết →</a>
+</td>
+</tr>
+<!-- Row 3 -->
+<tr class="device-row hover:bg-surface-container-low transition-colors" data-location="Phòng Server A101" data-status="Online" data-type="Server">
+<td class="px-4 whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-semibold hover:underline text-text-primary" href="#">SRV-A1-01</a>
+</td>
+<td class="px-4 py-4">
+<div class="font-headline-sm text-headline-sm text-text-primary">Máy chủ Giám sát</div>
+<div class="font-body-sm text-body-sm text-text-primary">Dell PowerEdge R650xs</div>
+</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Server</td>
+<td class="px-4 whitespace-nowrap font-label-mono text-label-mono text-text-primary tabular-nums py-4">127.0.0.1</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Phòng Server A101</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="py-0.5 rounded-full border font-label-mono text-label-mono px-1.5 border-border-subtle text-text-primary">PingAndAgent</span>
+</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald"></span>Online
+                    </span>
+</td>
+<td class="px-4 whitespace-nowrap text-right py-4">
+<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-border-muted font-body-sm text-body-sm transition-colors text-text-primary" href="#">Chi tiết →</a>
+</td>
+</tr>
+<!-- Row 4 -->
+<tr class="device-row hover:bg-surface-container-low transition-colors" data-location="Phòng Server A101" data-status="Online" data-type="Server">
+<td class="px-4 whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-semibold hover:underline text-text-primary" href="#">SRV-A1-02</a>
+</td>
+<td class="px-4 py-4">
+<div class="font-headline-sm text-headline-sm text-text-primary">SQL Server</div>
+<div class="font-body-sm text-body-sm text-text-primary">HPE ProLiant DL380</div>
+</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Server</td>
+<td class="px-4 whitespace-nowrap font-label-mono text-label-mono text-text-primary tabular-nums py-4">10.10.1.11</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Phòng Server A101</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="py-0.5 rounded-full border font-label-mono text-label-mono px-1.5 border-border-subtle text-text-primary">PingAndAgent</span>
+</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald"></span>Online
+                    </span>
+</td>
+<td class="px-4 whitespace-nowrap text-right py-4">
+<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-border-muted font-body-sm text-body-sm transition-colors text-text-primary" href="#">Chi tiết →</a>
+</td>
+</tr>
+<!-- Row 5 -->
+<tr class="device-row hover:bg-surface-container-low transition-colors" data-location="Phòng Server A101" data-status="Warning" data-type="UPS">
+<td class="px-4 whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-semibold hover:underline text-text-primary" href="#">UPS-A1-01</a>
+</td>
+<td class="px-4 py-4">
+<div class="font-headline-sm text-headline-sm text-text-primary">UPS Nguồn Chính</div>
+<div class="font-body-sm text-body-sm text-text-primary">APC Smart-UPS 5000VA</div>
+</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">UPS</td>
+<td class="px-4 whitespace-nowrap font-label-mono text-label-mono text-text-primary tabular-nums py-4">10.10.1.20</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Phòng Server A101</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="py-0.5 rounded-full border font-label-mono text-label-mono text-text-primary px-1.5 border-border-subtle">PingAndSnmp</span>
+</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-amber"></span>Warning
+                    </span>
+</td>
+<td class="px-4 whitespace-nowrap text-right py-4">
+<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-border-muted font-body-sm text-body-sm transition-colors text-text-primary" href="#">Chi tiết →</a>
+</td>
+</tr>
+<!-- Row 6 -->
+<tr class="device-row hover:bg-surface-container-low transition-colors" data-location="Hành lang Tầng 2" data-status="Suppressed" data-type="Switch">
+<td class="px-4 whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-semibold hover:underline text-text-primary" href="#">SW-A2-01</a>
+</td>
+<td class="px-4 py-4">
+<div class="font-headline-sm text-headline-sm text-text-primary">Switch Tầng 2</div>
+<div class="font-body-sm text-body-sm text-text-primary">Aruba CX 6200F</div>
+</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Switch</td>
+<td class="px-4 whitespace-nowrap font-label-mono text-label-mono text-text-primary tabular-nums py-4">10.10.2.1</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Hành lang Tầng 2</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="py-0.5 rounded-full border font-label-mono text-label-mono text-text-primary px-1.5 border-border-subtle">PingAndSnmp</span>
+</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-tangerine/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-tangerine"></span>Suppressed
+                    </span>
+</td>
+<td class="px-4 whitespace-nowrap text-right py-4">
+<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-border-muted font-body-sm text-body-sm transition-colors text-text-primary" href="#">Chi tiết →</a>
+</td>
+</tr>
+<!-- Row 7 -->
+<tr class="device-row hover:bg-surface-container-low transition-colors" data-location="Sảnh &amp; Hành lang Tầng 1" data-status="Online" data-type="Access Point">
+<td class="px-4 whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-semibold hover:underline text-text-primary" href="#">AP-A1-01</a>
+</td>
+<td class="px-4 py-4">
+<div class="font-headline-sm text-headline-sm text-text-primary">WiFi Sảnh Tầng 1</div>
+<div class="font-body-sm text-body-sm text-text-primary">UniFi U6 Pro</div>
+</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Access Point</td>
+<td class="px-4 whitespace-nowrap font-label-mono text-label-mono text-text-primary tabular-nums py-4">10.10.1.30</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Sảnh &amp; Hành lang Tầng 1</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="py-0.5 rounded-full border font-label-mono text-label-mono px-1.5 border-border-subtle text-text-primary">PingOnly</span>
+</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald"></span>Online
+                    </span>
+</td>
+<td class="px-4 whitespace-nowrap text-right py-4">
+<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-border-muted font-body-sm text-body-sm transition-colors text-text-primary" href="#">Chi tiết →</a>
+</td>
+</tr>
+<!-- Row 8 -->
+<tr class="device-row hover:bg-surface-container-low transition-colors" data-location="Phòng Máy thực hành A201" data-status="Suppressed" data-type="Workstation">
+<td class="px-4 whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-semibold hover:underline text-text-primary" href="#">PC-A201-01</a>
+</td>
+<td class="px-4 py-4">
+<div class="font-headline-sm text-headline-sm text-text-primary">Máy trạm Lab 01</div>
+<div class="font-body-sm text-body-sm text-text-primary">Dell OptiPlex 7010</div>
+</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Workstation</td>
+<td class="px-4 whitespace-nowrap font-label-mono text-label-mono text-text-primary tabular-nums py-4">10.10.2.101</td>
+<td class="px-4 whitespace-nowrap font-body-sm text-body-sm py-4 text-text-primary">Phòng Máy thực hành A201</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="py-0.5 rounded-full border font-label-mono text-label-mono px-1.5 border-border-subtle text-text-primary">PingOnly</span>
+</td>
+<td class="px-4 whitespace-nowrap py-4">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-tangerine/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-tangerine"></span>Suppressed
+                    </span>
+</td>
+<td class="px-4 whitespace-nowrap text-right py-4">
+<a class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-border-muted font-body-sm text-body-sm transition-colors text-text-primary" href="#">Chi tiết →</a>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Table Footer / Pagination Summary -->
+<div class="px-4 py-3 border-t border-border-subtle flex items-center justify-between text-body-sm font-body-sm text-text-primary">
+<span>Hiển thị <strong class="text-text-primary font-label-mono" id="visible-count">8</strong> / 8 thiết bị</span>
+<span class="font-label-mono text-label-mono">Chuẩn mã hóa: PL.VP.03.04/01</span>
+</div>
+</section>
+</div>
+</main>
+<!-- Shared Component: Footer -->
+
+</div>
+<!-- Interactive Filtering Script -->
+<script>
+    (function () {
+      const searchInput = document.getElementById('search-input');
+      const typeFilter = document.getElementById('type-filter');
+      const statusFilter = document.getElementById('status-filter');
+      const rows = document.querySelectorAll('.device-row');
+      const visibleCount = document.getElementById('visible-count');
+      const locationNodes = document.querySelectorAll('.location-node');
+
+      let activeLocation = 'all';
+
+      function filterTable() {
+        const query = searchInput.value.trim().toLowerCase();
+        const typeVal = typeFilter.value;
+        const statusVal = statusFilter.value;
+        let count = 0;
+
+        rows.forEach((row) => {
+          const text = row.textContent.toLowerCase();
+          const rowType = row.getAttribute('data-type');
+          const rowStatus = row.getAttribute('data-status');
+          const rowLocation = row.getAttribute('data-location');
+
+          const matchesSearch = !query || text.includes(query);
+          const matchesType = typeVal === 'all' || rowType === typeVal;
+          const matchesStatus = statusVal === 'all' || rowStatus === statusVal;
+          const matchesLocation = activeLocation === 'all' || rowLocation.includes(activeLocation);
+
+          if (matchesSearch && matchesType && matchesStatus && matchesLocation) {
+            row.style.display = '';
+            count++;
+          } else {
+            row.style.display = 'none';
+          }
+        });
+
+        visibleCount.textContent = count;
+      }
+
+      searchInput.addEventListener('input', filterTable);
+      typeFilter.addEventListener('change', filterTable);
+      statusFilter.addEventListener('change', filterTable);
+
+      locationNodes.forEach((node) => {
+        node.addEventListener('click', () => {
+          locationNodes.forEach((n) => {
+            n.classList.remove('bg-primary/15', 'text-primary', 'border-l-2', 'border-primary', 'font-medium');
+          });
+          node.classList.add('bg-primary/15', 'text-primary', 'border-l-2', 'border-primary', 'font-medium');
+          activeLocation = node.getAttribute('data-location') || 'all';
+          filterTable();
+        });
+      });
+    })();
+  </script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</body></html>

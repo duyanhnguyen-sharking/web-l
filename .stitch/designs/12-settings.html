@@ -1,0 +1,511 @@
+<!DOCTYPE html><html class="dark" lang="vi"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Quản trị Hệ thống &amp; Phân quyền RBAC - Smart Campus Monitor</title>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary": "#472a00",
+            "error-container": "#93000a",
+            "primary-fixed-dim": "#7bd0ff",
+            "background": "#0d1322",
+            "on-primary": "#00354a",
+            "canvas": "#0B1120",
+            "border-muted": "#334155",
+            "secondary-container": "#3198dc",
+            "cobalt": "#3B82F6",
+            "primary": "#8ed5ff",
+            "on-tertiary-fixed-variant": "#653e00",
+            "surface-container-lowest": "#080e1d",
+            "surface-tint": "#7bd0ff",
+            "surface-container-high": "#242a3a",
+            "tertiary-fixed": "#ffddb8",
+            "on-primary-fixed": "#001e2c",
+            "inverse-surface": "#dde2f8",
+            "tangerine": "#FB923C",
+            "surface-container-low": "#151b2b",
+            "chrome": "#0F172A",
+            "on-secondary-fixed": "#001d31",
+            "outline": "#87929a",
+            "on-error": "#690005",
+            "primary-container": "#38bdf8",
+            "on-error-container": "#ffdad6",
+            "surface": "#111827",
+            "on-surface": "#dde2f8",
+            "border-subtle": "#1E293B",
+            "on-secondary": "#003351",
+            "text-secondary": "#94A3B8",
+            "on-background": "#dde2f8",
+            "on-secondary-container": "#002c47",
+            "amber": "#F59E0B",
+            "on-primary-fixed-variant": "#004c69",
+            "outline-variant": "#3e484f",
+            "surface-container-highest": "#2f3445",
+            "indigo": "#818CF8",
+            "inverse-on-surface": "#2a3040",
+            "primary-fixed": "#c4e7ff",
+            "surface-dim": "#0d1322",
+            "on-tertiary-fixed": "#2a1700",
+            "on-surface-variant": "#bdc8d1",
+            "surface-container": "#191f2f",
+            "tertiary-fixed-dim": "#ffb960",
+            "tertiary-container": "#f1a02b",
+            "text-primary": "#F1F5F9",
+            "inverse-primary": "#00668a",
+            "emerald": "#10B981",
+            "surface-bright": "#33394a",
+            "on-tertiary-container": "#613b00",
+            "secondary-fixed-dim": "#93ccff",
+            "tertiary": "#ffc176",
+            "error": "#ffb4ab",
+            "on-primary-container": "#004965",
+            "secondary-fixed": "#cce5ff",
+            "surface-variant": "#2f3445",
+            "crimson": "#EF4444",
+            "on-secondary-fixed-variant": "#004b73",
+            "secondary": "#93ccff"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "gutter": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "label-mono": ["JetBrains Mono"],
+            "headline-md": ["Inter"],
+            "body-sm": ["Inter"],
+            "headline-lg": ["Inter"],
+            "overline": ["Inter"],
+            "headline-sm": ["Inter"],
+            "body-md": ["Inter"]
+          },
+          "fontSize": {
+            "label-mono": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "overline": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "700" }],
+            "headline-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      vertical-align: middle;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0B1120;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1E293B;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334155;
+    }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-body-md text-body-md antialiased selection:bg-primary-container/30 selection:text-primary">
+<div class="min-h-screen flex bg-canvas">
+<aside class="w-[260px] shrink-0 bg-chrome border-r border-border-subtle flex flex-col fixed inset-y-0 left-0 z-30">
+<div class="h-14 px-5 flex items-center gap-3 border-b border-border-subtle">
+<div class="w-8 h-8 rounded-xl bg-primary-container/15 border flex items-center justify-center border-border-subtle text-text-primary"><img src="https://lh3.googleusercontent.com/aida-public/AB6AXuB4sRWdOR-yse1CXVaL5mz1DSAiFbWMXcgZRSDXxE9cH1lRnlmQNP-hC4HR3vWo4cwjsHVK_YT0xYXnLSh2DJhiVeEKPJti9Dsyd-UEfOh75AJ3qo7F3ohbrXVlwpyn6kgMXKjZx1j8PFehAYT2YUom2n8JHSb-X_lhfJUxyxx_C28oNPVgsVfdlZJRwYvCkdvuGaKADuHR2ZfwLQViLFxM9kMSP_NYfBFnPk9p4bg9el8HoxWJivwNng" alt="Học viện Kỹ thuật và Công nghệ An ninh" class="w-full h-full object-contain rounded-xl"></div>
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-text-primary tracking-tight">Học viện Kỹ thuật và Công nghệ An ninh</span>
+
+</div>
+</div>
+<nav class="flex-1 overflow-y-auto py-4 px-3 space-y-6"><div><div class="px-3 mb-2 font-overline text-overline uppercase text-text-primary">GIÁM SÁT VẬN HÀNH</div><ul class="space-y-1"><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined">dashboard</span><span class="font-body-sm text-body-sm">Tổng quan hệ thống</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined">tv</span><span class="font-body-sm text-body-sm">Màn hình trực NOC</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined">lan</span><span class="font-body-sm text-body-sm">Sơ đồ mạng</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined">notifications_active</span><span class="font-body-sm text-body-sm flex-1">Cảnh báo nóng</span><span class="px-1.5 py-0.5 rounded-full bg-crimson/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">3</span></a></li></ul></div><div><div class="px-3 mb-2 font-overline text-overline uppercase text-text-primary">HẠ TẦNG MẠNG</div><ul class="space-y-1"><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined">inventory_2</span><span class="font-body-sm text-body-sm">Danh mục &amp; Lý lịch</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined">assignment_late</span><span class="font-body-sm text-body-sm">Phiếu xử lý sự cố</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined">build</span><span class="font-body-sm text-body-sm">Bảo trì định kỳ</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined">description</span><span class="font-body-sm text-body-sm">Xuất biểu mẫu Excel / PDF</span></a></li></ul></div><div><div class="px-3 mb-2 font-overline text-overline uppercase text-text-primary">PHÁT HIỆN &amp; CẤU HÌNH</div><ul class="space-y-1"><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined">radar</span><span class="font-body-sm text-body-sm">Phát hiện thiết bị</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl bg-primary-container/15 border transition-colors border-border-subtle text-text-primary" href="#"><span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">admin_panel_settings</span><span class="font-headline-sm text-headline-sm">Cài đặt &amp; Phân quyền</span></a></li></ul></div></nav>
+<div class="p-3 border-t border-border-subtle">
+<div class="p-3 rounded-xl bg-surface-container-low border border-border-subtle flex items-center gap-3">
+<span class="w-2 h-2 rounded-full bg-emerald animate-pulse shrink-0"></span>
+<div class="flex flex-col min-w-0">
+<span class="font-label-mono text-label-mono text-text-primary truncate">SQL Express · Online</span>
+<span class="font-label-mono text-label-mono truncate text-text-primary">Uptime 99.98%</span>
+</div>
+</div>
+</div>
+</aside>
+<div class="flex-1 flex flex-col pl-[260px] min-w-0">
+<header class="h-14 bg-chrome border-b border-border-subtle px-6 flex items-center justify-between sticky top-0 z-20">
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald/10 border border-border-subtle">
+<span class="w-2 h-2 rounded-full bg-emerald animate-pulse"></span>
+<span class="font-label-mono text-label-mono text-text-primary">Live SignalR</span>
+</div>
+<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber/15 border border-border-subtle text-text-primary" id="topbar-lab-badge">
+<span class="material-symbols-outlined" style="font-size: 15px;">science</span>
+<span class="font-label-mono text-label-mono">Lab Mode</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="p-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" onclick="toggleFullscreen()" title="Toàn màn hình">
+<span class="material-symbols-outlined">fullscreen</span>
+</button>
+<button class="relative p-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" title="Thông báo hệ thống">
+<span class="material-symbols-outlined">notifications</span>
+<span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-crimson"></span>
+</button>
+<button class="p-2 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" title="Giao diện Dark NOC">
+<span class="material-symbols-outlined">dark_mode</span>
+</button>
+<div class="h-5 w-px bg-border-subtle mx-1"></div>
+<div class="flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-full bg-surface-container-low border border-border-subtle">
+<div class="w-6 h-6 rounded-full bg-primary-container/20 border flex items-center justify-center border-border-subtle text-text-primary">
+<span class="material-symbols-outlined" style="font-size: 16px;">person</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="font-body-sm text-body-sm text-text-primary">admin@campus.local</span>
+<span class="px-1.5 py-0.5 rounded-full bg-primary-container/15 font-label-mono text-label-mono text-text-primary">Admin</span>
+</div>
+</div>
+</div>
+</header>
+<main class="flex-1 p-6 max-w-7xl w-full mx-auto space-y-6">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+<div>
+<h1 class="font-headline-lg text-headline-lg text-text-primary">Quản trị Hệ thống, Email SMTP, Ngưỡng &amp; Phân quyền RBAC</h1>
+
+</div>
+<div class="flex items-center gap-2">
+<span class="px-3 py-1.5 rounded-xl bg-surface border border-border-subtle font-label-mono text-label-mono text-text-primary">
+              QT.VP.03.04 · Phiên bản 2.4.1
+            </span>
+</div>
+</div>
+<section class="bg-surface border border-border-subtle rounded-xl overflow-hidden">
+<div class="border-b border-border-subtle px-4 bg-chrome/50 overflow-x-auto">
+<div class="flex items-center gap-1 min-w-max" role="tablist">
+<button class="flex items-center gap-2 px-4 py-3.5 border-b-2 font-headline-sm text-headline-sm transition-colors border-border-subtle text-text-primary" id="tab-btn-1" onclick="switchTab(1)">
+<span class="material-symbols-outlined" style="font-size: 18px;">tune</span>
+<span>Vận hành &amp; Lab Mode</span>
+</button>
+<button class="flex items-center gap-2 px-4 py-3.5 border-b-2 border-transparent hover:text-text-primary font-body-sm text-body-sm transition-colors text-text-primary" id="tab-btn-2" onclick="switchTab(2)">
+<span class="material-symbols-outlined" style="font-size: 18px;">mail</span>
+<span>Email Cảnh báo (SMTP)</span>
+</button>
+<button class="flex items-center gap-2 px-4 py-3.5 border-b-2 border-transparent hover:text-text-primary font-body-sm text-body-sm transition-colors text-text-primary" id="tab-btn-3" onclick="switchTab(3)">
+<span class="material-symbols-outlined" style="font-size: 18px;">speed</span>
+<span>Template &amp; Ngưỡng Cảnh báo</span>
+</button>
+<button class="flex items-center gap-2 px-4 py-3.5 border-b-2 border-transparent hover:text-text-primary font-body-sm text-body-sm transition-colors text-text-primary" id="tab-btn-4" onclick="switchTab(4)">
+<span class="material-symbols-outlined" style="font-size: 18px;">manage_accounts</span>
+<span>Tài khoản &amp; Phân quyền (RBAC)</span>
+</button>
+<button class="flex items-center gap-2 px-4 py-3.5 border-b-2 border-transparent hover:text-text-primary font-body-sm text-body-sm transition-colors text-text-primary" id="tab-btn-5" onclick="switchTab(5)">
+<span class="material-symbols-outlined" style="font-size: 18px;">history</span>
+<span>Nhật ký Kiểm toán (AuditLog)</span>
+</button>
+</div>
+</div>
+<div class="p-6 space-y-6" id="tab-panel-1">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+<div class="lg:col-span-6 bg-surface border border-border-subtle rounded-xl p-5 flex flex-col justify-between space-y-4">
+<div class="space-y-4">
+<div class="flex items-start justify-between gap-4">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-xl bg-amber/15 border flex items-center justify-center shrink-0 border-border-subtle text-text-primary">
+<span class="material-symbols-outlined">science</span>
+</div>
+<div>
+<h2 class="font-headline-md text-headline-md text-text-primary">Chế độ Lab / Simulation Mode</h2>
+<span class="inline-flex items-center gap-1.5 mt-1 px-2.5 py-0.5 rounded-full bg-amber/15 border font-label-mono text-label-mono border-border-subtle text-text-primary" id="lab-status-badge">
+<span class="w-1.5 h-1.5 rounded-full bg-amber"></span>
+                          ĐANG BẬT Lab / Simulation Mode
+                        </span>
+</div>
+</div>
+<button aria-checked="true" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-amber transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-container focus:ring-offset-2 focus:ring-offset-surface" id="lab-toggle-btn" onclick="toggleLabMode()" role="switch" type="button">
+<span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-text-primary shadow ring-0 transition duration-200 ease-in-out translate-x-5" id="lab-toggle-knob"></span>
+</button>
+</div>
+
+</div>
+<div class="pt-3 border-t border-border-subtle flex items-center justify-between font-label-mono text-label-mono text-text-primary">
+<span>Phạm vi: Toàn bộ Topology Campus</span>
+<span class="text-text-primary">An toàn · Không ảnh hưởng Production</span>
+</div>
+</div>
+<div class="lg:col-span-6 bg-surface border border-border-subtle rounded-xl p-5 flex flex-col justify-between space-y-4">
+<div class="space-y-4">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-xl bg-primary-container/15 border flex items-center justify-center shrink-0 border-border-subtle text-text-primary">
+<span class="material-symbols-outlined">database</span>
+</div>
+<div>
+<h2 class="font-headline-md text-headline-md text-text-primary">Dọn dẹp SQL Server Express (RetentionJob)</h2>
+
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+<div>
+<label class="block font-body-sm text-body-sm mb-1.5 text-text-primary" for="raw-metric-days">Giữ raw metric (ngày):</label>
+<input class="w-full bg-chrome border border-border-muted rounded-xl font-label-mono text-label-mono text-text-primary focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container px-4 py-2.5" id="raw-metric-days" type="number" value="30">
+</div>
+<div>
+<label class="block font-body-sm text-body-sm mb-1.5 text-text-primary" for="hourly-agg-days">Giữ tổng hợp giờ (ngày):</label>
+<input class="w-full bg-chrome border border-border-muted rounded-xl font-label-mono text-label-mono text-text-primary focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container px-4 py-2.5" id="hourly-agg-days" type="number" value="365">
+</div>
+</div>
+</div>
+<div class="pt-3 border-t border-border-subtle flex flex-wrap items-center gap-3">
+<button class="px-4 py-2 rounded-xl hover:bg-primary-container text-text-primary hover:text-on-primary-container font-headline-sm text-headline-sm transition-colors flex items-center gap-2 bg-primary-container" onclick="showToast('Đã lưu tham số RetentionJob thành công.')">
+<span class="material-symbols-outlined" style="font-size: 18px;">save</span>
+<span>Lưu tham số</span>
+</button>
+<button class="px-4 py-2 rounded-xl border hover:bg-amber/10 font-headline-sm text-headline-sm transition-colors flex items-center gap-2 border-border-subtle text-text-primary" onclick="showToast('Đang thực thi RetentionJob dọn dẹp SQL Server Express...')">
+<span class="material-symbols-outlined" style="font-size: 18px;">cleaning_services</span>
+<span>Chạy RetentionJob ngay</span>
+</button>
+</div>
+</div>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+<div class="lg:col-span-6 bg-surface border border-border-subtle rounded-xl p-5 flex flex-col justify-between space-y-4">
+<div class="space-y-4">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-xl bg-cobalt/15 border flex items-center justify-center shrink-0 border-border-subtle text-text-primary">
+<span class="material-symbols-outlined">lan</span>
+</div>
+<div>
+<h2 class="font-headline-md text-headline-md text-text-primary">Dải Subnet được phép quét &amp; Thông tin Cơ quan&nbsp;</h2>
+</div>
+</div>
+<div class="space-y-3">
+<div>
+<label class="block font-body-sm text-body-sm mb-1.5 text-text-primary" for="subnet-cidr">Subnet CIDR:</label>
+<input class="w-full bg-chrome border border-border-muted rounded-xl font-label-mono text-label-mono focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container px-4 py-2.5 text-text-primary" id="subnet-cidr" type="text" value="10.10.1.0/24, 10.10.2.0/24">
+</div>
+<div>
+<label class="block font-body-sm text-body-sm mb-1.5 text-text-primary" for="org-school">Tên Trường:</label>
+<input class="w-full bg-chrome border border-border-muted rounded-xl font-body-sm text-body-sm text-text-primary focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container px-4 py-2.5" id="org-school" type="text" value="HỌC VIỆN KỸ THUẬT VÀ CÔNG NGHỆ AN NINH">
+</div>
+<div>
+<label class="block font-body-sm text-body-sm mb-1.5 text-text-primary" for="org-unit">Đơn vị:</label>
+<input class="w-full bg-chrome border border-border-muted rounded-xl font-body-sm text-body-sm text-text-primary focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container px-4 py-2.5" id="org-unit" type="text" value="TRUNG TÂM HẠ TẦNG MẠNG &amp; CNTT">
+</div>
+</div>
+</div>
+<div class="pt-3 border-t border-border-subtle">
+<button class="px-4 py-2 rounded-xl hover:bg-primary-container text-text-primary hover:text-on-primary-container font-headline-sm text-headline-sm transition-colors flex items-center gap-2 bg-primary-container" onclick="showToast('Đã lưu cấu hình dải Subnet và thông tin cơ quan.')">
+<span class="material-symbols-outlined" style="font-size: 18px;">save</span>
+<span>Lưu cấu hình chung</span>
+</button>
+</div>
+</div>
+<div class="lg:col-span-6 bg-surface border border-border-subtle rounded-xl p-5 flex flex-col justify-between space-y-4">
+<div class="space-y-4">
+<div class="flex items-center justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-xl bg-emerald/15 border flex items-center justify-center shrink-0 border-border-subtle text-text-primary">
+<span class="material-symbols-outlined">encrypted</span>
+</div>
+<div>
+<h2 class="font-headline-md text-headline-md text-text-primary">Cấu hình Email SMTP&nbsp;</h2>
+<p class="font-label-mono text-label-mono mt-0.5 text-text-primary">smtp.gmail.com:587 · StartTLS · Cooldown 30 phút</p>
+</div>
+</div>
+<button class="px-3 py-1.5 rounded-xl bg-surface-container-high border border-border-muted hover:border-primary-container text-text-primary font-headline-sm text-headline-sm transition-colors flex items-center gap-1.5 shrink-0" onclick="showToast('Đã gửi Email kiểm tra tới admin@campus.local.')">
+<span class="material-symbols-outlined" style="font-size: 16px;">send</span>
+<span>Gửi Email thử</span>
+</button>
+</div>
+<div class="border border-border-subtle rounded-xl overflow-hidden bg-chrome/40">
+<div class="px-3 py-2 bg-chrome border-b border-border-subtle flex items-center justify-between">
+<span class="font-overline text-overline uppercase text-text-primary">Tài khoản RBAC hoạt động</span>
+<span class="font-label-mono text-label-mono text-text-primary">3 vai trò</span>
+</div>
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="border-b border-border-subtle font-overline text-overline text-text-primary">
+<th class="py-2 px-4">Tài khoản</th>
+<th class="py-2 px-4">Vai trò</th>
+<th class="py-2 text-right px-4">Trạng thái</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-border-subtle font-body-sm text-body-sm">
+<tr class="hover:bg-surface-container-low/60 transition-colors">
+<td class="font-label-mono text-label-mono text-text-primary px-4 py-3">admin@campus.local</td>
+<td class="px-4 py-3">
+<span class="px-2 py-0.5 rounded-full bg-primary-container/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">Admin</span>
+</td>
+<td class="text-right px-4 py-3">
+<span class="inline-flex items-center gap-1 font-label-mono text-label-mono text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald"></span>Active
+                            </span>
+</td>
+</tr>
+<tr class="hover:bg-surface-container-low/60 transition-colors">
+<td class="font-label-mono text-label-mono text-text-primary px-4 py-3">qtm.noc@campus.local</td>
+<td class="px-4 py-3">
+<span class="px-2 py-0.5 rounded-full bg-amber/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">QTM</span>
+</td>
+<td class="text-right px-4 py-3">
+<span class="inline-flex items-center gap-1 font-label-mono text-label-mono text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald"></span>Active
+                            </span>
+</td>
+</tr>
+<tr class="hover:bg-surface-container-low/60 transition-colors">
+<td class="font-label-mono text-label-mono text-text-primary px-4 py-3">lanhdao@campus.local</td>
+<td class="px-4 py-3">
+<span class="px-2 py-0.5 rounded-full bg-indigo/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">Lãnh đạo</span>
+</td>
+<td class="text-right px-4 py-3">
+<span class="inline-flex items-center gap-1 font-label-mono text-label-mono text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald"></span>Active
+                            </span>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="hidden p-10 text-center space-y-3" id="tab-panel-placeholder">
+<div class="w-12 h-12 rounded-xl bg-primary-container/15 border flex items-center justify-center mx-auto border-border-subtle text-text-primary">
+<span class="material-symbols-outlined">settings_suggest</span>
+</div>
+<h3 class="font-headline-md text-headline-md text-text-primary" id="placeholder-title">Cấu hình chi tiết</h3>
+<p class="font-body-sm text-body-sm max-w-md mx-auto text-text-primary">Chọn tab "Vận hành &amp; Lab Mode" để xem bảng điều khiển tham số hệ thống, RetentionJob, Subnet CIDR và tóm tắt RBAC.</p>
+</div>
+</section>
+</main>
+
+</div>
+</div>
+<div class="fixed bottom-6 right-6 z-50 hidden items-center gap-3 px-4 py-3 rounded-xl bg-surface-container-high border text-text-primary shadow-lg border-border-subtle" id="toast">
+<span class="material-symbols-outlined text-text-primary">check_circle</span>
+<span class="font-body-sm text-body-sm" id="toast-message"></span>
+</div>
+<script>
+    let labEnabled = true;
+
+    function toggleLabMode() {
+      labEnabled = !labEnabled;
+      const btn = document.getElementById('lab-toggle-btn');
+      const knob = document.getElementById('lab-toggle-knob');
+      const badge = document.getElementById('lab-status-badge');
+      const topbarBadge = document.getElementById('topbar-lab-badge');
+
+      if (labEnabled) {
+        btn.classList.remove('bg-border-muted');
+        btn.classList.add('bg-amber');
+        knob.classList.add('translate-x-5');
+        knob.classList.remove('translate-x-0');
+        badge.className = 'inline-flex items-center gap-1.5 mt-1 px-2.5 py-0.5 rounded-full bg-amber/15 border border-amber/30 text-amber font-label-mono text-label-mono';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber"></span>ĐANG BẬT Lab / Simulation Mode';
+        topbarBadge.classList.remove('hidden');
+        showToast('Đã BẬT chế độ Lab / Simulation Mode.');
+      } else {
+        btn.classList.remove('bg-amber');
+        btn.classList.add('bg-border-muted');
+        knob.classList.remove('translate-x-5');
+        knob.classList.add('translate-x-0');
+        badge.className = 'inline-flex items-center gap-1.5 mt-1 px-2.5 py-0.5 rounded-full bg-surface-container-high border border-border-muted text-text-secondary font-label-mono text-label-mono';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-text-secondary"></span>ĐANG TẮT Lab / Simulation Mode';
+        topbarBadge.classList.add('hidden');
+        showToast('Đã TẮT chế độ Lab / Simulation Mode.');
+      }
+    }
+
+    function switchTab(tabIndex) {
+      const tabNames = {
+        1: 'Vận hành & Lab Mode',
+        2: 'Email Cảnh báo (SMTP)',
+        3: 'Template & Ngưỡng Cảnh báo',
+        4: 'Tài khoản & Phân quyền (RBAC)',
+        5: 'Nhật ký Kiểm toán (AuditLog)'
+      };
+
+      for (let i = 1; i <= 5; i++) {
+        const btn = document.getElementById('tab-btn-' + i);
+        if (i === tabIndex) {
+          btn.className = 'flex items-center gap-2 px-4 py-3.5 border-b-2 border-primary-container text-primary-container font-headline-sm text-headline-sm transition-colors';
+        } else {
+          btn.className = 'flex items-center gap-2 px-4 py-3.5 border-b-2 border-transparent text-text-secondary hover:text-text-primary font-body-sm text-body-sm transition-colors';
+        }
+      }
+
+      const panel1 = document.getElementById('tab-panel-1');
+      const placeholder = document.getElementById('tab-panel-placeholder');
+      const placeholderTitle = document.getElementById('placeholder-title');
+
+      if (tabIndex === 1) {
+        panel1.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+      } else {
+        panel1.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+        placeholderTitle.textContent = tabNames[tabIndex];
+      }
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      const msg = document.getElementById('toast-message');
+      msg.textContent = message;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 3000);
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen();
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen();
+      }
+    }
+  </script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</body></html>

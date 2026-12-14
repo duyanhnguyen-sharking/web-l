@@ -1,0 +1,604 @@
+<!DOCTYPE html><html class="dark" lang="vi"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Sơ đồ mạng Tương tác (Network Topology) — Smart Campus Monitor</title>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary": "#8ed5ff",
+            "secondary-container": "#3198dc",
+            "emerald": "#10B981",
+            "secondary": "#93ccff",
+            "surface-container-low": "#151b2b",
+            "inverse-primary": "#00668a",
+            "tertiary-container": "#f1a02b",
+            "on-secondary-container": "#002c47",
+            "cobalt": "#3B82F6",
+            "primary-container": "#38bdf8",
+            "text-primary": "#F1F5F9",
+            "tertiary": "#ffc176",
+            "surface-container": "#191f2f",
+            "on-secondary-fixed": "#001d31",
+            "text-secondary": "#94A3B8",
+            "surface-tint": "#7bd0ff",
+            "surface-container-high": "#242a3a",
+            "outline": "#87929a",
+            "on-primary-fixed-variant": "#004c69",
+            "on-surface": "#dde2f8",
+            "border-muted": "#334155",
+            "amber": "#F59E0B",
+            "on-secondary-fixed-variant": "#004b73",
+            "error": "#ffb4ab",
+            "inverse-surface": "#dde2f8",
+            "inverse-on-surface": "#2a3040",
+            "secondary-fixed": "#cce5ff",
+            "surface-dim": "#0d1322",
+            "on-primary": "#00354a",
+            "canvas": "#0B1120",
+            "surface": "#111827",
+            "primary-fixed": "#c4e7ff",
+            "on-primary-container": "#004965",
+            "background": "#0d1322",
+            "on-tertiary-fixed-variant": "#653e00",
+            "on-secondary": "#003351",
+            "indigo": "#818CF8",
+            "tangerine": "#FB923C",
+            "outline-variant": "#3e484f",
+            "on-tertiary-container": "#613b00",
+            "surface-container-lowest": "#080e1d",
+            "crimson": "#EF4444",
+            "on-error-container": "#ffdad6",
+            "tertiary-fixed-dim": "#ffb960",
+            "on-error": "#690005",
+            "on-surface-variant": "#bdc8d1",
+            "surface-container-highest": "#2f3445",
+            "chrome": "#0F172A",
+            "tertiary-fixed": "#ffddb8",
+            "error-container": "#93000a",
+            "on-primary-fixed": "#001e2c",
+            "on-tertiary": "#472a00",
+            "primary-fixed-dim": "#7bd0ff",
+            "on-background": "#dde2f8",
+            "surface-bright": "#33394a",
+            "surface-variant": "#2f3445",
+            "border-subtle": "#1E293B",
+            "secondary-fixed-dim": "#93ccff",
+            "on-tertiary-fixed": "#2a1700"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "gutter": "1.5rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-md": "1rem",
+            "margin": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem"
+          },
+          "fontFamily": {
+            "overline": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-mono": ["JetBrains Mono"],
+            "headline-lg": ["Inter"],
+            "body-sm": ["Inter"],
+            "headline-md": ["Inter"]
+          },
+          "fontSize": {
+            "overline": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "700" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "label-mono": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .topology-grid {
+      background-color: #0B1120;
+      background-image: radial-gradient(#1E293B 1.25px, transparent 1.25px);
+      background-size: 24px 24px;
+    }
+    @keyframes pulse-halo {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55), 0 0 20px 2px rgba(239, 68, 68, 0.25);
+      }
+      50% {
+        box-shadow: 0 0 0 10px rgba(239, 68, 68, 0), 0 0 28px 6px rgba(239, 68, 68, 0.45);
+      }
+    }
+    .root-halo {
+      animation: pulse-halo 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @keyframes dash-flow {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    .animate-dash {
+      animation: dash-flow 1.2s linear infinite;
+    }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-body-md text-body-md antialiased min-h-screen flex flex-col">
+<div class="flex flex-1 min-h-0">
+<!-- Persistent Left Sidebar (260px) -->
+<aside class="hidden lg:flex w-[260px] shrink-0 flex-col bg-chrome border-r border-border-subtle select-none">
+<div class="h-14 px-5 flex items-center gap-3 border-b border-border-subtle">
+<img src="https://lh3.googleusercontent.com/aida-public/AB6AXuBK8Nl3-64ZoI3OaYOiwSIsKamz3gMYN5ERuKWJQqVqd8a2MgpIdm-xu2IQ-ORWnuH9C8vidLs58tHst7gx6eN7zz7iXttJ7RK3-8xhhkCi9BEA8chm1otONZyMlyryn1pzBlW0-dmALsdC_nOoW97bXVTh542xjWgOYYb6uKHX0k4UsVN-0D31N4LsPLA27JPg_UIuwfUJTAXqKr9BN3ajeTRuYW33MPvR0MF2fLHw2LPnrgYqzAx1Vg" alt="Logo Học viện Kỹ thuật và Công nghệ An ninh" class="w-9 h-9 object-contain shrink-0 rounded-full">
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-text-primary tracking-tight">Học viện Kỹ thuật và Công nghệ An ninh</span>
+<span class="font-overline text-overline uppercase text-text-primary">NOC Monitor</span>
+</div>
+</div>
+<nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto"><div class="px-3 pb-2 font-overline text-overline uppercase text-text-primary">Giám sát vận hành</div><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[20px]">dashboard</span><span class="font-body-sm text-body-sm font-medium">Tổng quan hệ thống</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[20px]">monitoring</span><span class="font-body-sm text-body-sm font-medium">Màn hình trực NOC</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-primary-container/15 border transition-colors text-text-primary border-border-subtle" href="#"><span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">account_tree</span><span class="font-body-sm text-body-sm font-semibold">Sơ đồ mạng</span></a><a class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><div class="flex items-center gap-3"><span class="material-symbols-outlined text-[20px]">notifications_active</span><span class="font-body-sm text-body-sm font-medium">Cảnh báo nóng</span></div><span class="px-2 py-0.5 rounded-full bg-crimson/20 border font-label-mono text-label-mono text-text-primary border-border-muted">1</span></a><div class="px-3 pt-5 pb-2 font-overline text-overline uppercase text-text-primary">Hạ tầng mạng</div><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[20px]">dns</span><span class="font-body-sm text-body-sm font-medium">Danh mục &amp; Lý lịch</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[20px]">assignment</span><span class="font-body-sm text-body-sm font-medium">Phiếu xử lý sự cố</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[20px]">build_circle</span><span class="font-body-sm text-body-sm font-medium">Bảo trì định kỳ</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[20px]">assessment</span><span class="font-body-sm text-body-sm font-medium">Xuất biểu mẫu Excel / PDF</span></a><div class="px-3 pt-5 pb-2 font-overline text-overline uppercase text-text-primary">Phát hiện &amp; Cấu hình</div><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[20px]">radar</span><span class="font-body-sm text-body-sm font-medium">Phát hiện thiết bị</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container-low transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-[20px]">settings</span><span class="font-body-sm text-body-sm font-medium">Cài đặt &amp; Phân quyền</span></a></nav>
+<div class="p-4 border-t border-border-subtle bg-surface-container-lowest/60">
+<div class="flex items-center justify-between mb-1.5">
+<span class="font-overline text-overline uppercase text-text-primary">BFS Engine</span>
+<span class="inline-flex items-center gap-1.5 font-label-mono text-label-mono text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald animate-pulse"></span>
+            ACTIVE
+          </span>
+</div>
+
+</div>
+</aside>
+<!-- Main Content Area -->
+<div class="flex-1 flex flex-col min-w-0">
+<!-- Top Operational Status Bar (52px) -->
+<header class="h-[52px] bg-chrome border-b border-border-subtle px-4 lg:px-6 flex items-center justify-between gap-4 shrink-0">
+<div class="flex items-center gap-3">
+<button class="lg:hidden p-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container text-text-primary" type="button">
+<span class="material-symbols-outlined text-[20px]">menu</span>
+</button>
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-crimson"></span>
+<span class="font-label-mono text-label-mono font-semibold text-text-primary">SỰ CỐ GỐC: SW-A1-01</span>
+<span class="hidden sm:inline font-body-sm text-body-sm text-text-primary">· 9 thiết bị nhánh bị cô lập&nbsp;</span>
+</div>
+</div>
+<div class="flex items-center gap-4">
+<div class="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border-subtle">
+<span class="material-symbols-outlined text-[16px] text-text-primary">schedule</span>
+<span class="font-label-mono text-label-mono text-text-primary" id="noc-clock">21:09:47 ICT</span>
+</div>
+<div class="flex items-center gap-2.5 pl-3 border-l border-border-subtle">
+<div class="w-7 h-7 rounded-full bg-secondary-container/25 border flex items-center justify-center font-headline-sm text-headline-sm text-text-primary border-border-muted">
+              KT
+            </div>
+<div class="hidden sm:flex flex-col leading-tight">
+<span class="font-body-sm text-body-sm font-medium text-text-primary">Kỹ thuật NOC</span>
+<span class="font-label-mono text-label-mono text-text-primary">Ca trực 24/7</span>
+</div>
+</div>
+</div>
+</header>
+<!-- Page Header & Toolbar -->
+<section class="px-4 lg:px-6 py-4 bg-surface/60 border-b border-border-subtle">
+<div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+<div>
+<h1 class="font-headline-lg text-headline-lg text-text-primary">Sơ đồ mạng Tương tác&nbsp;</h1>
+
+</div>
+<div class="flex flex-wrap items-center gap-2.5">
+<!-- Filter Dropdown -->
+<div class="relative">
+<select aria-label="Lọc Tòa / Tầng / Phòng" class="bg-chrome border border-border-muted rounded-xl pl-3 pr-8 py-2 font-body-sm text-body-sm text-text-primary focus:border-primary focus:ring-1 focus:ring-primary">
+<option selected="" value="toa-a">Lọc Tòa / Tầng / Phòng: Tòa nhà A</option>
+<option value="toa-b">Tòa nhà B — Giảng đường</option>
+<option value="toa-c">Tòa nhà C — Trung tâm Dữ liệu</option>
+</select>
+</div>
+<!-- Zoom & Layout Tool Group -->
+<div class="inline-flex items-center bg-chrome border border-border-muted rounded-xl p-0.5">
+<button class="p-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" title="Phóng to (Zoom In)" type="button">
+<span class="material-symbols-outlined text-[18px]">zoom_in</span>
+</button>
+<button class="p-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" title="Thu nhỏ (Zoom Out)" type="button">
+<span class="material-symbols-outlined text-[18px]">zoom_out</span>
+</button>
+<button class="p-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" title="Vừa khung hình (Fit)" type="button">
+<span class="material-symbols-outlined text-[18px]">fit_screen</span>
+</button>
+<button class="p-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" title="Sắp xếp tự động (Auto Layout)" type="button">
+<span class="material-symbols-outlined text-[18px]">auto_awesome_mosaic</span>
+</button>
+</div>
+<!-- Primary Action -->
+<button class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl hover:bg-primary-container font-headline-sm text-headline-sm transition-colors bg-primary-container text-text-primary" type="button">
+<span class="material-symbols-outlined text-[18px]">add_link</span>
+<span>Nối liên kết</span>
+</button>
+<!-- Outlined Blue Action -->
+<button class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cobalt/10 hover:bg-cobalt/20 border font-headline-sm text-headline-sm transition-colors text-text-primary border-border-muted" id="btn-restore-lab-top" type="button">
+<span class="material-symbols-outlined text-[18px]">restart_alt</span>
+<span>Khôi phục Lab</span>
+</button>
+</div>
+</div>
+<!-- Compact Color Legend Bar -->
+<div class="pt-3 border-t border-border-subtle flex flex-wrap items-center gap-x-5 gap-y-2 font-body-sm text-body-sm mt-1.5">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-full bg-emerald"></span>
+<span class="text-text-primary">Online</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-full bg-amber"></span>
+<span class="text-text-primary">Warning</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-full bg-crimson"></span>
+<span class="font-medium text-text-primary">Critical Nguyên nhân gốc</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="w-3 h-3 rounded-sm border-2 border-dashed border-tangerine"></span>
+<span class="text-text-primary">Bị cô lập Suppressed BFS</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-full bg-cobalt"></span>
+<span class="text-text-primary">Đang bảo trì</span>
+</div>
+<div class="h-3.5 w-px bg-border-muted hidden sm:block"></div>
+<div class="flex items-center gap-2">
+<span class="w-5 h-1 rounded-full bg-emerald"></span>
+<span class="text-text-primary">Cáp quang Fiber</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="w-5 h-0.5 rounded-full bg-primary-container"></span>
+<span class="text-text-primary">Ethernet</span>
+</div>
+</div>
+</section>
+<!-- Main 2-Column Workspace (9:3 ratio) -->
+<main class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
+<!-- Left (9 cols): Cytoscape.js Style Topology Canvas -->
+<div class="lg:col-span-9 topology-grid relative overflow-auto p-6 min-h-[680px]">
+<!-- Canvas Top-Left Badge -->
+<div class="sticky top-0 left-0 z-20 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-chrome/90 border border-border-subtle backdrop-blur-sm mb-4">
+<span class="font-overline text-overline uppercase text-text-primary">Tòa nhà A</span>
+<span class="text-border-muted">·</span>
+<span class="font-label-mono text-label-mono text-text-primary">12 Nút · 11 Liên kết</span>
+</div>
+<!-- Hierarchical Network Tree SVG + Nodes Container -->
+<div class="relative w-[920px] h-[640px] mx-auto select-none">
+<!-- SVG Connections Layer -->
+<svg class="absolute inset-0 w-full h-full pointer-events-none" fill="none" viewBox="0 0 920 640">
+<!-- FW-A1-01 to SW-A1-01 (DOWN) -->
+<path class="animate-dash" d="M 460 88 L 460 176" stroke="#EF4444" stroke-dasharray="7 5" stroke-width="3"></path>
+<rect fill="#0F172A" height="20" rx="6" stroke="#EF4444" stroke-width="1" width="52" x="434" y="120"></rect>
+<text fill="#EF4444" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" text-anchor="middle" x="460" y="134">DOWN</text>
+<!-- SW-A1-01 to SRV-A1-01 -->
+<path d="M 428 228 C 300 245, 110 270, 110 326" stroke="#FB923C" stroke-dasharray="6 4" stroke-width="2"></path>
+<rect fill="#0F172A" height="20" rx="6" stroke="#334155" stroke-width="1" width="128" x="175" y="262"></rect>
+<text fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="10.5" text-anchor="middle" x="239" y="276">↓195.8 / ↑128.4 Mbps</text>
+<!-- SW-A1-01 to SRV-A1-02 -->
+<path d="M 438 236 C 360 265, 290 285, 290 326" stroke="#FB923C" stroke-dasharray="6 4" stroke-width="2"></path>
+<rect fill="#0F172A" height="18" rx="5" stroke="#FB923C" stroke-width="1" width="44" x="318" y="286"></rect>
+<text fill="#FB923C" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="middle" x="340" y="299">DOWN</text>
+<!-- SW-A1-01 to UPS-A1-01 -->
+<path d="M 460 242 L 460 326" stroke="#FB923C" stroke-dasharray="6 4" stroke-width="2"></path>
+<rect fill="#0F172A" height="18" rx="5" stroke="#FB923C" stroke-width="1" width="44" x="438" y="278"></rect>
+<text fill="#FB923C" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="middle" x="460" y="291">DOWN</text>
+<!-- SW-A1-01 to AP-A1-01 -->
+<path d="M 482 236 C 560 265, 620 285, 620 326" stroke="#FB923C" stroke-dasharray="6 4" stroke-width="2"></path>
+<rect fill="#0F172A" height="18" rx="5" stroke="#FB923C" stroke-width="1" width="44" x="548" y="286"></rect>
+<text fill="#FB923C" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="middle" x="570" y="299">DOWN</text>
+<!-- SW-A1-01 to SW-A2-01 (Floor 2 Fiber Trunk) -->
+<path d="M 492 228 C 630 245, 790 270, 790 326" stroke="#FB923C" stroke-dasharray="7 5" stroke-width="3.5"></path>
+<rect fill="#0F172A" height="20" rx="6" stroke="#334155" stroke-width="1" width="128" x="642" y="256"></rect>
+<text fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="10.5" text-anchor="middle" x="706" y="270">↓195.8 / ↑128.4 Mbps</text>
+<!-- SW-A2-01 to AP-A2-01 -->
+<path d="M 762 388 C 720 420, 670 435, 670 472" stroke="#FB923C" stroke-dasharray="5 4" stroke-width="2"></path>
+<!-- SW-A2-01 to SW-A201-01 -->
+<path d="M 818 388 C 845 420, 845 440, 845 472" stroke="#FB923C" stroke-dasharray="5 4" stroke-width="2"></path>
+<!-- SW-A201-01 to PC-A201-01, 02, 03 -->
+<path d="M 815 534 C 760 552, 680 562, 680 578" stroke="#FB923C" stroke-dasharray="4 4" stroke-width="1.5"></path>
+<path d="M 845 534 L 845 578" stroke="#FB923C" stroke-dasharray="4 4" stroke-width="1.5"></path>
+<path d="M 875 534 C 895 552, 900 562, 900 578" stroke="#FB923C" stroke-dasharray="4 4" stroke-width="1.5"></path>
+</svg>
+<!-- NODE: FW-A1-01 (Top, Online) -->
+<button class="node-btn absolute left-[428px] top-[20px] flex flex-col items-center group focus:outline-none" data-node="FW-A1-01" type="button">
+<div class="w-16 h-16 rounded-xl bg-surface border-[3px] border-emerald flex items-center justify-center group-hover:scale-105 transition-transform">
+<svg class="w-8 h-8 text-emerald" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<path d="M12 2L3 6v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V6l-9-4z"></path>
+<path d="M9 12l2 2 4-4"></path>
+</svg>
+</div>
+<span class="mt-1.5 font-label-mono text-label-mono text-text-primary font-semibold bg-chrome/90 px-2 py-0.5 rounded-md border border-border-subtle">FW-A1-01</span>
+<span class="font-label-mono text-[10px] text-emerald mt-0.5">10.10.1.1 · 1.8ms</span>
+</button>
+<!-- NODE: SW-A1-01 (Core Switch, Critical Root Cause) -->
+<button class="node-btn absolute left-[428px] top-[176px] flex flex-col items-center group focus:outline-none" data-node="SW-A1-01" type="button">
+<div class="w-16 h-16 rounded-xl bg-surface border-[3px] border-crimson flex items-center justify-center group-hover:scale-105 transition-transform">
+<svg class="w-8 h-8 text-crimson" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<rect height="12" rx="2" width="20" x="2" y="6"></rect>
+<path d="M6 10h2M10 10h2M14 10h2M6 14h12"></path>
+</svg>
+</div>
+<span class="mt-1.5 font-label-mono text-label-mono text-text-primary font-semibold bg-chrome/95 px-2 py-0.5 rounded-md border border-crimson/60">SW-A1-01</span>
+<span class="mt-1 px-2 py-0.5 rounded-full bg-crimson/20 border border-crimson/50 font-overline text-[10px] text-crimson">● MẤT KẾT NỐI (ROOT)</span>
+</button>
+<!-- NODE: SRV-A1-01 (Suppressed) -->
+<button class="node-btn absolute left-[78px] top-[326px] flex flex-col items-center group focus:outline-none" data-node="SRV-A1-01" type="button">
+<div class="w-16 h-16 rounded-xl bg-surface border-[3px] border-dashed border-tangerine flex items-center justify-center group-hover:scale-105 transition-transform">
+<svg class="w-8 h-8 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<rect height="6" rx="1" width="18" x="3" y="4"></rect>
+<rect height="6" rx="1" width="18" x="3" y="14"></rect>
+<circle cx="7" cy="7" fill="currentColor" r="1"></circle>
+<circle cx="7" cy="17" fill="currentColor" r="1"></circle>
+</svg>
+</div>
+<span class="mt-1.5 font-label-mono text-label-mono text-text-primary bg-chrome/90 px-2 py-0.5 rounded-md border border-border-subtle">SRV-A1-01</span>
+<span class="mt-1 px-1.5 py-0.5 rounded-full bg-tangerine/15 border border-tangerine/40 font-overline text-[9px] text-tangerine">▲ BỊ CÔ LẬP (SUPPRESSED)</span>
+</button>
+<!-- NODE: SRV-A1-02 (Suppressed) -->
+<button class="node-btn absolute left-[258px] top-[326px] flex flex-col items-center group focus:outline-none" data-node="SRV-A1-02" type="button">
+<div class="w-16 h-16 rounded-xl bg-surface border-[3px] border-dashed border-tangerine flex items-center justify-center group-hover:scale-105 transition-transform">
+<svg class="w-8 h-8 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<rect height="6" rx="1" width="18" x="3" y="4"></rect>
+<rect height="6" rx="1" width="18" x="3" y="14"></rect>
+<circle cx="7" cy="7" fill="currentColor" r="1"></circle>
+<circle cx="7" cy="17" fill="currentColor" r="1"></circle>
+</svg>
+</div>
+<span class="mt-1.5 font-label-mono text-label-mono text-text-primary bg-chrome/90 px-2 py-0.5 rounded-md border border-border-subtle">SRV-A1-02</span>
+<span class="mt-1 px-1.5 py-0.5 rounded-full bg-tangerine/15 border border-tangerine/40 font-overline text-[9px] text-tangerine">▲ BỊ CÔ LẬP (SUPPRESSED)</span>
+</button>
+<!-- NODE: UPS-A1-01 (Suppressed) -->
+<button class="node-btn absolute left-[428px] top-[326px] flex flex-col items-center group focus:outline-none" data-node="UPS-A1-01" type="button">
+<div class="w-16 h-16 rounded-xl bg-surface border-[3px] border-dashed border-tangerine flex items-center justify-center group-hover:scale-105 transition-transform">
+<svg class="w-8 h-8 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<rect height="18" rx="2" width="14" x="5" y="3"></rect>
+<path d="M13 7l-3 5h4l-3 5"></path>
+</svg>
+</div>
+<span class="mt-1.5 font-label-mono text-label-mono text-text-primary bg-chrome/90 px-2 py-0.5 rounded-md border border-border-subtle">UPS-A1-01</span>
+<span class="mt-1 px-1.5 py-0.5 rounded-full bg-tangerine/15 border border-tangerine/40 font-overline text-[9px] text-tangerine">▲ BỊ CÔ LẬP (SUPPRESSED)</span>
+</button>
+<!-- NODE: AP-A1-01 (Suppressed) -->
+<button class="node-btn absolute left-[588px] top-[326px] flex flex-col items-center group focus:outline-none" data-node="AP-A1-01" type="button">
+<div class="w-16 h-16 rounded-xl bg-surface border-[3px] border-dashed border-tangerine flex items-center justify-center group-hover:scale-105 transition-transform">
+<svg class="w-8 h-8 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+<path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+<circle cx="12" cy="19" fill="currentColor" r="1"></circle>
+</svg>
+</div>
+<span class="mt-1.5 font-label-mono text-label-mono text-text-primary bg-chrome/90 px-2 py-0.5 rounded-md border border-border-subtle">AP-A1-01</span>
+<span class="mt-1 px-1.5 py-0.5 rounded-full bg-tangerine/15 border border-tangerine/40 font-overline text-[9px] text-tangerine">▲ BỊ CÔ LẬP (SUPPRESSED)</span>
+</button>
+<!-- NODE: SW-A2-01 (Floor 2 Switch, Suppressed) -->
+<button class="node-btn absolute left-[758px] top-[326px] flex flex-col items-center group focus:outline-none" data-node="SW-A2-01" type="button">
+<div class="w-16 h-16 rounded-xl bg-surface border-[3px] border-dashed border-tangerine flex items-center justify-center group-hover:scale-105 transition-transform">
+<svg class="w-8 h-8 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<rect height="12" rx="2" width="20" x="2" y="6"></rect>
+<path d="M6 10h2M10 10h2M14 10h2M6 14h12"></path>
+</svg>
+</div>
+<span class="mt-1.5 font-label-mono text-label-mono text-text-primary bg-chrome/90 px-2 py-0.5 rounded-md border border-border-subtle">SW-A2-01</span>
+<span class="mt-1 px-1.5 py-0.5 rounded-full bg-tangerine/15 border border-tangerine/40 font-overline text-[9px] text-tangerine">▲ BỊ CÔ LẬP (SUPPRESSED)</span>
+</button>
+<!-- NODE: AP-A2-01 (Suppressed) -->
+<button class="node-btn absolute left-[638px] top-[472px] flex flex-col items-center group focus:outline-none" data-node="AP-A2-01" type="button">
+<div class="w-16 h-16 rounded-xl bg-surface border-[3px] border-dashed border-tangerine flex items-center justify-center group-hover:scale-105 transition-transform">
+<svg class="w-7 h-7 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+<path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+<circle cx="12" cy="19" fill="currentColor" r="1"></circle>
+</svg>
+</div>
+<span class="mt-1 font-label-mono text-label-mono text-text-primary bg-chrome/90 px-2 py-0.5 rounded-md border border-border-subtle">AP-A2-01</span>
+</button>
+<!-- NODE: SW-A201-01 (Suppressed) -->
+<button class="node-btn absolute left-[813px] top-[472px] flex flex-col items-center group focus:outline-none" data-node="SW-A201-01" type="button">
+<div class="w-16 h-16 rounded-xl bg-surface border-[3px] border-dashed border-tangerine flex items-center justify-center group-hover:scale-105 transition-transform">
+<svg class="w-7 h-7 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<rect height="12" rx="2" width="20" x="2" y="6"></rect>
+<path d="M6 10h2M10 10h2M14 10h2M6 14h12"></path>
+</svg>
+</div>
+<span class="mt-1 font-label-mono text-label-mono text-text-primary bg-chrome/90 px-2 py-0.5 rounded-md border border-border-subtle">SW-A201-01</span>
+</button>
+<!-- PC-A201-01, 02, 03 -->
+<button class="node-btn absolute left-[648px] top-[578px] flex flex-col items-center group focus:outline-none" data-node="PC-A201-01" type="button">
+<div class="w-12 h-12 rounded-xl bg-surface border-2 border-dashed border-tangerine flex items-center justify-center">
+<svg class="w-6 h-6 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<rect height="12" rx="2" width="18" x="3" y="4"></rect>
+<path d="M8 20h8M12 16v4"></path>
+</svg>
+</div>
+<span class="mt-1 font-label-mono text-[10px] text-text-secondary">PC-A201-01</span>
+</button>
+<button class="node-btn absolute left-[813px] top-[578px] flex flex-col items-center group focus:outline-none" data-node="PC-A201-02" type="button">
+<div class="w-12 h-12 rounded-xl bg-surface border-2 border-dashed border-tangerine flex items-center justify-center">
+<svg class="w-6 h-6 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<rect height="12" rx="2" width="18" x="3" y="4"></rect>
+<path d="M8 20h8M12 16v4"></path>
+</svg>
+</div>
+<span class="mt-1 font-label-mono text-[10px] text-text-secondary">PC-A201-02</span>
+</button>
+<button class="node-btn absolute left-[872px] top-[578px] flex flex-col items-center group focus:outline-none" data-node="PC-A201-03" type="button">
+<div class="w-12 h-12 rounded-xl bg-surface border-2 border-dashed border-tangerine flex items-center justify-center">
+<svg class="w-6 h-6 text-tangerine" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<rect height="12" rx="2" width="18" x="3" y="4"></rect>
+<path d="M8 20h8M12 16v4"></path>
+</svg>
+</div>
+<span class="mt-1 font-label-mono text-[10px] text-text-secondary">PC-A201-03</span>
+</button>
+</div>
+</div>
+<!-- Right (3 cols): Inspector Drawer (#111827 / bg-surface) -->
+<aside class="lg:col-span-3 bg-surface border-t lg:border-t-0 lg:border-l border-border-subtle p-5 flex flex-col justify-between gap-6">
+<div class="space-y-5">
+<!-- Drawer Header -->
+<img src="https://lh3.googleusercontent.com/aida-public/AB6AXuBK8Nl3-64ZoI3OaYOiwSIsKamz3gMYN5ERuKWJQqVqd8a2MgpIdm-xu2IQ-ORWnuH9C8vidLs58tHst7gx6eN7zz7iXttJ7RK3-8xhhkCi9BEA8chm1otONZyMlyryn1pzBlW0-dmALsdC_nOoW97bXVTh542xjWgOYYb6uKHX0k4UsVN-0D31N4LsPLA27JPg_UIuwfUJTAXqKr9BN3ajeTRuYW33MPvR0MF2fLHw2LPnrgYqzAx1Vg" alt="Logo Học viện Kỹ thuật và Công nghệ An ninh" class="w-9 h-9 object-contain shrink-0 rounded-full">
+<!-- Device Identity -->
+<div>
+<h2 class="font-headline-lg text-headline-lg font-label-mono text-text-primary tracking-tight" id="inspector-code">SW-A1-01</h2>
+<p class="font-headline-md text-headline-md mt-0.5 text-text-primary" id="inspector-name">Core Switch Tầng 1</p>
+</div>
+<!-- Metadata Table -->
+<div class="bg-chrome/70 border border-border-subtle rounded-xl p-3.5 space-y-2.5 font-body-sm text-body-sm">
+<div class="flex justify-between gap-2">
+<span class="text-text-primary">Loại:</span>
+<span class="text-text-primary font-medium" id="inspector-type">Switch</span>
+</div>
+<div class="flex justify-between gap-2">
+<span class="text-text-primary">IP:</span>
+<span class="font-label-mono text-label-mono text-text-primary" id="inspector-ip">10.10.1.2</span>
+</div>
+<div class="pt-2 border-t border-border-subtle">
+<span class="block mb-1 text-text-primary">Vị trí:</span>
+<span class="text-text-primary leading-relaxed" id="inspector-location">Cơ sở chính → Tòa nhà A → Tầng 1 → Phòng Server A101</span>
+</div>
+</div>
+<!-- 3 Mini Metric Boxes -->
+<div class="grid grid-cols-3 gap-2.5">
+<div class="bg-chrome border border-border-subtle rounded-xl p-3 text-center">
+<span class="block font-overline text-overline uppercase text-text-primary">Ping</span>
+<span class="block mt-1 font-label-mono text-headline-md text-text-primary" id="metric-ping">—</span>
+</div>
+<div class="bg-chrome border border-border-subtle rounded-xl p-3 text-center">
+<span class="block font-overline text-overline uppercase text-text-primary">CPU</span>
+<span class="block mt-1 font-label-mono text-headline-md text-text-primary" id="metric-cpu">—</span>
+</div>
+<div class="bg-chrome border border-border-subtle rounded-xl p-3 text-center">
+<span class="block font-overline text-overline uppercase text-text-primary">RAM</span>
+<span class="block mt-1 font-label-mono text-headline-md text-text-primary" id="metric-ram">—</span>
+</div>
+</div>
+</div>
+<!-- Vertical Action Buttons -->
+<div class="space-y-2.5 pt-4 border-t border-border-subtle">
+<button class="w-full py-2.5 px-4 rounded-xl hover:bg-primary-container font-headline-sm text-headline-sm flex items-center justify-center gap-2 transition-colors bg-primary-container text-text-primary" type="button">
+<span class="material-symbols-outlined text-[18px]">assignment</span>
+<span>Mở Lý lịch (BM/03) &amp; Hiệu năng</span>
+</button>
+<button class="w-full py-2.5 px-4 rounded-xl bg-cobalt/10 hover:bg-cobalt/20 border font-headline-sm text-headline-sm flex items-center justify-center gap-2 transition-colors text-text-primary border-border-muted" type="button">
+<span class="material-symbols-outlined text-[18px]">engineering</span>
+<span>Bật chế độ Bảo trì</span>
+</button>
+<button class="w-full py-2.5 px-4 rounded-xl bg-emerald hover:bg-emerald/90 font-headline-sm text-headline-sm flex items-center justify-center gap-2 transition-colors text-text-primary" id="btn-restore-lab" type="button">
+<span class="material-symbols-outlined text-[18px]">check_circle</span>
+<span>Khôi phục kết nối (Lab)</span>
+</button>
+</div>
+</aside>
+</main>
+<!-- Shared Footer Component -->
+<footer class="border-t border-border-subtle dark:border-border-subtle bg-chrome dark:bg-chrome docked full-width bottom-0">
+
+</footer>
+</div>
+</div>
+<script>
+    const nodeData = {
+      "FW-A1-01": {
+        badge: "Online",
+        badgeClass: "bg-emerald/20 text-emerald border-emerald/50",
+        name: "Firewall Gateway",
+        type: "Firewall",
+        ip: "10.10.1.1",
+        location: "Cơ sở chính → Tòa nhà A → Tầng 1 → Phòng Server A101",
+        ping: "1.8ms",
+        cpu: "24%",
+        ram: "41%"
+      },
+      "SW-A1-01": {
+        badge: "Critical",
+        badgeClass: "bg-crimson/20 text-crimson border-crimson/50",
+        name: "Core Switch Tầng 1",
+        type: "Switch",
+        ip: "10.10.1.2",
+        location: "Cơ sở chính → Tòa nhà A → Tầng 1 → Phòng Server A101",
+        ping: "—",
+        cpu: "—",
+        ram: "—"
+      },
+      "SRV-A1-01": {
+        badge: "Suppressed",
+        badgeClass: "bg-tangerine/20 text-tangerine border-tangerine/50",
+        name: "Máy chủ Ứng dụng 01",
+        type: "Server",
+        ip: "10.10.1.11",
+        location: "Cơ sở chính → Tòa nhà A → Tầng 1 → Phòng Server A101",
+        ping: "—",
+        cpu: "—",
+        ram: "—"
+      }
+    };
+
+    document.querySelectorAll(".node-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-node");
+        const data = nodeData[id] || {
+          badge: "Suppressed",
+          badgeClass: "bg-tangerine/20 text-tangerine border-tangerine/50",
+          name: "Thiết bị nhánh " + id,
+          type: id.startsWith("AP") ? "Access Point" : id.startsWith("PC") ? "Workstation" : id.startsWith("UPS") ? "UPS" : "Switch",
+          ip: "10.10.2." + (Math.floor(Math.random() * 80) + 10),
+          location: "Cơ sở chính → Tòa nhà A → Tầng 2",
+          ping: "—",
+          cpu: "—",
+          ram: "—"
+        };
+
+        document.getElementById("inspector-code").textContent = id;
+        document.getElementById("inspector-name").textContent = data.name;
+        document.getElementById("inspector-type").textContent = data.type;
+        document.getElementById("inspector-ip").textContent = data.ip;
+        document.getElementById("inspector-location").textContent = data.location;
+        document.getElementById("metric-ping").textContent = data.ping;
+        document.getElementById("metric-cpu").textContent = data.cpu;
+        document.getElementById("metric-ram").textContent = data.ram;
+
+        const badge = document.getElementById("inspector-badge");
+        badge.textContent = data.badge;
+        badge.className = "px-2.5 py-0.5 rounded-full border font-headline-sm text-headline-sm " + data.badgeClass;
+      });
+    });
+
+    function updateClock() {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString("vi-VN", { hour12: false });
+      const el = document.getElementById("noc-clock");
+      if (el) el.textContent = timeStr + " ICT";
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+  </script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</body></html>

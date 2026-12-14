@@ -6,22 +6,22 @@
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthState
 
-<PageTitle>Bảo trì Định kỳ (BM.VP.03.04/02) — Smart Campus Monitor</PageTitle>
+<PageTitle>Bảo trì Định kỳ — Smart Campus Monitor</PageTitle>
 
 <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
     <div>
-        <MudText Typo="Typo.h5" Style="font-weight:700;">Bảo trì Định kỳ &amp; Nhật ký Sửa chữa / Nâng cấp (BM.VP.03.04/02)</MudText>
+        <MudText Typo="Typo.h5" Style="font-weight:700;">Bảo trì Định kỳ &amp; Nhật ký Sửa chữa / Nâng cấp</MudText>
         <MudText Typo="Typo.caption" Color="Color.Secondary">Nhắc lịch kiểm tra định kỳ, cảnh báo hết bảo hành và lưu vết linh kiện/chi phí</MudText>
     </div>
 
     <div class="d-flex gap-2">
         <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.TableChart"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm02/excel"))">Excel BM/02</MudButton>
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm02/excel"))">Excel</MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.PictureAsPdf"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm02/pdf"))">PDF BM/02</MudButton>
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm02/pdf"))">PDF</MudButton>
         <AuthorizeView Policy="@AppPolicies.Operator">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
-                       OnClick="OpenAddDialog">Ghi nhật ký BM/02</MudButton>
+                       OnClick="OpenAddDialog">Ghi nhật ký</MudButton>
         </AuthorizeView>
     </div>
 </div>
@@ -29,7 +29,7 @@
 <!-- Reminder Cards -->
 <MudGrid Spacing="3" Class="mb-4">
     <MudItem xs="12" md="6">
-        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;border-top:3px solid #F59E0B;">
+        <MudPaper Elevation="0" Class="pa-4 noc-card" Style="border-top:3px solid #F59E0B !important;">
             <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">
                 ⏰ Quá hạn / Sắp đến hạn Kiểm tra định kỳ (≤ 14 ngày): @_dueLogs.Count
             </MudText>
@@ -61,7 +61,7 @@
     </MudItem>
 
     <MudItem xs="12" md="6">
-        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;border-top:3px solid #0EA5E9;">
+        <MudPaper Elevation="0" Class="pa-4 noc-card" Style="border-top:3px solid #0EA5E9 !important;">
             <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">
                 🛡️ Thiết bị sắp hết hạn Bảo hành (≤ 60 ngày): @_expiringWarranties.Count
             </MudText>
@@ -93,8 +93,11 @@
 </MudGrid>
 
 <!-- Full Maintenance Log Table -->
-<MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
-    <MudTable Items="_logs" Dense="true" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm">
+<MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+    <div class="px-5 py-3" style="border-bottom:1px solid rgba(148,163,184,0.14);">
+        <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Lịch sử Bảo trì / Sửa chữa / Nâng cấp</MudText>
+    </div>
+    <MudTable Items="_logs" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
         <HeaderContent>
             <MudTh>Ngày TH</MudTh>
             <MudTh>Thiết bị</MudTh>

@@ -27,3 +27,4 @@
 
 ## Quy trình đồng bộ ngược về Blazor sau khi thiết kế lại trên Stitch
 Khi bạn chỉnh sửa xong giao diện trên Stitch (sửa màu/font trong Design System, tạo biến thể hoặc chỉnh bố cục từng màn hình), chỉ cần nhắn: **"kéo giao diện mới từ Stitch về Blazor"** — Agent sẽ đọc `.stitch/metadata.json`, gọi `stitch:get_screen` & `stitch:download_file` tải HTML/tokens mới nhất và cập nhật trực tiếp vào `CampusTheme.cs`, `app.css`, và các file `.razor` tương ứng mà giữ nguyên 100% logic C#/.NET 8 phía sau.
+

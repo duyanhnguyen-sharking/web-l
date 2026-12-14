@@ -40,7 +40,7 @@ public static class DbSeeder
         await EnsureSettingAsync(db, SettingKeys.AllowedSubnets, "10.10.1.0/24,10.10.2.0/24", false, "Danh sách dải Subnet được phép quét khám phá thiết bị", ct);
         await EnsureSettingAsync(db, SettingKeys.RawRetentionDays, "30", false, "Số ngày giữ dữ liệu metric chi tiết (raw)", ct);
         await EnsureSettingAsync(db, SettingKeys.HourlyRetentionDays, "365", false, "Số ngày giữ dữ liệu metric tổng hợp theo giờ", ct);
-        await EnsureSettingAsync(db, SettingKeys.OrganizationName, "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ - KỸ THUẬT", false, "Tên cơ quan/nhà trường in trên biểu mẫu QT.VP.03.04", ct);
+        await EnsureSettingAsync(db, SettingKeys.OrganizationName, "HỌC VIỆN KỸ THUẬT VÀ CÔNG NGHỆ AN NINH", false, "Tên cơ quan/nhà trường in trên biểu mẫu QT.VP.03.04", ct);
         await EnsureSettingAsync(db, SettingKeys.DepartmentName, "TRUNG TÂM HẠ TẦNG MẠNG & CNTT", false, "Đơn vị quản lý in trên biểu mẫu QT.VP.03.04", ct);
 
         if (!await db.SystemSettings.AnyAsync(x => x.Key == SettingKeys.SmtpConfig, ct))

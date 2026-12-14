@@ -1,0 +1,399 @@
+<!DOCTYPE html><html class="dark" lang="vi"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Smart Campus NOC — Wallboard Giám Sát Trực Tiếp</title>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary-fixed-variant": "#653e00",
+            "outline-variant": "#3e484f",
+            "tertiary-fixed": "#ffddb8",
+            "indigo": "#818CF8",
+            "text-primary": "#F1F5F9",
+            "text-secondary": "#94A3B8",
+            "canvas": "#0B1120",
+            "inverse-on-surface": "#2a3040",
+            "chrome": "#0F172A",
+            "on-primary": "#00354a",
+            "on-tertiary-fixed": "#2a1700",
+            "on-secondary-fixed-variant": "#004b73",
+            "surface-bright": "#33394a",
+            "on-primary-fixed-variant": "#004c69",
+            "surface-tint": "#7bd0ff",
+            "border-muted": "#334155",
+            "tertiary-container": "#f1a02b",
+            "on-tertiary-container": "#613b00",
+            "inverse-primary": "#00668a",
+            "amber": "#F59E0B",
+            "primary": "#8ed5ff",
+            "inverse-surface": "#dde2f8",
+            "surface-container-high": "#242a3a",
+            "border-subtle": "#1E293B",
+            "on-primary-container": "#004965",
+            "surface-container-highest": "#2f3445",
+            "surface-dim": "#0d1322",
+            "error": "#ffb4ab",
+            "on-secondary": "#003351",
+            "surface-container": "#191f2f",
+            "on-background": "#dde2f8",
+            "on-error": "#690005",
+            "surface-variant": "#2f3445",
+            "primary-fixed": "#c4e7ff",
+            "secondary-container": "#3198dc",
+            "surface": "#111827",
+            "surface-container-lowest": "#080e1d",
+            "primary-container": "#38bdf8",
+            "on-primary-fixed": "#001e2c",
+            "error-container": "#93000a",
+            "crimson": "#EF4444",
+            "secondary-fixed-dim": "#93ccff",
+            "tertiary-fixed-dim": "#ffb960",
+            "tertiary": "#ffc176",
+            "cobalt": "#3B82F6",
+            "emerald": "#10B981",
+            "on-secondary-fixed": "#001d31",
+            "secondary-fixed": "#cce5ff",
+            "background": "#0d1322",
+            "surface-container-low": "#151b2b",
+            "on-tertiary": "#472a00",
+            "on-surface": "#dde2f8",
+            "on-surface-variant": "#bdc8d1",
+            "on-secondary-container": "#002c47",
+            "outline": "#87929a",
+            "on-error-container": "#ffdad6",
+            "primary-fixed-dim": "#7bd0ff",
+            "secondary": "#93ccff",
+            "tangerine": "#FB923C"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-xl": "2rem",
+            "margin": "1.5rem",
+            "space-xs": "0.25rem",
+            "gutter": "1.5rem",
+            "space-md": "1rem",
+            "space-sm": "0.5rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "body-sm": ["Inter"],
+            "body-md": ["Inter"],
+            "overline": ["Inter"],
+            "headline-lg": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-mono": ["JetBrains Mono"],
+            "headline-md": ["Inter"]
+          },
+          "fontSize": {
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "overline": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "700" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "label-mono": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    @keyframes pulse-crimson {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45), 0 0 18px rgba(239, 68, 68, 0.25);
+      }
+      50% {
+        box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.15), 0 0 28px rgba(239, 68, 68, 0.45);
+      }
+    }
+    .animate-pulse-crimson {
+      animation: pulse-crimson 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    .kpi-number {
+      font-size: 48px;
+      line-height: 1;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-text-primary font-body-md antialiased selection:bg-primary-container selection:text-on-primary-container min-h-screen flex flex-col">
+<!-- Top Operational Status Bar -->
+<header class="h-14 bg-chrome flex items-center justify-between px-4 shrink-0 z-30">
+<div class="flex items-center gap-4">
+<button class="p-1.5 rounded-lg hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" id="sidebar-toggle" title="Thu gọn / Mở rộng Sidebar" type="button">
+<span class="material-symbols-outlined text-xl">menu</span>
+</button>
+<div class="flex items-center gap-2.5"><img src="https://lh3.googleusercontent.com/aida-public/AB6AXuD3tYmi6bchusOWu09xoaQlfbPwPiqf_F05NQCRL6PeNufememcyp8WAp-83dr1qt26caP-naz-fmOgWZnEC9IqSAlEg2vRZrkdgsQLSch5f2-vuxzQ_Hl0QvPo3Ar-QJjhzrY9WOoYf7Lm3dTgVYhzA1wjWC5-RMYllaKSA78GZcotrXPzr86R9d1ItrQTaTMkloEDWYeBRm_eAWLKe7INaN1HxUSvDeeCMEbKQRvmCdUx06oDg4ZUgw" alt="Học viện Kỹ thuật và Công nghệ An ninh" class="h-8 w-8 object-contain shrink-0"><span class="font-headline-md text-headline-md font-bold tracking-tight text-text-primary">Học viện Kỹ thuật và Công nghệ An ninh</span></div>
+<div class="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald/15 border border-border-subtle">
+<span class="w-2 h-2 rounded-full bg-emerald animate-pulse"></span>
+<span class="font-label-mono text-label-mono text-text-primary">Live SignalR</span>
+</div>
+<span class="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber/15 border font-overline text-overline border-border-subtle text-text-primary">
+        LAB MODE
+      </span>
+</div>
+<div class="flex items-center gap-3">
+<button class="relative p-2 rounded-lg hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" title="Cảnh báo hệ thống" type="button">
+<span class="material-symbols-outlined text-xl">notifications</span>
+<span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-crimson"></span>
+</button>
+<button class="p-2 rounded-lg hover:text-primary hover:bg-surface-container transition-colors text-text-primary" id="topbar-fullscreen-btn" title="Toàn màn hình" type="button">
+<span class="material-symbols-outlined text-xl">fullscreen</span>
+</button>
+<div class="h-6 w-px bg-border-subtle mx-1"></div>
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded-full bg-primary-container/20 border flex items-center justify-center font-headline-sm text-headline-sm border-border-subtle text-text-primary">
+          AD
+        </div>
+<div class="hidden lg:flex flex-col">
+<span class="font-body-sm text-body-sm font-semibold text-text-primary leading-tight">admin@campus.local</span>
+<span class="font-label-mono text-label-mono leading-tight text-text-primary">Admin</span>
+</div>
+</div>
+</div>
+</header>
+<!-- Main App Shell -->
+<div class="flex flex-1 min-h-0">
+<!-- Left Navigation Sidebar -->
+<aside class="w-64 bg-chrome border-r border-border-subtle flex flex-col justify-between shrink-0 transition-all duration-200 hidden md:flex" id="app-sidebar">
+<nav class="p-3 space-y-1"><div class="px-3 py-2 font-overline text-overline uppercase text-text-primary">GIÁM SÁT VẬN HÀNH</div><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-xl">dashboard</span><span class="font-body-md text-body-md sidebar-label">Tổng quan hệ thống</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-primary-container/15 border font-semibold transition-colors border-border-subtle text-text-primary" href="#"><span class="material-symbols-outlined text-xl" style="font-variation-settings: &quot;FILL&quot; 1;">tv</span><span class="font-body-md text-body-md sidebar-label">Màn hình trực NOC</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-xl">account_tree</span><span class="font-body-md text-body-md sidebar-label">Sơ đồ mạng</span></a><a class="flex items-center justify-between px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" href="#"><div class="flex items-center gap-3"><span class="material-symbols-outlined text-xl">warning</span><span class="font-body-md text-body-md sidebar-label">Cảnh báo nóng</span></div><span class="px-2 py-0.5 rounded-full bg-crimson/20 font-label-mono text-label-mono sidebar-label text-text-primary">6</span></a><div class="pt-4 px-3 py-2 font-overline text-overline uppercase text-text-primary">HẠ TẦNG MẠNG</div><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-xl">dns</span><span class="font-body-md text-body-md sidebar-label">Danh mục &amp; Lý lịch</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-xl">assignment</span><span class="font-body-md text-body-md sidebar-label">Phiếu xử lý sự cố</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-xl">calendar_month</span><span class="font-body-md text-body-md sidebar-label">Bảo trì định kỳ</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-xl">download</span><span class="font-body-md text-body-md sidebar-label">Xuất biểu mẫu Excel / PDF</span></a><div class="pt-4 px-3 py-2 font-overline text-overline uppercase text-text-primary">PHÁT HIỆN &amp; CẤU HÌNH</div><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-xl">radar</span><span class="font-body-md text-body-md sidebar-label">Phát hiện thiết bị</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors text-text-primary" href="#"><span class="material-symbols-outlined text-xl">settings</span><span class="font-body-md text-body-md sidebar-label">Cài đặt &amp; Phân quyền</span></a></nav>
+<div class="p-3 m-3 rounded-xl bg-surface-container border border-border-subtle sidebar-label">
+<div class="flex items-center gap-2 font-label-mono text-label-mono text-text-primary">
+<span class="w-2 h-2 rounded-full bg-emerald"></span>
+<span>NOC 24/7 Active</span>
+</div>
+<p class="mt-1 font-body-sm text-body-sm text-text-primary">Tòa nhà A · Khuôn viên chính</p>
+</div>
+</aside>
+<!-- Wallboard Main Content -->
+<main class="flex-1 bg-surface-container-lowest p-4 lg:p-6 overflow-y-auto flex flex-col gap-5" id="wallboard-canvas">
+<!-- 1. Wallboard Header -->
+<section class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-border-subtle">
+<div class="flex flex-col sm:flex-row sm:items-center gap-4">
+<div class="flex items-center gap-3">
+<span class="relative flex h-4 w-4 shrink-0">
+<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald opacity-75"></span>
+<span class="relative inline-flex rounded-full h-4 w-4 bg-emerald"></span>
+</span>
+<h1 class="font-headline-lg text-headline-lg font-extrabold tracking-tight text-text-primary uppercase">
+              SMART CAMPUS NOC — WALLBOARD GIÁM SÁT TRỰC TIẾP
+            </h1>
+</div>
+<div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface border border-border-muted">
+<span class="material-symbols-outlined text-base text-text-primary">schedule</span>
+<span class="font-label-mono text-label-mono tabular-nums font-semibold tracking-wide text-text-primary" id="noc-clock">20:05:21 — 14/12/2026</span>
+</div>
+</div>
+<div class="flex flex-wrap items-center gap-3">
+<button class="inline-flex items-center gap-2 px-4 py-2 rounded-xl border hover:bg-primary-container/10 font-headline-sm text-headline-sm transition-colors border-border-muted text-text-primary" type="button">
+<span class="material-symbols-outlined text-lg">account_tree</span>
+<span>Mở Topology</span>
+</button>
+<button class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cobalt hover:bg-secondary-container text-text-primary font-headline-sm text-headline-sm transition-colors" id="wallboard-fullscreen-btn" type="button">
+<span class="material-symbols-outlined text-lg">fullscreen</span>
+<span>Toàn màn hình (Fullscreen)</span>
+</button>
+</div>
+</section>
+<!-- 2. Row of 4 Large KPI Blocks -->
+<section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+<!-- KPI 1: Sức khỏe hạ tầng -->
+<div class="rounded-xl bg-surface border border-border-subtle p-5 flex flex-col justify-between gap-3">
+<div class="flex items-center justify-between">
+<span class="font-overline text-overline text-text-primary">SỨC KHỎE HẠ TẦNG</span>
+<span class="material-symbols-outlined text-xl text-text-primary">monitoring</span>
+</div>
+<div class="flex items-baseline gap-3">
+<span class="kpi-number font-label-mono tabular-nums text-text-primary">75.0%</span>
+<span class="font-body-sm text-body-sm text-text-primary">SLA mục tiêu 99.9%</span>
+</div>
+</div>
+<!-- KPI 2: Online -->
+<div class="rounded-xl border p-5 flex flex-col justify-between gap-3 bg-surface border-border-subtle">
+<div class="flex items-center justify-between">
+<span class="font-overline text-overline text-text-primary">ONLINE</span>
+<span class="material-symbols-outlined text-xl text-text-primary" style="font-variation-settings: &quot;FILL&quot; 1;">check_circle</span>
+</div>
+<div class="flex items-baseline gap-3">
+<span class="kpi-number font-label-mono tabular-nums text-text-primary">6</span>
+<span class="font-body-sm text-body-sm text-text-primary">Thiết bị hoạt động bình thường</span>
+</div>
+</div>
+<!-- KPI 3: Critical (Root Cause) -->
+<div class="rounded-xl border p-5 flex flex-col justify-between gap-3 bg-surface border-border-subtle">
+<div class="flex items-center justify-between">
+<span class="font-overline text-overline text-text-primary">CRITICAL (ROOT CAUSE)</span>
+<span class="material-symbols-outlined text-xl text-text-primary" style="font-variation-settings: &quot;FILL&quot; 1;">error</span>
+</div>
+<div class="flex items-baseline gap-3">
+<span class="kpi-number font-label-mono tabular-nums text-text-primary">1</span>
+<span class="font-body-sm text-body-sm text-text-primary">Nguyên nhân gốc đang mất kết nối</span>
+</div>
+</div>
+<!-- KPI 4: Bị cô lập (Suppressed) -->
+<div class="rounded-xl border p-5 flex flex-col justify-between gap-3 bg-surface border-border-subtle">
+<div class="flex items-center justify-between">
+<span class="font-overline text-overline text-text-primary">BỊ CÔ LẬP (SUPPRESSED)</span>
+<span class="material-symbols-outlined text-xl text-text-primary" style="font-variation-settings: &quot;FILL&quot; 1;">link_off</span>
+</div>
+<div class="flex items-baseline gap-3">
+<span class="kpi-number font-label-mono tabular-nums text-text-primary">5</span>
+<span class="font-body-sm text-body-sm text-text-primary">Thiết bị con bị ảnh hưởng</span>
+</div>
+</div>
+</section>
+<!-- 3. Main 2-Column Layout (8:4 Ratio) -->
+<section class="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
+<!-- Left (8 cols): Building Device Status Matrix -->
+<div class="lg:col-span-8 bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-4">
+<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-subtle">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-xl text-text-primary">grid_view</span>
+<h2 class="font-headline-md text-headline-md font-bold text-text-primary">BẢNG TRẠNG THÁI THIẾT BỊ TÒA NHÀ (12)</h2>
+</div>
+<div class="flex items-center gap-4 font-label-mono text-label-mono">
+<span class="flex items-center gap-1.5 text-text-primary"><span class="w-2.5 h-2.5 rounded-sm bg-emerald"></span> Online</span>
+<span class="flex items-center gap-1.5 text-text-primary"><span class="w-2.5 h-2.5 rounded-sm bg-crimson"></span> Critical</span>
+<span class="flex items-center gap-1.5 text-text-primary"><span class="w-2.5 h-2.5 rounded-sm border border-dashed border-tangerine bg-tangerine/20"></span> Suppressed</span>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5"><div class="rounded-xl border p-3.5 flex flex-col justify-between gap-2 bg-surface border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">FW-A1-01</span><span class="w-2.5 h-2.5 rounded-full bg-emerald"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">Firewall Gateway</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">10.10.0.1 · Tầng 1</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">ONLINE</span></div><div class="rounded-xl border p-3.5 flex flex-col justify-between gap-2 bg-surface border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">SRV-A1-01</span><span class="w-2.5 h-2.5 rounded-full bg-emerald"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">Máy chủ Giám sát</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">10.10.1.10 · Tầng 1</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">ONLINE</span></div><div class="rounded-xl border p-3.5 flex flex-col justify-between gap-2 bg-surface border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">SRV-A1-02</span><span class="w-2.5 h-2.5 rounded-full bg-emerald"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">SQL Server</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">10.10.1.11 · Tầng 1</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">ONLINE</span></div><div class="rounded-xl border p-3.5 flex flex-col justify-between gap-2 bg-surface border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">UPS-A1-01</span><span class="w-2.5 h-2.5 rounded-full bg-emerald"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">UPS Nguồn Chính</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">10.10.1.20 · Tầng 1</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">ONLINE</span></div><div class="rounded-xl border p-3.5 flex flex-col justify-between gap-2 bg-surface border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">AP-A1-01</span><span class="w-2.5 h-2.5 rounded-full bg-emerald"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">WiFi Sảnh Tầng 1</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">10.10.1.30 · Tầng 1</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">ONLINE</span></div><div class="rounded-xl p-3.5 flex flex-col justify-between gap-2 bg-surface border border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">SW-A1-01</span><span class="w-2.5 h-2.5 rounded-full bg-crimson"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary font-bold">Core Switch Tầng 1</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">10.10.1.2 · ICMP 100% Loss</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">ROOT CAUSE</span></div><div class="rounded-xl p-3.5 flex flex-col justify-between gap-2 bg-surface border border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">SW-A2-01</span><span class="w-2.5 h-2.5 rounded-full bg-tangerine"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">Switch Tầng 2</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">Cha: SW-A1-01</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">SUPPRESSED</span></div><div class="rounded-xl p-3.5 flex flex-col justify-between gap-2 bg-surface border border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">SW-A201-01</span><span class="w-2.5 h-2.5 rounded-full bg-tangerine"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">Switch Phòng Máy A201</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">Cha: SW-A1-01</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">SUPPRESSED</span></div><div class="rounded-xl p-3.5 flex flex-col justify-between gap-2 bg-surface border border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">AP-A2-01</span><span class="w-2.5 h-2.5 rounded-full bg-tangerine"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">Access Point Tầng 2</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">Cha: SW-A1-01</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">SUPPRESSED</span></div><div class="rounded-xl p-3.5 flex flex-col justify-between gap-2 bg-surface border border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">PC-A201-01</span><span class="w-2.5 h-2.5 rounded-full bg-tangerine"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">Máy trạm Lab 01</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">Cha: SW-A1-01</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">SUPPRESSED</span></div><div class="rounded-xl p-3.5 flex flex-col justify-between gap-2 bg-surface border border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">PC-A201-02</span><span class="w-2.5 h-2.5 rounded-full bg-tangerine"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">Máy trạm Lab 02</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">Cha: SW-A1-01</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">SUPPRESSED</span></div><div class="rounded-xl p-3.5 flex flex-col justify-between gap-2 bg-surface border border-border-subtle"><div class="flex items-center justify-between"><span class="font-label-mono text-label-mono font-bold text-text-primary">PC-A201-03</span><span class="w-2.5 h-2.5 rounded-full bg-tangerine"></span></div><div><p class="font-headline-sm text-headline-sm text-text-primary">Máy trạm Lab 03</p><p class="font-label-mono text-label-mono text-text-primary mt-0.5">Cha: SW-A1-01</p></div><span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-surface-container text-text-primary font-overline text-overline">SUPPRESSED</span></div></div>
+</div>
+<!-- Right (4 cols): Hot Alerts Stream -->
+<div class="lg:col-span-4 bg-surface border border-border-subtle rounded-xl p-5 flex flex-col gap-4">
+<div class="flex items-center justify-between pb-3 border-b border-border-subtle">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-xl text-text-primary" style="font-variation-settings: &quot;FILL&quot; 1;">notifications_active</span>
+<h2 class="font-headline-md text-headline-md font-bold text-text-primary">DÒNG CẢNH BÁO NÓNG (6)</h2>
+</div>
+<span class="px-2 py-0.5 rounded-full bg-crimson/20 font-label-mono text-label-mono text-text-primary">LIVE</span>
+</div>
+<div class="flex flex-col gap-4">
+<!-- Root Cause Alert -->
+<div class="rounded-xl bg-crimson/15 border border-l-4 p-3.5 flex flex-col gap-1.5 border-border-subtle">
+<div class="flex items-center justify-between">
+<span class="font-overline text-overline text-text-primary">CRITICAL · ROOT CAUSE</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">20:04:52</span>
+</div>
+<p class="font-body-sm text-body-sm font-semibold text-text-primary">
+                SW-A1-01 — Core Switch Tầng 1 · Mất kết nối ICMP 100% · Nguyên nhân gốc — ảnh hưởng 5 thiết bị con
+              </p>
+</div>
+<!-- Suppressed Alert 1 -->
+<div class="rounded-xl bg-surface-container border border-border-subtle border-l-4 p-3 flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-mono text-label-mono font-bold text-text-primary">SW-A2-01 · Switch Tầng 2</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">20:04:53</span>
+</div>
+<p class="font-body-sm text-body-sm text-text-primary">▲ Đã nén (Suppressed) do nút cha SW-A1-01</p>
+</div>
+<!-- Suppressed Alert 2 -->
+<div class="rounded-xl bg-surface-container border border-border-subtle border-l-4 p-3 flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-mono text-label-mono font-bold text-text-primary">SW-A201-01 · Switch Phòng Máy A201</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">20:04:53</span>
+</div>
+<p class="font-body-sm text-body-sm text-text-primary">▲ Đã nén (Suppressed) do nút cha SW-A1-01</p>
+</div>
+<!-- Suppressed Alert 3 -->
+<div class="rounded-xl bg-surface-container border border-border-subtle border-l-4 p-3 flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-mono text-label-mono font-bold text-text-primary">AP-A2-01 · Access Point Tầng 2</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">20:04:54</span>
+</div>
+<p class="font-body-sm text-body-sm text-text-primary">▲ Đã nén (Suppressed) do nút cha SW-A1-01</p>
+</div>
+<!-- Suppressed Alert 4 -->
+<div class="rounded-xl bg-surface-container border border-border-subtle border-l-4 p-3 flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-mono text-label-mono font-bold text-text-primary">PC-A201-01 · Máy trạm Lab 01</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">20:04:54</span>
+</div>
+<p class="font-body-sm text-body-sm text-text-primary">▲ Đã nén (Suppressed) do nút cha SW-A1-01</p>
+</div>
+<!-- Suppressed Alert 5 -->
+<div class="rounded-xl bg-surface-container border border-border-subtle border-l-4 p-3 flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-mono text-label-mono font-bold text-text-primary">PC-A201-02 · Máy trạm Lab 02</span>
+<span class="font-label-mono text-label-mono tabular-nums text-text-primary">20:04:55</span>
+</div>
+<p class="font-body-sm text-body-sm text-text-primary">▲ Đã nén (Suppressed) do nút cha SW-A1-01</p>
+</div>
+</div>
+</div>
+</section>
+</main>
+</div>
+<!-- Shared Footer Component -->
+
+<script>
+    // Live NOC Clock starting at 20:05:18 — 14/12/2026
+    (function () {
+      const clockEl = document.getElementById('noc-clock');
+      let seconds = 20 * 3600 + 5 * 60 + 18;
+      setInterval(() => {
+        seconds = (seconds + 1) % 86400;
+        const h = String(Math.floor(seconds / 3600)).padStart(2, '0');
+        const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+        const s = String(seconds % 60).padStart(2, '0');
+        if (clockEl) {
+          clockEl.textContent = `${h}:${m}:${s} — 14/12/2026`;
+        }
+      }, 1000);
+    })();
+
+    // Fullscreen Toggle
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+    document.getElementById('wallboard-fullscreen-btn')?.addEventListener('click', toggleFullscreen);
+    document.getElementById('topbar-fullscreen-btn')?.addEventListener('click', toggleFullscreen);
+
+    // Sidebar Collapse Toggle
+    const sidebar = document.getElementById('app-sidebar');
+    const sidebarToggle = document.getElementById('sidebar-toggle');
+    sidebarToggle?.addEventListener('click', () => {
+      if (!sidebar) return;
+      sidebar.classList.toggle('w-64');
+      sidebar.classList.toggle('w-20');
+      document.querySelectorAll('.sidebar-label').forEach(el => {
+        el.classList.toggle('hidden');
+      });
+    });
+  </script>
+
+
+
+
+
+
+
+
+
+
+</body></html>

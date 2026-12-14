@@ -1,4 +1,4 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 @implements IDisposable
 @inject UiThemeState ThemeState
 @inject DashboardQueryService DashboardSvc
@@ -12,51 +12,63 @@
 <MudSnackbarProvider />
 
 <MudLayout>
-    <MudAppBar Elevation="1" Dense="true" Color="Color.Dark">
-        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleDrawer" />
+    <MudAppBar Elevation="0" Dense="false" Color="Color.Dark" Class="noc-appbar" Style="height:56px;background:#0F172A;">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleDrawer" Class="d-lg-none mr-1" />
 
-        <div class="d-flex align-center gap-2 ml-1">
+        <!-- Live SignalR Pulse -->
+        <div class="d-flex align-center gap-2">
             <span class="live-dot" title="SignalR Real-Time kết nối"></span>
-            <MudText Typo="Typo.subtitle1" Style="font-weight:700;letter-spacing:0.01em;">Smart Campus NOC</MudText>
+            <span class="font-mono d-none d-sm-inline" style="font-size:12px;color:#F1F5F9;font-weight:500;">Live SignalR</span>
         </div>
+
+        <div class="d-none d-sm-block mx-3" style="height:18px;width:1px;background:#1E293B;"></div>
+
+        <!-- Academy Logo + Official Name + Lab Mode Pill (from Stitch) -->
+        <a href="/" class="d-flex align-center gap-2" style="text-decoration:none;color:#F1F5F9;">
+            <img src="images/academy-logo.png" alt="Học viện Kỹ thuật và Công nghệ An ninh"
+                 style="height:34px;width:34px;object-fit:contain;flex-shrink:0;" />
+            <span style="font-size:15px;font-weight:600;letter-spacing:-0.01em;white-space:nowrap;">
+                Học viện Kỹ thuật và Công nghệ An ninh
+            </span>
+        </a>
 
         @if (_isLabMode)
         {
-            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" Class="ml-3"
-                     Icon="@Icons.Material.Filled.Science">
+            <span class="noc-pill status-pill-lab font-mono ml-3 d-none d-md-inline-flex" style="font-size:11.5px;">
                 Lab Mode
-            </MudChip>
+            </span>
         }
 
         <MudSpacer />
 
-        <MudTooltip Text="Chế độ màn hình NOC (Fullscreen)">
-            <MudIconButton Icon="@Icons.Material.Filled.Tv" Color="Color.Inherit" Href="/noc" />
+        <MudTooltip Text="Mở NOC Fullscreen">
+            <MudIconButton Icon="@Icons.Material.Filled.Fullscreen" Color="Color.Inherit" Href="/noc" Size="Size.Small" Class="mx-1" />
         </MudTooltip>
 
         <MudTooltip Text="Cảnh báo nguyên nhân gốc đang mở">
             <MudBadge Content="@_openAlertCount" Visible="@(_openAlertCount > 0)" Color="Color.Error" Overlap="true" Class="mx-1">
-                <MudIconButton Icon="@Icons.Material.Filled.NotificationsActive" Color="@(_openAlertCount > 0 ? Color.Error : Color.Inherit)" Href="/alerts" />
+                <MudIconButton Icon="@Icons.Material.Filled.Notifications" Color="@(_openAlertCount > 0 ? Color.Error : Color.Inherit)" Href="/alerts" Size="Size.Small" />
             </MudBadge>
         </MudTooltip>
 
         <MudTooltip Text="@(ThemeState.IsDarkMode ? "Chuyển sang giao diện Sáng" : "Chuyển sang chế độ Dark NOC")">
-            <MudIconButton Icon="@(ThemeState.IsDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
-                           Color="Color.Inherit" OnClick="ToggleTheme" />
+            <MudIconButton Icon="@(ThemeState.IsDarkMode ? Icons.Material.Filled.DarkMode : Icons.Material.Filled.LightMode)"
+                           Color="Color.Inherit" OnClick="ToggleTheme" Size="Size.Small" Class="mx-1" />
         </MudTooltip>
+
+        <div class="d-none d-sm-block mx-2" style="height:20px;width:1px;background:#1E293B;"></div>
 
         <AuthorizeView>
             <Authorized>
-                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Class="ml-2">
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                     <ActivatorContent>
-                        <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small"
-                                   StartIcon="@Icons.Material.Filled.AccountCircle"
-                                   EndIcon="@Icons.Material.Filled.ArrowDropDown">
-                            <span class="d-none d-sm-inline">@context.User.Identity?.Name</span>
-                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Filled" Class="ml-2">
-                                @GetRoleLabel(context.User)
-                            </MudChip>
-                        </MudButton>
+                        <div class="d-flex align-center gap-2 px-2 py-1" style="cursor:pointer;border-radius:10px;">
+                            <div style="width:28px;height:28px;border-radius:50%;background:rgba(56,189,248,0.16);border:1px solid #334155;display:flex;align-items:center;justify-content:center;">
+                                <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" Style="color:#F1F5F9;font-size:16px;" />
+                            </div>
+                            <span class="d-none d-md-inline" style="font-size:13px;color:#F1F5F9;">@context.User.Identity?.Name</span>
+                            <span class="noc-pill status-pill-role font-mono" style="font-size:11.5px;">@GetRoleLabel(context.User)</span>
+                        </div>
                     </ActivatorContent>
                     <ChildContent>
                         <MudMenuItem Disabled="true">
@@ -72,12 +84,12 @@
         </AuthorizeView>
     </MudAppBar>
 
-    <MudDrawer @bind-Open="_drawerOpen" Elevation="2" ClipMode="DrawerClipMode.Always" Variant="DrawerVariant.Responsive">
-        <NavMenu PendingDiscoveryCount="@_pendingDiscoveryCount" OpenAlertCount="@_openAlertCount" />
+    <MudDrawer @bind-Open="_drawerOpen" Elevation="0" ClipMode="DrawerClipMode.Always" Variant="DrawerVariant.Responsive" Class="noc-drawer">
+        <NavMenu PendingDiscoveryCount="@_pendingDiscoveryCount" OpenAlertCount="@_openAlertCount" LastSyncMs="@_lastSyncMs" />
     </MudDrawer>
 
     <MudMainContent>
-        <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-4 px-4">
+        <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-5 px-5" Style="max-width:1600px;">
             @Body
         </MudContainer>
     </MudMainContent>
@@ -88,6 +100,7 @@
     private int _openAlertCount;
     private int _pendingDiscoveryCount;
     private bool _isLabMode;
+    private int _lastSyncMs = 14;
     private bool _disposed;
 
     protected override async Task OnInitializedAsync()
@@ -118,10 +131,13 @@
     {
         try
         {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             var summary = await DashboardSvc.GetSummaryAsync();
             _openAlertCount = summary.OpenRootAlertsCount;
             _pendingDiscoveryCount = summary.PendingDiscoveriesCount;
             _isLabMode = await SimController.IsEnabledAsync();
+            sw.Stop();
+            _lastSyncMs = Math.Max(4, (int)sw.ElapsedMilliseconds);
         }
         catch { /* ignore transient during shutdown */ }
     }

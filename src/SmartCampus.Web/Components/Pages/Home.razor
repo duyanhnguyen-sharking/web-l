@@ -1,4 +1,4 @@
-﻿@page "/"
+@page "/"
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
 @implements IDisposable
 @inject DashboardQueryService DashboardSvc
@@ -12,26 +12,33 @@
 @inject NavigationManager Nav
 @inject AuthenticationStateProvider AuthState
 
-<PageTitle>Tổng quan — Smart Campus Monitor</PageTitle>
+<PageTitle>Tổng quan Hệ thống — Smart Campus Monitor</PageTitle>
 
-<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
+<!-- 1. Page Header & Action Cluster (from Stitch) -->
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-5">
     <div>
         <MudText Typo="Typo.h5" Style="font-weight:700;">Tổng quan Hạ tầng Mạng &amp; Thiết bị CNTT</MudText>
-        <MudText Typo="Typo.caption" Color="Color.Secondary">
-            Cập nhật thời gian thực qua SignalR · Lần cuối: @_lastUpdated.ToString("HH:mm:ss dd/MM/yyyy")
-        </MudText>
+        <div class="d-flex align-center gap-2 mt-1" style="font-size:13px;opacity:0.82;">
+            <span style="width:7px;height:7px;border-radius:50%;background:#10B981;display:inline-block;"></span>
+            <span>
+                Cập nhật thời gian thực qua SignalR · Lần cuối:
+                <span class="font-mono">@_lastUpdated.ToString("HH:mm:ss dd/MM/yyyy")</span>
+            </span>
+        </div>
     </div>
 
     <div class="d-flex align-center gap-2 flex-wrap">
         @if (_isLabMode)
         {
             <AuthorizeView Policy="@AppPolicies.Operator">
-                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
-                           StartIcon="@Icons.Material.Filled.PowerOff" OnClick="SimulateCoreOutageAsync">
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.PowerOff" OnClick="SimulateCoreOutageAsync"
+                           Style="border-color:#334155;">
                     Giả lập sập Core Switch
                 </MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small"
-                           StartIcon="@Icons.Material.Filled.Restore" OnClick="ResetSimulationAsync">
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="ResetSimulationAsync"
+                           Style="border-color:#334155;">
                     Khôi phục Lab
                 </MudButton>
             </AuthorizeView>
@@ -40,193 +47,284 @@
                    StartIcon="@Icons.Material.Filled.Hub" Href="/topology">
             Sơ đồ mạng
         </MudButton>
-        <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" OnClick="RefreshAllAsync" title="Làm mới" />
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" OnClick="RefreshAllAsync" title="Làm mới dữ liệu"
+                       Style="border:1px solid #334155;border-radius:10px;" />
     </div>
 </div>
 
-<!-- KPI Row -->
-<MudGrid Spacing="3" Class="mb-4">
+<!-- 2. Row of 6 Clean Flat NOC KPI Cards (from Stitch) -->
+<MudGrid Spacing="3" Class="mb-5">
     <MudItem xs="6" sm="4" md="2">
-        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #10B981;">
-            <MudText Typo="Typo.caption" Color="Color.Secondary">SỨC KHỎE HẠ TẦNG</MudText>
-            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Style="@($"font-weight:800;color:{GetHealthColor(_summary.HealthPercent)}")">
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-overline">SỨC KHỎE HẠ TẦNG</div>
+            <div class="noc-kpi-value my-2" style="@($"color:{GetHealthColor(_summary.HealthPercent)}")">
                 @_summary.HealthPercent.ToString("0.0")%
-            </MudText>
+            </div>
             <MudText Typo="Typo.caption" Color="Color.Secondary">Tổng @_summary.TotalDevices thiết bị</MudText>
         </MudPaper>
     </MudItem>
 
     <MudItem xs="6" sm="4" md="2">
-        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #10B981;">
-            <MudText Typo="Typo.caption" Color="Color.Secondary">ONLINE</MudText>
-            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Color="Color.Success" Style="font-weight:800;">
-                @_summary.OnlineCount
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-overline">ONLINE</div>
+            <div class="noc-kpi-value my-2" style="color:#10B981;">@_summary.OnlineCount</div>
             <MudText Typo="Typo.caption" Color="Color.Secondary">Hoạt động ổn định</MudText>
         </MudPaper>
     </MudItem>
 
     <MudItem xs="6" sm="4" md="2">
-        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #F59E0B;">
-            <MudText Typo="Typo.caption" Color="Color.Secondary">WARNING</MudText>
-            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Color="Color.Warning" Style="font-weight:800;">
-                @_summary.WarningCount
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-overline">WARNING</div>
+            <div class="noc-kpi-value my-2" style="color:#F59E0B;">@_summary.WarningCount</div>
             <MudText Typo="Typo.caption" Color="Color.Secondary">Cần theo dõi</MudText>
         </MudPaper>
     </MudItem>
 
     <MudItem xs="6" sm="4" md="2">
-        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #EF4444;">
-            <MudText Typo="Typo.caption" Color="Color.Secondary">CRITICAL (ROOT)</MudText>
-            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Color="Color.Error" Style="font-weight:800;">
-                @_summary.CriticalCount
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-overline">CRITICAL (ROOT)</div>
+            <div class="noc-kpi-value my-2" style="@($"color:{(_summary.CriticalCount > 0 ? "#EF4444" : "inherit")}")">@_summary.CriticalCount</div>
             <MudText Typo="Typo.caption" Color="Color.Secondary">Cô lập: @_summary.SuppressedCount thiết bị</MudText>
         </MudPaper>
     </MudItem>
 
     <MudItem xs="6" sm="4" md="2">
-        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #3B82F6;">
-            <MudText Typo="Typo.caption" Color="Color.Secondary">BẢO TRÌ / ĐẾN HẠN</MudText>
-            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Color="Color.Info" Style="font-weight:800;">
-                @_summary.MaintenanceCount
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-overline">BẢO TRÌ / ĐẾN HẠN</div>
+            <div class="noc-kpi-value my-2" style="color:#3B82F6;">@_summary.MaintenanceCount</div>
             <MudText Typo="Typo.caption" Color="Color.Secondary">Quá hạn KT: @_summary.OverdueMaintenanceCount</MudText>
         </MudPaper>
     </MudItem>
 
     <MudItem xs="6" sm="4" md="2">
-        <MudPaper Elevation="2" Class="pa-4 kpi-card" Style="border-left:4px solid #8B5CF6;">
-            <MudText Typo="Typo.caption" Color="Color.Secondary">PHIẾU SỰ CỐ (BM/04)</MudText>
-            <MudText Typo="Typo.h4" Class="tabular-nums mt-1" Style="font-weight:800;color:#A78BFA;">
-                @_summary.OpenIncidentsCount
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-overline">PHIẾU SỰ CỐ</div>
+            <div class="noc-kpi-value my-2" style="color:#818CF8;">@_summary.OpenIncidentsCount</div>
             <MudText Typo="Typo.caption" Color="Color.Secondary">Chờ duyệt mới: @_summary.PendingDiscoveriesCount</MudText>
         </MudPaper>
     </MudItem>
 </MudGrid>
 
-<!-- Charts Row -->
-<MudGrid Spacing="3" Class="mb-4">
+<!-- 3. 4-Panel Analytics Grid (7:5 + 6:6 matching Stitch) -->
+<MudGrid Spacing="3" Class="mb-5">
+    <!-- Panel 1: Ping Latency Area Chart (7 cols) -->
     <MudItem xs="12" lg="7">
-        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
-            <div class="d-flex justify-space-between align-center mb-2">
-                <MudText Typo="Typo.subtitle1" Style="font-weight:700;">Lịch sử Độ trễ Ping toàn khu vực (ms)</MudText>
-                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">Apache ECharts · Live</MudChip>
+        <MudPaper Elevation="0" Class="pa-5 noc-card" Style="height:100%;">
+            <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                <div>
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Lịch sử Độ trễ Ping toàn khu vực (ms)</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Chu kỳ lấy mẫu tự động · Apache ECharts Live</MudText>
+                </div>
+                <div class="d-flex align-center gap-4" style="font-size:12.5px;">
+                    <span class="d-flex align-center gap-1"><span style="width:12px;height:2px;background:#38BDF8;display:inline-block;"></span> Độ trễ TB</span>
+                    <span class="d-flex align-center gap-1"><span style="width:12px;border-top:2px dashed #F59E0B;display:inline-block;"></span> Độ trễ Đỉnh</span>
+                </div>
             </div>
-            <div id="chart-campus-latency" style="width:100%;height:260px;"></div>
+            <div id="chart-campus-latency" style="width:100%;height:235px;"></div>
         </MudPaper>
     </MudItem>
 
+    <!-- Panel 2: Top Link Bandwidth Progress Meters (5 cols, from Stitch) -->
     <MudItem xs="12" lg="5">
-        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
-            <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Top Băng thông liên kết (Mbps)</MudText>
-            <div id="chart-top-bandwidth" style="width:100%;height:260px;"></div>
+        <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
+            <div class="d-flex justify-space-between align-start mb-4">
+                <div>
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Top Băng thông liên kết (Mbps)</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Lưu lượng Uplink thời gian thực</MudText>
+                </div>
+                <span class="noc-pill status-pill-role font-mono" style="font-size:11.5px;">1 Gbps Max</span>
+            </div>
+
+            <div class="d-flex flex-column gap-4 my-auto">
+                @{
+                    var bwMax = Math.Max(500.0, _topBw.Select(x => x.Value).DefaultIfEmpty(100).Max());
+                    var bwPalette = new[] { "#38BDF8", "#3B82F6", "#10B981", "#818CF8", "#F59E0B", "#FB923C" };
+                }
+                @for (int i = 0; i < Math.Min(4, _topBw.Count); i++)
+                {
+                    var item = _topBw[i];
+                    var pct = Math.Clamp(item.Value / bwMax * 100.0, 4, 100);
+                    var barCol = bwPalette[i % bwPalette.Length];
+                    <div>
+                        <div class="d-flex justify-space-between align-center mb-1">
+                            <span class="font-mono" style="font-size:12.5px;font-weight:500;">@item.AssetCode</span>
+                            <span class="font-mono" style="font-size:12.5px;font-weight:600;">@item.Value.ToString("0.0") Mbps</span>
+                        </div>
+                        <div class="noc-meter-track">
+                            <div class="noc-meter-fill" style="@($"width:{pct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barCol};")"></div>
+                        </div>
+                    </div>
+                }
+                @if (_topBw.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Chưa có dữ liệu lưu lượng liên kết.</MudText>
+                }
+            </div>
         </MudPaper>
     </MudItem>
 
-    <MudItem xs="12" md="6">
-        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
-            <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Top Sử dụng CPU Máy chủ &amp; Phòng Lab (%)</MudText>
-            <div id="chart-top-cpu" style="width:100%;height:220px;"></div>
+    <!-- Panel 3: Top CPU Progress Meters (6 cols, from Stitch) -->
+    <MudItem xs="12" lg="6">
+        <MudPaper Elevation="0" Class="pa-5 noc-card">
+            <div class="d-flex justify-space-between align-start mb-4">
+                <div>
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Top Sử dụng CPU Máy chủ &amp; Phòng Lab (%)</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Ngưỡng cảnh báo: 80%</MudText>
+                </div>
+                <MudIcon Icon="@Icons.Material.Filled.Memory" Size="Size.Small" Color="Color.Secondary" />
+            </div>
+
+            <div class="d-flex flex-column gap-4">
+                @foreach (var item in _topCpu.Take(4))
+                {
+                    var barCol = item.Value >= 85 ? "#EF4444" : item.Value >= 55 ? "#F59E0B" : item.Value >= 40 ? "#38BDF8" : "#10B981";
+                    <div>
+                        <div class="d-flex justify-space-between align-center mb-1">
+                            <span class="font-mono" style="font-size:12.5px;font-weight:600;">
+                                @item.AssetCode
+                                <span style="font-family:'Inter','Segoe UI',sans-serif;font-weight:400;opacity:0.75;"> (@item.DeviceName)</span>
+                            </span>
+                            <span class="font-mono" style="font-size:12.5px;font-weight:600;">@item.Value.ToString("0.0")%</span>
+                        </div>
+                        <div class="noc-meter-track">
+                            <div class="noc-meter-fill" style="@($"width:{Math.Clamp(item.Value, 2, 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barCol};")"></div>
+                        </div>
+                    </div>
+                }
+                @if (_topCpu.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Chưa có dữ liệu CPU từ Agent.</MudText>
+                }
+            </div>
         </MudPaper>
     </MudItem>
 
-    <MudItem xs="12" md="6">
-        <MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
-            <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Top Sử dụng RAM (%)</MudText>
-            <div id="chart-top-ram" style="width:100%;height:220px;"></div>
+    <!-- Panel 4: Top RAM Progress Meters (6 cols, from Stitch) -->
+    <MudItem xs="12" lg="6">
+        <MudPaper Elevation="0" Class="pa-5 noc-card">
+            <div class="d-flex justify-space-between align-start mb-4">
+                <div>
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Top Sử dụng RAM (%)</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Ngưỡng cảnh báo: 85%</MudText>
+                </div>
+                <MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" Color="Color.Secondary" />
+            </div>
+
+            <div class="d-flex flex-column gap-4">
+                @foreach (var item in _topRam.Take(4))
+                {
+                    var barCol = item.Value >= 85 ? "#EF4444" : item.Value >= 70 ? "#F59E0B" : item.Value >= 55 ? "#38BDF8" : "#10B981";
+                    <div>
+                        <div class="d-flex justify-space-between align-center mb-1">
+                            <span class="font-mono" style="font-size:12.5px;font-weight:600;">
+                                @item.AssetCode
+                                <span style="font-family:'Inter','Segoe UI',sans-serif;font-weight:400;opacity:0.75;"> (@item.DeviceName)</span>
+                            </span>
+                            <span class="font-mono" style="font-size:12.5px;font-weight:600;">@item.Value.ToString("0.0")%</span>
+                        </div>
+                        <div class="noc-meter-track">
+                            <div class="noc-meter-fill" style="@($"width:{Math.Clamp(item.Value, 2, 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barCol};")"></div>
+                        </div>
+                    </div>
+                }
+                @if (_topRam.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Chưa có dữ liệu RAM từ Agent.</MudText>
+                }
+            </div>
         </MudPaper>
     </MudItem>
 </MudGrid>
 
-<!-- Live Hot Alerts Panel -->
-<MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
-    <div class="d-flex justify-space-between align-center mb-3">
+<!-- 4. Active Alerts Table (from Stitch) -->
+<MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+    <div class="d-flex flex-wrap justify-space-between align-center gap-2 px-5 py-4" style="border-bottom:1px solid rgba(148,163,184,0.14);">
         <div class="d-flex align-center gap-2">
-            <MudIcon Icon="@Icons.Material.Filled.NotificationsActive" Color="Color.Error" />
-            <MudText Typo="Typo.subtitle1" Style="font-weight:700;">Cảnh báo đang hoạt động (Phân cấp Root Cause / Suppressed)</MudText>
+            <MudIcon Icon="@Icons.Material.Filled.NotificationsActive" Size="Size.Small" Color="@(_activeAlerts.Count > 0 ? Color.Error : Color.Success)" />
+            <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Cảnh báo đang hoạt động</MudText>
         </div>
-        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Href="/alerts">Xem tất cả →</MudButton>
+        <div class="d-flex align-center gap-3">
+            <span class="font-mono" style="font-size:12px;opacity:0.85;">@_activeAlerts.Count sự kiện đang mở</span>
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Href="/alerts">Xem tất cả →</MudButton>
+        </div>
     </div>
 
     @if (_activeAlerts.Count == 0)
     {
-        <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
-            Toàn bộ hạ tầng đang vận hành bình thường, không có cảnh báo mở.
-        </MudAlert>
+        <div class="pa-5">
+            <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+                Toàn bộ hạ tầng đang vận hành bình thường, không có cảnh báo mở.
+            </MudAlert>
+        </div>
     }
     else
     {
-        <MudTable Items="_activeAlerts" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+        <MudTable Items="_activeAlerts" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
             <HeaderContent>
                 <MudTh>Mức độ</MudTh>
-                <MudTh>Phân loại BFS</MudTh>
-                <MudTh>Thiết bị</MudTh>
-                <MudTh>Nội dung vi phạm</MudTh>
-                <MudTh>Ảnh hưởng</MudTh>
-                <MudTh>Thời điểm</MudTh>
-                <MudTh Style="text-align:right;">Thao tác</MudTh>
+                <MudTh>Mã thiết bị</MudTh>
+                <MudTh>Phân loại RCA</MudTh>
+                <MudTh>Nội dung cảnh báo</MudTh>
+                <MudTh>Thời gian</MudTh>
+                <MudTh Style="text-align:right;">Hành động</MudTh>
             </HeaderContent>
             <RowTemplate>
                 <MudTd>
-                    <MudChip T="string" Size="Size.Small" Color="@(context.Severity == AlertSeverity.Critical ? Color.Error : Color.Warning)">
-                        @context.Severity
-                    </MudChip>
+                    <span class="@($"noc-pill font-mono {(context.Severity == AlertSeverity.Critical ? "status-pill-critical" : "status-pill-warning")}")">
+                        <span style="@($"width:6px;height:6px;border-radius:50%;background:{(context.Severity == AlertSeverity.Critical ? "#EF4444" : "#F59E0B")};")"></span>
+                        @context.Severity.ToString().ToUpperInvariant()
+                    </span>
                 </MudTd>
                 <MudTd>
-                    @if (context.State == AlertState.Suppressed)
-                    {
-                        <MudChip T="string" Size="Size.Small" Class="status-pill-suppressed">Bị cô lập (Suppressed)</MudChip>
-                    }
-                    else
-                    {
-                        <MudChip T="string" Size="Size.Small" Class="status-pill-critical">
-                            @(context.State == AlertState.Acknowledged ? "Root · Đã Ack" : "Nguyên nhân gốc")
-                        </MudChip>
-                    }
-                </MudTd>
-                <MudTd>
-                    <MudLink Href="@($"/devices/{context.DeviceId}")" Style="font-weight:600;">
+                    <MudLink Href="@($"/devices/{context.DeviceId}")" Class="font-mono" Style="font-weight:600;">
                         @context.Device?.AssetCode
                     </MudLink>
-                    <MudText Typo="Typo.caption" Class="d-block">@context.Device?.Name</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">@context.Device?.Name</MudText>
+                </MudTd>
+                <MudTd>
+                    <div class="d-flex align-center gap-2 flex-wrap">
+                        @if (context.State == AlertState.Suppressed)
+                        {
+                            <span class="noc-pill status-pill-suppressed">Bị cô lập (Suppressed)</span>
+                            @if (context.RootCauseAlert?.Device is not null)
+                            {
+                                <span class="font-mono" style="font-size:11.5px;color:#FB923C;">Do @context.RootCauseAlert.Device.AssetCode</span>
+                            }
+                        }
+                        else
+                        {
+                            <span class="noc-pill status-pill-critical">
+                                @(context.State == AlertState.Acknowledged ? "Nguyên nhân gốc · Ack" : "Nguyên nhân gốc")
+                            </span>
+                            @if (context.AffectedCount > 0)
+                            {
+                                <MudTooltip Text="@context.AffectedSummary">
+                                    <span class="noc-pill status-pill-suppressed font-mono">+@context.AffectedCount thiết bị con</span>
+                                </MudTooltip>
+                            }
+                        }
+                    </div>
                 </MudTd>
                 <MudTd>@context.Message</MudTd>
-                <MudTd>
-                    @if (context.AffectedCount > 0)
-                    {
-                        <MudTooltip Text="@context.AffectedSummary">
-                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">
-                                +@context.AffectedCount thiết bị con
-                            </MudChip>
-                        </MudTooltip>
-                    }
-                    else if (context.RootCauseAlert?.Device is not null)
-                    {
-                        <MudText Typo="Typo.caption" Color="Color.Warning">Do @context.RootCauseAlert.Device.AssetCode</MudText>
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.caption">—</MudText>
-                    }
-                </MudTd>
-                <MudTd Class="tabular-nums">@context.FirstSeenUtc.ToLocalTime().ToString("HH:mm:ss dd/MM")</MudTd>
+                <MudTd Class="font-mono">@context.FirstSeenUtc.ToLocalTime().ToString("HH:mm:ss")</MudTd>
                 <MudTd Style="text-align:right;">
                     <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
-                        @if (context.State == AlertState.Open)
-                        {
-                            <MudIconButton Icon="@Icons.Material.Filled.Done" Size="Size.Small" Color="Color.Success"
-                                           title="Xác nhận (Acknowledge)" OnClick="@(() => AckAlertAsync(context.Id))" />
-                        }
-                        @if (context.State != AlertState.Suppressed)
-                        {
-                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
-                                       OnClick="@(() => CreateTicketAsync(context.Id))">
-                                Lập BM/04
-                            </MudButton>
-                        }
+                        <div class="d-inline-flex align-center gap-2">
+                            @if (context.State == AlertState.Open)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default"
+                                           Style="border-color:#334155;" OnClick="@(() => AckAlertAsync(context.Id))">
+                                    Ack
+                                </MudButton>
+                            }
+                            @if (context.State != AlertState.Suppressed)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Secondary"
+                                           OnClick="@(() => CreateTicketAsync(context.Id))">
+                                    Lập phiếu sự cố
+                                </MudButton>
+                            }
+                        </div>
                     </AuthorizeView>
                 </MudTd>
             </RowTemplate>
@@ -285,31 +383,12 @@
         if (_disposed) return;
         try
         {
-            var isDark = ThemeState.IsDarkMode;
             await JS.InvokeVoidAsync("SmartCampusCharts.renderLatencyChart",
                 "chart-campus-latency",
                 _latencyHistory.Select(x => x.TimeLabel).ToArray(),
                 _latencyHistory.Select(x => x.AvgPingMs).ToArray(),
                 _latencyHistory.Select(x => x.MaxPingMs).ToArray(),
-                isDark);
-
-            await JS.InvokeVoidAsync("SmartCampusCharts.renderHorizontalBarChart",
-                "chart-top-bandwidth",
-                _topBw.Select(x => x.AssetCode).ToArray(),
-                _topBw.Select(x => x.Value).ToArray(),
-                "Mbps", "#10B981", isDark);
-
-            await JS.InvokeVoidAsync("SmartCampusCharts.renderHorizontalBarChart",
-                "chart-top-cpu",
-                _topCpu.Select(x => x.AssetCode).ToArray(),
-                _topCpu.Select(x => x.Value).ToArray(),
-                "%", "#38BDF8", isDark);
-
-            await JS.InvokeVoidAsync("SmartCampusCharts.renderHorizontalBarChart",
-                "chart-top-ram",
-                _topRam.Select(x => x.AssetCode).ToArray(),
-                _topRam.Select(x => x.Value).ToArray(),
-                "%", "#818CF8", isDark);
+                ThemeState.IsDarkMode);
         }
         catch { /* JS not ready or disconnected */ }
     }
@@ -319,7 +398,6 @@
     private void OnMonitoringEvent(MonitoringUpdateEvent evt)
     {
         if (_disposed) return;
-        // Debounce refreshes to at most once every 2 seconds
         if ((DateTime.UtcNow - _lastAutoRefreshUtc).TotalSeconds < 2 && evt.EventType == "Metric")
             return;
         _lastAutoRefreshUtc = DateTime.UtcNow;
@@ -354,7 +432,7 @@
     {
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
         var ticket = await OpsSvc.CreateTicketFromAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
-        Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode} (BM.VP.03.04/04).", Severity.Success);
+        Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode}.", Severity.Success);
         Nav.NavigateTo("/incidents");
     }
 

@@ -1,0 +1,455 @@
+<!DOCTYPE html><html class="dark" lang="vi"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Phiếu Theo dõi &amp; Xử lý Sự cố Thiết bị (BM.VP.03.04/04) - Smart Campus Monitor</title>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "emerald": "#10B981",
+            "on-primary-fixed": "#001e2c",
+            "surface-container-low": "#151b2b",
+            "surface-container": "#191f2f",
+            "secondary": "#93ccff",
+            "indigo": "#818CF8",
+            "error": "#ffb4ab",
+            "on-surface": "#dde2f8",
+            "tertiary-fixed": "#ffddb8",
+            "secondary-fixed-dim": "#93ccff",
+            "secondary-container": "#3198dc",
+            "on-background": "#dde2f8",
+            "surface-variant": "#2f3445",
+            "on-error-container": "#ffdad6",
+            "inverse-surface": "#dde2f8",
+            "chrome": "#0F172A",
+            "on-surface-variant": "#bdc8d1",
+            "on-primary": "#00354a",
+            "on-primary-container": "#004965",
+            "primary-container": "#38bdf8",
+            "tangerine": "#FB923C",
+            "border-muted": "#334155",
+            "on-secondary-fixed-variant": "#004b73",
+            "on-tertiary": "#472a00",
+            "error-container": "#93000a",
+            "border-subtle": "#1E293B",
+            "primary-fixed-dim": "#7bd0ff",
+            "cobalt": "#3B82F6",
+            "surface-container-high": "#242a3a",
+            "surface-tint": "#7bd0ff",
+            "crimson": "#EF4444",
+            "surface-container-lowest": "#080e1d",
+            "background": "#0d1322",
+            "on-error": "#690005",
+            "secondary-fixed": "#cce5ff",
+            "on-tertiary-fixed": "#2a1700",
+            "inverse-primary": "#00668a",
+            "canvas": "#0B1120",
+            "surface-dim": "#0d1322",
+            "on-tertiary-fixed-variant": "#653e00",
+            "inverse-on-surface": "#2a3040",
+            "surface": "#111827",
+            "outline-variant": "#3e484f",
+            "tertiary": "#ffc176",
+            "text-primary": "#F1F5F9",
+            "surface-container-highest": "#2f3445",
+            "tertiary-fixed-dim": "#ffb960",
+            "amber": "#F59E0B",
+            "on-secondary-container": "#002c47",
+            "primary-fixed": "#c4e7ff",
+            "surface-bright": "#33394a",
+            "primary": "#8ed5ff",
+            "tertiary-container": "#f1a02b",
+            "on-tertiary-container": "#613b00",
+            "outline": "#87929a",
+            "text-secondary": "#94A3B8",
+            "on-primary-fixed-variant": "#004c69",
+            "on-secondary": "#003351",
+            "on-secondary-fixed": "#001d31"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "margin": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-sm": "0.5rem",
+            "gutter": "1.5rem",
+            "space-lg": "1.5rem",
+            "space-xl": "2rem"
+          },
+          "fontFamily": {
+            "headline-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-sm": ["Inter"],
+            "headline-md": ["Inter"],
+            "overline": ["Inter"],
+            "body-sm": ["Inter"],
+            "label-mono": ["JetBrains Mono"]
+          },
+          "fontSize": {
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "headline-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "overline": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "700" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "label-mono": ["12px", { "lineHeight": "16px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-body-md text-body-md antialiased selection:bg-primary-container/30 selection:text-text-primary">
+<div class="min-h-screen flex bg-canvas">
+<!-- Left Sidebar (260px fixed) -->
+<aside class="hidden lg:flex lg:flex-col lg:w-64 shrink-0 bg-chrome border-r border-border-subtle fixed inset-y-0 left-0 z-30">
+<!-- Brand Logo -->
+<div class="h-14 px-5 flex items-center gap-3 border-b border-border-subtle shrink-0">
+<img src="https://lh3.googleusercontent.com/aida-public/AB6AXuBUfQ2HttOFCQgVq5-z-h0ArMvXPrSFQdQwMYEFv-8-ifVlq5UAV0sr_LhAPIqwzPCcT2Avniwd8qqCo9XOo0Ogs4R_m7CWTQWTlkJTvXuiNY5HI1yG-5e0GljrXuvcTRJazIgKb6-lELGLv740wg6YXfm-lHj-flDLJtxJdRbjCFhwHKso-kZoy3wvEoq79MSdSBvTI9I2jFBKXzb0idJnEao6sc523RHDSv9CLvNidYYUgVut_cVQbw" alt="Logo Học viện Kỹ thuật và Công nghệ An ninh" class="w-8 h-8 rounded-full object-contain shrink-0">
+<div class="flex flex-col leading-tight">
+<span class="font-headline-sm text-headline-sm text-text-primary tracking-tight">Học viện Kỹ thuật và Công nghệ An ninh</span>
+
+</div>
+</div>
+<!-- Navigation Groups -->
+<nav class="flex-1 overflow-y-auto px-3 py-4 space-y-6"><div><div class="px-3 mb-2 font-overline text-overline text-text-primary">GIÁM SÁT VẬN HÀNH</div><ul class="space-y-1"><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#"><span class="material-symbols-outlined">dashboard</span><span>Tổng quan hệ thống</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#"><span class="material-symbols-outlined">monitoring</span><span>Màn hình trực NOC</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#"><span class="material-symbols-outlined">account_tree</span><span>Sơ đồ mạng</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#"><span class="material-symbols-outlined">notifications_active</span><span>Cảnh báo nóng</span></a></li></ul></div><div><div class="px-3 mb-2 font-overline text-overline text-text-primary">HẠ TẦNG MẠNG</div><ul class="space-y-1"><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#"><span class="material-symbols-outlined">inventory_2</span><span>Danh mục &amp; Lý lịch</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm bg-primary-container/15 border font-semibold transition-colors duration-150 border-border-subtle text-text-primary" href="#"><span class="material-symbols-outlined">assignment_late</span><span>Phiếu xử lý sự cố</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#"><span class="material-symbols-outlined">calendar_month</span><span>Bảo trì định kỳ</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#"><span class="material-symbols-outlined">description</span><span>Xuất biểu mẫu Excel / PDF</span></a></li></ul></div><div><div class="px-3 mb-2 font-overline text-overline text-text-primary">PHÁT HIỆN &amp; CẤU HÌNH</div><ul class="space-y-1"><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#"><span class="material-symbols-outlined">radar</span><span>Phát hiện thiết bị</span></a></li><li><a class="flex items-center gap-3 px-3 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#"><span class="material-symbols-outlined">settings</span><span>Cài đặt &amp; Phân quyền</span></a></li></ul></div></nav>
+<!-- Sidebar Footer Status -->
+<div class="p-3 border-t border-border-subtle">
+<div class="px-3 py-2 rounded-xl bg-surface-container-low border border-border-subtle flex items-center justify-between">
+<span class="font-label-mono text-label-mono text-text-primary">QT.VP.03.04</span>
+<span class="inline-flex items-center gap-1.5 font-label-mono text-label-mono text-text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald animate-pulse"></span>
+            v2.4
+          </span>
+</div>
+</div>
+</aside>
+<!-- Main Wrapper -->
+<div class="flex-1 flex flex-col min-w-0 lg:pl-64">
+<!-- Topbar -->
+<header class="h-14 bg-chrome border-b border-border-subtle px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20 shrink-0">
+<!-- Left Status Badges -->
+<div class="flex items-center gap-3">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-2 h-2 rounded-full bg-emerald animate-pulse"></span>
+            Live SignalR
+          </span>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">
+<span class="w-2 h-2 rounded-full bg-amber"></span>
+            Lab Mode
+          </span>
+</div>
+<!-- Right Controls & User -->
+<div class="flex items-center gap-2 sm:gap-3">
+<button class="p-2 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" id="btn-fullscreen" title="Toàn màn hình" type="button">
+<span class="material-symbols-outlined">fullscreen</span>
+</button>
+<button class="relative p-2 rounded-xl hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" title="Thông báo" type="button">
+<span class="material-symbols-outlined">notifications</span>
+<span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-crimson"></span>
+</button>
+<div class="h-6 w-px bg-border-subtle mx-1 hidden sm:block"></div>
+<div class="flex items-center gap-2.5 pl-1">
+<div class="w-8 h-8 rounded-full bg-primary-container/15 border flex items-center justify-center font-headline-sm text-headline-sm border-border-subtle text-text-primary">
+              A
+            </div>
+<div class="hidden sm:flex flex-col leading-tight">
+<span class="font-body-sm text-body-sm text-text-primary font-medium">admin@campus.local / Admin</span>
+</div>
+</div>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-1 bg-canvas px-4 sm:px-6 py-6">
+<div class="max-w-7xl mx-auto space-y-6">
+<!-- 1. Page Header -->
+<div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+<div class="space-y-1">
+<h1 class="font-headline-lg text-headline-lg text-text-primary">
+                Phiếu Theo dõi &amp; Xử lý Sự cố Thiết bị&nbsp;</h1>
+
+</div>
+<!-- Action Buttons -->
+<div class="flex flex-wrap items-center gap-2.5 shrink-0"><button class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-border-muted bg-surface hover:text-text-primary hover:bg-surface-container font-headline-sm text-headline-sm transition-colors duration-150 text-text-primary" type="button"><span class="material-symbols-outlined">table_view</span><span>EXCEL</span></button><button class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-border-muted bg-surface hover:text-text-primary hover:bg-surface-container font-headline-sm text-headline-sm transition-colors duration-150 text-text-primary" type="button"><span class="material-symbols-outlined">picture_as_pdf</span><span>PDF&nbsp;</span></button><button class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary-container hover:bg-primary font-headline-sm text-headline-sm transition-colors duration-150 text-text-primary" type="button"><span>+ Lập phiếu sự cố mới</span></button></div>
+</div>
+<!-- 2. Filter & Quick Stats Row -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface border border-border-subtle rounded-xl p-3">
+<div class="flex items-center gap-3">
+<label class="font-body-sm text-body-sm whitespace-nowrap text-text-primary" for="status-filter">
+                Lọc trạng thái
+              </label>
+<select class="bg-chrome border border-border-muted text-text-primary font-body-sm text-body-sm rounded-xl px-3 py-1.5 focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container" id="status-filter">
+<option selected="" value="all">Tất cả</option>
+<option value="Mới tiếp nhận">Mới tiếp nhận</option>
+<option value="Đang xử lý">Đang xử lý</option>
+<option value="Đã đóng">Đã đóng</option>
+</select>
+</div>
+<div class="flex flex-wrap items-center gap-2">
+<button class="quick-filter inline-flex items-center gap-1.5 py-1 rounded-full bg-crimson/15 border font-body-sm text-body-sm font-medium hover:bg-crimson/25 transition-colors duration-150 px-2.5 border-border-subtle text-text-primary" data-filter="Mới tiếp nhận" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-crimson"></span>
+                1 Mới tiếp nhận
+              </button>
+<button class="quick-filter inline-flex items-center gap-1.5 py-1 rounded-full bg-amber/15 border font-body-sm text-body-sm font-medium hover:bg-amber/25 transition-colors duration-150 px-2.5 border-border-subtle text-text-primary" data-filter="Đang xử lý" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-amber"></span>
+                1 Đang xử lý
+              </button>
+<button class="quick-filter inline-flex items-center gap-1.5 py-1 rounded-full bg-emerald/15 border font-body-sm text-body-sm font-medium hover:bg-emerald/25 transition-colors duration-150 px-2.5 border-border-subtle text-text-primary" data-filter="Đã đóng" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald"></span>
+                3 Đã đóng
+              </button>
+</div>
+</div>
+<!-- 3. Incident Tickets Table Card -->
+<div class="bg-surface border border-border-subtle rounded-xl overflow-hidden">
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-container-low border-b border-border-subtle">
+<th class="px-4 py-3 font-overline text-overline whitespace-nowrap text-text-primary">Mã phiếu</th>
+<th class="px-4 py-3 font-overline text-overline whitespace-nowrap text-text-primary">Ngày báo</th>
+<th class="px-4 py-3 font-overline text-overline whitespace-nowrap text-text-primary">Thiết bị</th>
+<th class="px-4 py-3 font-overline text-overline text-text-primary">Hiện tượng sự cố</th>
+<th class="px-4 py-3 font-overline text-overline text-text-primary">Nguyên nhân gốc</th>
+<th class="px-4 py-3 font-overline text-overline text-text-primary">Biện pháp khắc phục</th>
+<th class="px-4 py-3 font-overline text-overline whitespace-nowrap text-text-primary">Trạng thái</th>
+<th class="px-4 py-3 font-overline text-overline text-right whitespace-nowrap text-text-primary">Thao tác</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-border-subtle" id="incident-table-body">
+<!-- Row 1 -->
+<tr class="hover:bg-surface-container-low/70 transition-colors duration-150" data-status="Mới tiếp nhận">
+<td class="px-4 align-top whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-bold hover:underline text-text-primary" href="#">SC-20261214-002</a>
+</td>
+<td class="px-4 align-top whitespace-nowrap font-label-mono text-label-mono py-4 text-text-primary">
+                      14/12/2026 20:03
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm text-text-primary font-medium min-w-[170px] py-4">
+                      SW-A1-01 (Core Switch Tầng 1)
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm text-text-primary min-w-[200px] py-4">
+                      [Critical] Mất kết nối ICMP (Unreachable): 100%
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm min-w-[220px] py-4 text-text-primary">
+                      Cảnh báo nguyên nhân gốc (BFS) ảnh hưởng 5 thiết bị phụ thuộc: SW-A2-01, SW-A201-01...
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm min-w-[200px] py-4 text-text-primary">
+                      Đang kiểm tra nguồn PSU1 và cáp quang uplink SFP+
+                    </td>
+<td class="px-4 align-top whitespace-nowrap py-4">
+<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-crimson/15 border font-body-sm text-body-sm font-medium border-border-subtle text-text-primary">
+                        Mới tiếp nhận
+                      </span>
+</td>
+<td class="px-4 align-top whitespace-nowrap text-right py-4">
+<div class="inline-flex items-center justify-end gap-1.5">
+<button class="p-1.5 rounded-lg hover:bg-crimson/15 transition-colors duration-150 text-text-primary" title="In PDF" type="button">
+<span class="material-symbols-outlined">picture_as_pdf</span>
+</button>
+<button class="p-1.5 rounded-lg hover:bg-primary-container/15 transition-colors duration-150 text-text-primary" title="Chỉnh sửa" type="button">
+<span class="material-symbols-outlined">edit_square</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 2 -->
+<tr class="hover:bg-surface-container-low/70 transition-colors duration-150" data-status="Đang xử lý">
+<td class="px-4 align-top whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-bold hover:underline text-text-primary" href="#">SC-20261214-001</a>
+</td>
+<td class="px-4 align-top whitespace-nowrap font-label-mono text-label-mono py-4 text-text-primary">
+                      14/12/2026 15:20
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm text-text-primary font-medium min-w-[170px] py-4">
+                      SRV-A1-01 (Máy chủ Giám sát)
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm text-text-primary min-w-[200px] py-4">
+                      CPU tăng cao &gt; 90% kéo dài 15 phút
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm min-w-[220px] py-4 text-text-primary">
+                      Tác vụ sao lưu SQL Server chạy trùng giờ cao điểm
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm min-w-[200px] py-4 text-text-primary">
+                      Chuyển lịch backup sang 02:00 sáng
+                    </td>
+<td class="px-4 align-top whitespace-nowrap py-4">
+<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-amber/15 border font-body-sm text-body-sm font-medium border-border-subtle text-text-primary">
+                        Đang xử lý
+                      </span>
+</td>
+<td class="px-4 align-top whitespace-nowrap text-right py-4">
+<div class="inline-flex items-center justify-end gap-1.5">
+<button class="p-1.5 rounded-lg hover:bg-crimson/15 transition-colors duration-150 text-text-primary" title="In PDF" type="button">
+<span class="material-symbols-outlined">picture_as_pdf</span>
+</button>
+<button class="p-1.5 rounded-lg hover:bg-primary-container/15 transition-colors duration-150 text-text-primary" title="Chỉnh sửa" type="button">
+<span class="material-symbols-outlined">edit_square</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 3 -->
+<tr class="hover:bg-surface-container-low/70 transition-colors duration-150" data-status="Đã đóng">
+<td class="px-4 align-top whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-bold hover:underline text-text-primary" href="#">SC-20261211-001</a>
+</td>
+<td class="px-4 align-top whitespace-nowrap font-label-mono text-label-mono py-4 text-text-primary">
+                      11/12/2026 09:15
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm text-text-primary font-medium min-w-[170px] py-4">
+                      AP-A2-01 (Access Point Hành lang Tầng 2)
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm text-text-primary min-w-[200px] py-4">
+                      Sóng Wi-Fi chập chờn, Ping &gt; 180ms
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm min-w-[220px] py-4 text-text-primary">
+                      Lỏng đầu bấm RJ45 PoE cổng 1/1/8 Switch Tầng 2
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm min-w-[200px] py-4 text-text-primary">
+                      Bấm lại đầu dây Cat6 mới, tối ưu kênh 5GHz
+                    </td>
+<td class="px-4 align-top whitespace-nowrap py-4">
+<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald/15 border font-body-sm text-body-sm font-medium border-border-subtle text-text-primary">
+                        Đã đóng
+                      </span>
+</td>
+<td class="px-4 align-top whitespace-nowrap text-right py-4">
+<div class="inline-flex items-center justify-end gap-1.5">
+<button class="p-1.5 rounded-lg hover:bg-crimson/15 transition-colors duration-150 text-text-primary" title="In PDF" type="button">
+<span class="material-symbols-outlined">picture_as_pdf</span>
+</button>
+<button class="p-1.5 rounded-lg hover:bg-primary-container/15 transition-colors duration-150 text-text-primary" title="Chỉnh sửa" type="button">
+<span class="material-symbols-outlined">edit_square</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 4 -->
+<tr class="hover:bg-surface-container-low/70 transition-colors duration-150" data-status="Đã đóng">
+<td class="px-4 align-top whitespace-nowrap py-4">
+<a class="font-label-mono text-label-mono font-bold hover:underline text-text-primary" href="#">SC-20261205-003</a>
+</td>
+<td class="px-4 align-top whitespace-nowrap font-label-mono text-label-mono py-4 text-text-primary">
+                      05/12/2026 13:40
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm text-text-primary font-medium min-w-[170px] py-4">
+                      UPS-A1-01 (UPS Phòng Server)
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm text-text-primary min-w-[200px] py-4">
+                      Cảnh báo ắc-quy yếu khi mất điện lưới
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm min-w-[220px] py-4 text-text-primary">
+                      Ắc-quy suy hao sau 3 năm vận hành
+                    </td>
+<td class="px-4 align-top font-body-sm text-body-sm min-w-[200px] py-4 text-text-primary">
+                      Thay tổ ắc-quy mới và test chuyển mạch
+                    </td>
+<td class="px-4 align-top whitespace-nowrap py-4">
+<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald/15 border font-body-sm text-body-sm font-medium border-border-subtle text-text-primary">
+                        Đã đóng
+                      </span>
+</td>
+<td class="px-4 align-top whitespace-nowrap text-right py-4">
+<div class="inline-flex items-center justify-end gap-1.5">
+<button class="p-1.5 rounded-lg hover:bg-crimson/15 transition-colors duration-150 text-text-primary" title="In PDF" type="button">
+<span class="material-symbols-outlined">picture_as_pdf</span>
+</button>
+<button class="p-1.5 rounded-lg hover:bg-primary-container/15 transition-colors duration-150 text-text-primary" title="Chỉnh sửa" type="button">
+<span class="material-symbols-outlined">edit_square</span>
+</button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</main>
+<!-- Footer (Shared Component QT.VP.03.04) -->
+
+</div>
+</div>
+<script>
+    (function () {
+      const statusFilter = document.getElementById('status-filter');
+      const rows = document.querySelectorAll('#incident-table-body tr');
+      const quickFilters = document.querySelectorAll('.quick-filter');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+
+      function applyFilter(value) {
+        rows.forEach(function (row) {
+          const rowStatus = row.getAttribute('data-status');
+          if (value === 'all' || rowStatus === value) {
+            row.style.display = '';
+          } else {
+            row.style.display = 'none';
+          }
+        });
+      }
+
+      if (statusFilter) {
+        statusFilter.addEventListener('change', function (e) {
+          applyFilter(e.target.value);
+        });
+      }
+
+      quickFilters.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const targetStatus = btn.getAttribute('data-filter');
+          if (statusFilter) {
+            statusFilter.value = statusFilter.value === targetStatus ? 'all' : targetStatus;
+            applyFilter(statusFilter.value);
+          }
+        });
+      });
+
+      if (btnFullscreen) {
+        btnFullscreen.addEventListener('click', function () {
+          if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(function () {});
+          } else {
+            document.exitFullscreen().catch(function () {});
+          }
+        });
+      }
+    })();
+  </script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</body></html>

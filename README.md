@@ -89,3 +89,4 @@ dotnet test SmartCampusMonitor.sln
   ```powershell
   .\scripts\install-agent.ps1 -ServerUrl "http://<IP-MAY-CHU>:5080" -ApiKey "<API-KEY-CAP-TU-WEB>"
   ```
+

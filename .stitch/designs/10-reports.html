@@ -1,0 +1,476 @@
+<!DOCTYPE html><html class="dark" lang="vi"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Trung tâm Xuất Biểu mẫu Chuẩn QT.VP.03.04 — Smart Campus Monitor</title>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary-container": "#613b00",
+            "surface-container": "#191f2f",
+            "tangerine": "#FB923C",
+            "tertiary": "#ffc176",
+            "primary-fixed-dim": "#7bd0ff",
+            "on-secondary": "#003351",
+            "chrome": "#0F172A",
+            "on-primary-fixed": "#001e2c",
+            "tertiary-fixed-dim": "#ffb960",
+            "secondary-container": "#3198dc",
+            "on-error-container": "#ffdad6",
+            "amber": "#F59E0B",
+            "on-error": "#690005",
+            "canvas": "#0B1120",
+            "cobalt": "#3B82F6",
+            "on-secondary-fixed": "#001d31",
+            "surface-container-lowest": "#080e1d",
+            "on-tertiary-fixed": "#2a1700",
+            "surface-container-high": "#242a3a",
+            "on-surface": "#dde2f8",
+            "on-tertiary-fixed-variant": "#653e00",
+            "crimson": "#EF4444",
+            "inverse-on-surface": "#2a3040",
+            "indigo": "#818CF8",
+            "secondary": "#93ccff",
+            "surface-bright": "#33394a",
+            "tertiary-container": "#f1a02b",
+            "border-subtle": "#1E293B",
+            "background": "#0d1322",
+            "on-primary-fixed-variant": "#004c69",
+            "primary": "#8ed5ff",
+            "secondary-fixed-dim": "#93ccff",
+            "inverse-surface": "#dde2f8",
+            "secondary-fixed": "#cce5ff",
+            "outline-variant": "#3e484f",
+            "error": "#ffb4ab",
+            "on-tertiary": "#472a00",
+            "error-container": "#93000a",
+            "surface-container-highest": "#2f3445",
+            "surface": "#111827",
+            "emerald": "#10B981",
+            "inverse-primary": "#00668a",
+            "text-secondary": "#94A3B8",
+            "primary-fixed": "#c4e7ff",
+            "on-primary-container": "#004965",
+            "surface-dim": "#0d1322",
+            "on-secondary-container": "#002c47",
+            "tertiary-fixed": "#ffddb8",
+            "surface-variant": "#2f3445",
+            "text-primary": "#F1F5F9",
+            "on-primary": "#00354a",
+            "on-secondary-fixed-variant": "#004b73",
+            "surface-container-low": "#151b2b",
+            "primary-container": "#38bdf8",
+            "on-surface-variant": "#bdc8d1",
+            "outline": "#87929a",
+            "surface-tint": "#7bd0ff",
+            "border-muted": "#334155",
+            "on-background": "#dde2f8"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "gutter": "1.5rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem"
+          },
+          "fontFamily": {
+            "overline": ["Inter"],
+            "headline-md": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-lg": ["Inter"],
+            "body-sm": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-mono": ["JetBrains Mono"]
+          },
+          "fontSize": {
+            "overline": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "700" }],
+            "headline-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "label-mono": ["12px", { "lineHeight": "16px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      vertical-align: middle;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0B1120;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1E293B;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334155;
+    }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-body-md text-body-md antialiased min-h-screen flex flex-col selection:bg-primary/20 selection:text-primary">
+<div class="flex flex-1 min-h-0">
+<!-- Mobile Sidebar Backdrop -->
+<div class="fixed inset-0 bg-canvas/80 z-30 hidden lg:hidden" id="sidebar-backdrop" onclick="toggleSidebar()"></div>
+<!-- Left Navigation Sidebar (260px) -->
+<aside class="fixed lg:static inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-chrome border-r border-border-subtle flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200" id="noc-sidebar">
+<!-- Brand Header -->
+<div class="h-14 px-4 flex items-center justify-between border-b border-border-subtle shrink-0">
+<div class="flex items-center gap-2.5"><img src="https://lh3.googleusercontent.com/aida-public/AB6AXuB4sRWdOR-yse1CXVaL5mz1DSAiFbWMXcgZRSDXxE9cH1lRnlmQNP-hC4HR3vWo4cwjsHVK_YT0xYXnLSh2DJhiVeEKPJti9Dsyd-UEfOh75AJ3qo7F3ohbrXVlwpyn6kgMXKjZx1j8PFehAYT2YUom2n8JHSb-X_lhfJUxyxx_C28oNPVgsVfdlZJRwYvCkdvuGaKADuHR2ZfwLQViLFxM9kMSP_NYfBFnPk9p4bg9el8HoxWJivwNng" alt="Logo Học viện Kỹ thuật và Công nghệ An ninh" class="w-8 h-8 rounded-xl object-contain shrink-0"><div class="flex flex-col min-w-0"><span class="font-headline-sm text-headline-sm text-text-primary tracking-tight leading-tight">Học viện Kỹ thuật và Công nghệ An ninh</span><span class="font-label-mono text-label-mono leading-tight text-text-primary">NOC MONITOR</span></div></div>
+<button aria-label="Đóng menu" class="lg:hidden hover:text-text-primary p-1 text-text-primary" onclick="toggleSidebar()" type="button">
+<span class="material-symbols-outlined">close</span>
+</button>
+</div>
+<!-- Navigation Groups -->
+<nav class="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+<!-- Group 1 -->
+<div>
+<div class="px-2.5 mb-2 font-overline text-overline uppercase text-text-primary">GIÁM SÁT VẬN HÀNH (NOC)</div>
+<ul class="space-y-1">
+<li>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+<span>Tổng quan Hệ thống</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#">
+<span class="material-symbols-outlined">lan</span>
+<span>Bản đồ Topology &amp; BFS</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#">
+<span class="material-symbols-outlined">notifications_active</span>
+<span>Cảnh báo &amp; Sự cố Live</span>
+<span class="ml-auto px-1.5 py-0.5 rounded-full bg-crimson/15 border font-label-mono text-label-mono border-border-subtle text-text-primary">3</span>
+</a>
+</li>
+</ul>
+</div>
+<!-- Group 2 -->
+<div>
+<div class="px-2.5 mb-2 font-overline text-overline uppercase text-text-primary">HẠ TẦNG MẠNG</div>
+<ul class="space-y-1">
+<li>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#">
+<span class="material-symbols-outlined">inventory_2</span>
+<span>Danh mục Thiết bị CNTT</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#">
+<span class="material-symbols-outlined">build_circle</span>
+<span>Nhật ký Bảo trì &amp; Sửa chữa</span>
+</a>
+</li>
+<li>
+<a aria-current="page" class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-body-sm text-body-sm bg-primary/15 border font-semibold transition-colors duration-150 border-border-subtle text-text-primary" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">description</span>
+<span>Xuất biểu mẫu Excel / PDF</span>
+</a>
+</li>
+</ul>
+</div>
+<!-- Group 3 -->
+<div>
+<div class="px-2.5 mb-2 font-overline text-overline uppercase text-text-primary">PHÁT HIỆN &amp; CẤU HÌNH</div>
+<ul class="space-y-1">
+<li>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#">
+<span class="material-symbols-outlined">radar</span>
+<span>SNMP / ICMP Auto-Discovery</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-body-sm text-body-sm hover:text-text-primary hover:bg-surface-container transition-colors duration-150 text-text-primary" href="#">
+<span class="material-symbols-outlined">tune</span>
+<span>Cấu hình Hệ thống &amp; Quyền</span>
+</a>
+</li>
+</ul>
+</div>
+</nav>
+<!-- Sidebar Status Footer -->
+<div class="p-3 border-t border-border-subtle bg-surface-container-lowest">
+<div class="flex items-center justify-between font-label-mono text-label-mono text-text-primary">
+<span class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-emerald animate-pulse"></span>
+            NOC Engine
+          </span>
+<span class="text-text-primary">99.98%</span>
+</div>
+</div>
+</aside>
+<!-- Main Content Column -->
+<div class="flex-1 flex flex-col min-w-0">
+<!-- Top Operational Status Bar -->
+<header class="h-14 bg-chrome border-b border-border-subtle px-4 lg:px-6 flex items-center justify-between gap-4 shrink-0">
+<div class="flex items-center gap-3">
+<button aria-label="Mở menu" class="lg:hidden hover:text-text-primary p-1.5 rounded-xl border border-border-subtle bg-surface text-text-primary" onclick="toggleSidebar()" type="button">
+<span class="material-symbols-outlined">menu</span>
+</button>
+<!-- Live SignalR -->
+<div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald/15 border border-border-subtle">
+<span class="w-2 h-2 rounded-full bg-emerald animate-pulse"></span>
+<span class="font-label-mono text-label-mono text-text-primary">Live SignalR</span>
+</div>
+<!-- Lab Mode -->
+<div class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber/15 border border-border-subtle">
+<span class="material-symbols-outlined text-text-primary" style="font-size: 16px;">science</span>
+<span class="font-label-mono text-label-mono text-text-primary">Lab Mode</span>
+</div>
+</div>
+<div class="flex items-center gap-2 sm:gap-3">
+<!-- Fullscreen Button -->
+<button class="p-2 rounded-xl hover:text-text-primary hover:bg-surface-container border border-transparent hover:border-border-subtle transition-colors duration-150 text-text-primary" onclick="toggleFullscreen()" title="Toàn màn hình" type="button">
+<span class="material-symbols-outlined">fullscreen</span>
+</button>
+<!-- Notification Bell -->
+<button class="relative p-2 rounded-xl hover:text-text-primary hover:bg-surface-container border border-transparent hover:border-border-subtle transition-colors duration-150 text-text-primary" title="Thông báo hệ thống" type="button">
+<span class="material-symbols-outlined">notifications</span>
+<span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-crimson"></span>
+</button>
+<!-- Divider -->
+<div class="h-6 w-px bg-border-subtle mx-1 hidden sm:block"></div>
+<!-- User Profile -->
+<div class="flex items-center gap-2.5 pl-1">
+<div class="w-8 h-8 rounded-full bg-primary/20 border flex items-center justify-center font-headline-sm text-headline-sm border-border-subtle text-text-primary">
+              A
+            </div>
+<div class="hidden md:flex flex-col text-left">
+<span class="font-body-sm text-body-sm text-text-primary font-semibold leading-tight">admin@campus.local</span>
+<span class="font-label-mono text-label-mono leading-tight text-text-primary">Admin</span>
+</div>
+</div>
+</div>
+</header>
+<!-- Workspace Canvas -->
+<main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto flex flex-col gap-6">
+<!-- Page Header -->
+<div class="flex flex-col gap-1.5">
+<h1 class="font-headline-lg text-headline-lg text-text-primary">&nbsp;Xuất Biểu mẫu</h1>
+
+</div>
+<!-- 2x2 Grid of 4 Report Cards -->
+<section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+<!-- Card 1: BM.VP.03.04/01 -->
+<article class="bg-surface border border-border-subtle rounded-full flex flex-col justify-between hover:border-border-muted transition-colors duration-150 p-8 gap-6">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between gap-3">
+
+<span class="material-symbols-outlined text-text-primary">inventory_2</span>
+</div>
+<h2 class="font-headline-md text-headline-md text-text-primary">
+                Danh mục Quản lý Thiết bị CNTT
+              </h2>
+
+</div>
+<div class="flex flex-col gap-4">
+<div class="flex flex-col gap-1.5">
+<label class="font-body-sm text-body-sm text-text-primary" for="filter-bm01">
+                  Lọc theo Tòa nhà / Tầng / Phòng (tùy chọn)
+                </label>
+<select class="w-full bg-chrome border border-border-muted rounded-xl px-3 py-2 font-body-sm text-body-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary" id="filter-bm01">
+<option value="all">Tất cả Tòa nhà / Tầng / Phòng</option>
+<option value="A1">Tòa nhà A1 — Trung tâm Dữ liệu &amp; Core</option>
+<option value="A2">Tòa nhà A2 — Giảng đường &amp; Lab</option>
+<option value="B1">Tòa nhà B1 — Khu Hành chính</option>
+</select>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+<button class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-headline-sm text-headline-sm transition-colors duration-150 bg-transparent hover:bg-emerald/10 border-border-muted text-text-primary" onclick="exportReport('BM.VP.03.04/01', 'Excel (.xlsx)')" type="button">
+<span class="material-symbols-outlined" style="font-size: 18px;">table_view</span>
+<span>Tải Excel (.xlsx)</span>
+</button>
+<button class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-headline-sm text-headline-sm transition-colors duration-150 bg-transparent hover:bg-crimson/10 border-border-muted text-text-primary" onclick="exportReport('BM.VP.03.04/01', 'PDF (.pdf)')" type="button">
+<span class="material-symbols-outlined" style="font-size: 18px;">picture_as_pdf</span>
+<span>Tải PDF (.pdf)</span>
+</button>
+</div>
+</div>
+</article>
+<!-- Card 2: BM.VP.03.04/02 -->
+<article class="bg-surface border border-border-subtle rounded-full flex flex-col justify-between hover:border-border-muted transition-colors duration-150 p-8 gap-6">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between gap-3">
+
+<span class="material-symbols-outlined text-text-primary">build_circle</span>
+</div>
+<h2 class="font-headline-md text-headline-md text-text-primary">
+                Bảng Theo dõi Sử dụng, Bảo trì, Sửa chữa, Nâng cấp
+              </h2>
+
+</div>
+<div class="flex flex-col gap-4">
+<div class="flex flex-col gap-1.5">
+<label class="font-body-sm text-body-sm text-text-primary" for="filter-bm02">
+                  Lọc theo Thiết bị (tất cả)
+                </label>
+<select class="w-full bg-chrome border border-border-muted rounded-xl px-3 py-2 font-body-sm text-body-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary" id="filter-bm02">
+<option value="all">Tất cả Thiết bị (toàn hệ thống)</option>
+<option value="SW-A1-01">SW-A1-01 — Core Switch Tầng 1</option>
+<option value="FW-DC-01">FW-DC-01 — Firewall Trung tâm</option>
+<option value="SRV-01">SRV-01 — Máy chủ Ảo hóa NOC</option>
+</select>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+<button class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-headline-sm text-headline-sm transition-colors duration-150 bg-transparent hover:bg-emerald/10 border-border-muted text-text-primary" onclick="exportReport('BM.VP.03.04/02', 'Excel (.xlsx)')" type="button">
+<span class="material-symbols-outlined" style="font-size: 18px;">table_view</span>
+<span>Tải Excel (.xlsx)</span>
+</button>
+<button class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-headline-sm text-headline-sm transition-colors duration-150 bg-transparent hover:bg-crimson/10 border-border-muted text-text-primary" onclick="exportReport('BM.VP.03.04/02', 'PDF (.pdf)')" type="button">
+<span class="material-symbols-outlined" style="font-size: 18px;">picture_as_pdf</span>
+<span>Tải PDF (.pdf)</span>
+</button>
+</div>
+</div>
+</article>
+<!-- Card 3: BM.VP.03.04/03 -->
+<article class="bg-surface border border-border-subtle rounded-full flex flex-col justify-between hover:border-border-muted transition-colors duration-150 p-8 gap-6">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between gap-3">
+
+<span class="material-symbols-outlined text-text-primary">fact_check</span>
+</div>
+<h2 class="font-headline-md text-headline-md text-text-primary">
+                Phiếu Lý lịch Thiết bị CNTT
+              </h2>
+
+</div>
+<div class="flex flex-col gap-4">
+<div class="flex flex-col gap-1.5">
+<label class="font-body-sm text-body-sm text-text-primary" for="filter-bm03">
+                  Chọn Thiết bị xuất Lý lịch
+                </label>
+<select class="w-full bg-chrome border border-border-muted rounded-xl px-3 py-2 font-label-mono text-label-mono text-text-primary focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary" id="filter-bm03">
+<option selected="" value="SW-A1-01">SW-A1-01 — Core Switch Tầng 1</option>
+<option value="SW-A2-04">SW-A2-04 — Distribution Switch A2</option>
+<option value="AP-B1-12">AP-B1-12 — Wi-Fi 6 Access Point</option>
+</select>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+<button class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-headline-sm text-headline-sm transition-colors duration-150 bg-transparent hover:bg-emerald/10 border-border-muted text-text-primary" onclick="exportReport('BM.VP.03.04/03', 'Excel (.xlsx)')" type="button">
+<span class="material-symbols-outlined" style="font-size: 18px;">table_view</span>
+<span>Tải Excel (.xlsx)</span>
+</button>
+<button class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-headline-sm text-headline-sm transition-colors duration-150 bg-transparent hover:bg-crimson/10 border-border-muted text-text-primary" onclick="exportReport('BM.VP.03.04/03', 'PDF (.pdf)')" type="button">
+<span class="material-symbols-outlined" style="font-size: 18px;">picture_as_pdf</span>
+<span>Tải PDF (.pdf)</span>
+</button>
+</div>
+</div>
+</article>
+<!-- Card 4: BM.VP.03.04/04 -->
+<article class="bg-surface border border-border-subtle rounded-full flex flex-col justify-between hover:border-border-muted transition-colors duration-150 p-8 gap-6">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between gap-3">
+
+<span class="material-symbols-outlined text-text-primary">troubleshoot</span>
+</div>
+<h2 class="font-headline-md text-headline-md text-text-primary">
+                Phiếu Theo dõi &amp; Xử lý Sự cố Thiết bị
+              </h2>
+
+</div>
+<div class="flex flex-col gap-4 pt-2">
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+<button class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-headline-sm text-headline-sm transition-colors duration-150 bg-transparent hover:bg-emerald/10 border-border-muted text-text-primary" onclick="exportReport('BM.VP.03.04/04', 'Excel (.xlsx)')" type="button">
+<span class="material-symbols-outlined" style="font-size: 18px;">table_view</span>
+<span>Tải Excel (.xlsx)</span>
+</button>
+<button class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-headline-sm text-headline-sm transition-colors duration-150 bg-transparent hover:bg-crimson/10 border-border-muted text-text-primary" onclick="exportReport('BM.VP.03.04/04', 'PDF (.pdf)')" type="button">
+<span class="material-symbols-outlined" style="font-size: 18px;">picture_as_pdf</span>
+<span>Tải PDF (.pdf)</span>
+</button>
+</div>
+</div>
+</article>
+</section>
+<!-- Bottom Organization Confirmation Strip -->
+<div class="bg-surface-container-low border border-border-subtle rounded-xl px-4 py-3 flex items-center gap-3">
+<span class="material-symbols-outlined shrink-0 text-text-primary">verified_user</span>
+<p class="font-body-sm text-body-sm text-text-primary">HỌC VIỆN KỸ THUẬT VÀ CÔNG NGHỆ AN NINH · TRUNG TÂM HẠ TẦNG MẠNG &amp; CNTT · Hỗ trợ đầy đủ quyền tải cho vai trò Lãnh đạo</p>
+</div>
+</main>
+<!-- Shared Component: Footer -->
+
+</div>
+</div>
+<!-- Toast Notification -->
+<div class="fixed bottom-6 right-6 z-50 hidden items-center gap-3 px-4 py-3 rounded-xl bg-surface border text-text-primary shadow-lg border-border-subtle" id="export-toast">
+<span class="material-symbols-outlined text-text-primary">downloading</span>
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm" id="toast-title">Đang khởi tạo biểu mẫu...</span>
+<span class="font-label-mono text-label-mono text-text-primary" id="toast-desc"></span>
+</div>
+</div>
+<script>
+    function toggleSidebar() {
+      const sidebar = document.getElementById('noc-sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      sidebar.classList.toggle('-translate-x-full');
+      backdrop.classList.toggle('hidden');
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    let toastTimeout;
+    function exportReport(code, format) {
+      const toast = document.getElementById('export-toast');
+      const title = document.getElementById('toast-title');
+      const desc = document.getElementById('toast-desc');
+      title.textContent = 'Đang xuất ' + code + ' — ' + format;
+      desc.textContent = format.includes('Excel') ? 'ClosedXML Engine · Chuẩn QT.VP.03.04' : 'QuestPDF Engine · Có khung chữ ký';
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 3200);
+    }
+  </script>
+
+
+
+
+
+
+
+
+
+
+</body></html>

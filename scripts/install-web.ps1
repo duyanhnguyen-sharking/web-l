@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Cài đặt SmartCampus.Web làm Windows Service chạy nền trên máy chủ nội bộ nhà trường.
 .EXAMPLE
@@ -43,3 +43,4 @@ sc.exe failure $serviceName reset= 86400 actions= restart/5000/restart/15000/res
 Start-Service -Name $serviceName
 
 Write-Host "Hoàn tất! Dịch vụ '$serviceName' đang chạy tại $ListenUrl" -ForegroundColor Green
+

@@ -11,20 +11,32 @@
 
 <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
     <div>
-        <MudText Typo="Typo.h5" Style="font-weight:700;">Cảnh báo Hệ thống (Real-time &amp; Phân cấp BFS)</MudText>
+        <MudText Typo="Typo.h5" Style="font-weight:700;">Cảnh báo Hệ thống</MudText>
         <MudText Typo="Typo.caption" Color="Color.Secondary">
-            Tự động nén cảnh báo thứ cấp khi nút cha mất kết nối · 1-click lập phiếu sự cố BM.VP.03.04/04
+            Giám sát Real-time · Tự động nén cảnh báo thứ cấp theo sơ đồ BFS · 1-click lập phiếu sự cố
         </MudText>
     </div>
 
-    <div class="d-flex align-center gap-3">
-        <MudSwitch T="bool" Value="_includeResolved" ValueChanged="OnToggleResolvedAsync" Color="Color.Primary" Label="Hiện cả đã phục hồi (Resolved)" />
-        <MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="LoadAlertsAsync" />
+    <div class="d-flex align-center gap-3 flex-wrap">
+        <span class="noc-pill status-pill-critical font-mono">
+            @_alerts.Count(a => a.State is AlertState.Open or AlertState.Acknowledged) Root Cause
+        </span>
+        <span class="noc-pill status-pill-suppressed font-mono">
+            @_alerts.Count(a => a.State == AlertState.Suppressed) Suppressed
+        </span>
+        @if (_includeResolved)
+        {
+            <span class="noc-pill status-pill-online font-mono">
+                @_alerts.Count(a => a.State == AlertState.Resolved) Đã phục hồi
+            </span>
+        }
+        <MudSwitch T="bool" Value="_includeResolved" ValueChanged="OnToggleResolvedAsync" Color="Color.Primary" Label="Hiện cả đã phục hồi" />
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="LoadAlertsAsync" Style="border:1px solid #334155;border-radius:10px;" Size="Size.Small" />
     </div>
 </div>
 
-<MudPaper Elevation="2" Class="pa-4" Style="border-radius:12px;">
-    <MudTable Items="_alerts" Dense="true" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm">
+<MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+    <MudTable Items="_alerts" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
         <HeaderContent>
             <MudTh>Mức độ</MudTh>
             <MudTh>Trạng thái / BFS</MudTh>
@@ -97,7 +109,7 @@
                     @if (context.State != AlertState.Suppressed)
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => CreateTicketAsync(context.Id))">
-                            Lập phiếu BM/04
+                            Lập phiếu
                         </MudButton>
                     }
                 </AuthorizeView>

@@ -18,13 +18,13 @@
     <MudText Typo="Typo.caption" Color="Color.Secondary">Khu vực dành riêng cho vai trò Admin hệ thống</MudText>
 </div>
 
-<MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+<MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" Class="noc-card" PanelClass="pa-5">
     <!-- TAB 1: GENERAL, LAB MODE & RETENTION -->
     <MudTabPanel Text="Vận hành & Lab Mode" Icon="@Icons.Material.Filled.Tune">
         <MudGrid Spacing="3">
             <MudItem xs="12" md="6">
-                <MudPaper Outlined="true" Class="pa-4">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Chế độ Lab / Simulation Mode</MudText>
+                <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-2">Chế độ Lab / Simulation Mode</MudText>
                     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
                         Khi bật, hệ thống sinh dữ liệu giám sát thực tế ảo và cho phép giả lập ngắt nút mạng để kiểm thử thuật toán BFS khoanh vùng mà không cần rút cáp thật. Tắt để chuyển sang quét ICMP/SNMP mạng LAN thật.
                     </MudText>
@@ -34,8 +34,8 @@
             </MudItem>
 
             <MudItem xs="12" md="6">
-                <MudPaper Outlined="true" Class="pa-4">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">Dọn dẹp SQL Server Express (RetentionJob)</MudText>
+                <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-2">Dọn dẹp SQL Server Express (RetentionJob)</MudText>
                     <MudGrid Spacing="2">
                         <MudItem xs="6"><MudTextField @bind-Value="_rawDays" Label="Giữ raw metric (ngày)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
                         <MudItem xs="6"><MudTextField @bind-Value="_hourlyDays" Label="Giữ tổng hợp giờ (ngày)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
@@ -47,15 +47,44 @@
                 </MudPaper>
             </MudItem>
 
-            <MudItem xs="12">
-                <MudPaper Outlined="true" Class="pa-4">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-3">Dải Subnet được phép quét &amp; Thông tin Cơ quan (QT.VP.03.04)</MudText>
+            <MudItem xs="12" md="6">
+                <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-3">Dải Subnet được phép quét &amp; Thông tin Cơ quan</MudText>
                     <MudGrid Spacing="2">
                         <MudItem xs="12"><MudTextField @bind-Value="_allowedSubnets" Label="Dải Subnet CIDR được phép quét (ngăn cách dấu phẩy)" HelperText="VD: 10.10.1.0/24, 10.10.2.0/24" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="_orgName" Label="Tên Trường / Cơ quan (in trên biểu mẫu)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="_deptName" Label="Đơn vị quản lý CNTT" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="_orgName" Label="Tên Học viện / Cơ quan (in trên biểu mẫu)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="_deptName" Label="Đơn vị quản lý CNTT" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
                     </MudGrid>
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" OnClick="SaveGeneralSettingsAsync">Lưu cấu hình chung</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Class="mt-3" OnClick="SaveGeneralSettingsAsync">Lưu cấu hình chung</MudButton>
+                </MudPaper>
+            </MudItem>
+
+            <!-- Quick SMTP & RBAC Summary Card (from Stitch 12-settings) -->
+            <MudItem xs="12" md="6">
+                <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                    <div class="d-flex justify-space-between align-center mb-2">
+                        <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Cấu hình Email SMTP &amp; Tóm tắt RBAC</MudText>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.Send"
+                                   Disabled="_sendingTest" OnClick="SendTestEmailAsync">Gửi Email thử</MudButton>
+                    </div>
+                    <MudText Typo="Typo.caption" Class="font-mono d-block mb-3" Color="Color.Secondary">
+                        @_smtp.Host:@_smtp.Port · @(_smtp.UseStartTls ? "StartTLS" : "Plain") · Cooldown @_smtp.CooldownMinutes phút · @(_smtp.IsEnabled ? "Đang bật" : "Đang tắt")
+                    </MudText>
+                    <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                        <thead>
+                            <tr><th>Tài khoản</th><th>Vai trò</th><th>Trạng thái</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in _users.Take(5))
+                            {
+                                <tr>
+                                    <td class="font-mono" style="font-size:12px;">@row.User.Email</td>
+                                    <td><span class="noc-pill status-pill-role" style="font-size:11px;">@AppRoles.GetDisplayName(row.Role)</span></td>
+                                    <td><span class="@($"noc-pill {(row.User.IsActive ? "status-pill-online" : "status-pill-critical")}")" style="font-size:11px;">@(row.User.IsActive ? "Hoạt động" : "Đã khóa")</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
                 </MudPaper>
             </MudItem>
         </MudGrid>

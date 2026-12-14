@@ -15,7 +15,7 @@
 
 <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
     <div>
-        <MudText Typo="Typo.h5" Style="font-weight:700;">Sơ đồ mạng Tương tác (Network Topology)</MudText>
+        <MudText Typo="Typo.h5" Style="font-weight:700;">Sơ đồ mạng Tương tác</MudText>
         <MudText Typo="Typo.caption" Color="Color.Secondary">
             Kéo-thả lưu tọa độ tự động · Nhấp nút để xem thông số nóng &amp; khoanh vùng BFS · Cập nhật băng thông real-time
         </MudText>
@@ -75,7 +75,7 @@
     @if (_selectedNode is not null)
     {
         <MudItem xs="12" lg="3">
-            <MudPaper Elevation="3" Class="pa-4" Style="border-radius:12px;height:100%;">
+            <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
                 <div class="d-flex justify-space-between align-start">
                     <div>
                         <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(_selectedNode.Status)">
@@ -120,7 +120,7 @@
                 <div class="d-flex flex-column gap-2 mt-3">
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                                Href="@($"/devices/{_selectedNode.Id}")" StartIcon="@Icons.Material.Filled.Description">
-                        Mở Lý lịch (BM/03) &amp; Hiệu năng
+                        Mở Lý lịch &amp; Hiệu năng
                     </MudButton>
 
                     <AuthorizeView Policy="@AppPolicies.Operator">
@@ -149,7 +149,7 @@
     else if (_selectedEdge is not null)
     {
         <MudItem xs="12" lg="3">
-            <MudPaper Elevation="3" Class="pa-4" Style="border-radius:12px;">
+            <MudPaper Elevation="0" Class="pa-4 noc-card">
                 <div class="d-flex justify-space-between align-center">
                     <MudText Typo="Typo.subtitle1" Style="font-weight:700;">Chi tiết Liên kết</MudText>
                     <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _selectedEdge = null)" />
