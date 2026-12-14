@@ -1,0 +1,47 @@
+namespace SmartCampus.Core.Models;
+
+public static class MetricKeys
+{
+    public const string PingRttMs = "ping_rtt_ms";
+    public const string PingLossPercent = "ping_loss_percent";
+    public const string CpuPercent = "cpu_percent";
+    public const string RamPercent = "ram_percent";
+    public const string DiskMaxPercent = "disk_max_percent";
+    public const string DiskPrefix = "disk_percent:";
+    public const string NicInMbps = "nic_in_mbps";
+    public const string NicOutMbps = "nic_out_mbps";
+    public const string SnmpUptimeSeconds = "snmp_uptime_seconds";
+    public const string LinkInMbps = "link_in_mbps";
+    public const string LinkOutMbps = "link_out_mbps";
+    public const string AgentHeartbeatAgeSec = "agent_heartbeat_age_sec";
+    public const string ServiceStatusPrefix = "service_status:";
+
+    public static string GetDisplayName(string key) => key switch
+    {
+        PingRttMs => "Độ trễ Ping (ms)",
+        PingLossPercent => "Mất gói Ping (%)",
+        CpuPercent => "CPU (%)",
+        RamPercent => "RAM (%)",
+        DiskMaxPercent => "Ổ đĩa cao nhất (%)",
+        NicInMbps => "Lưu lượng nhận NIC (Mbps)",
+        NicOutMbps => "Lưu lượng gửi NIC (Mbps)",
+        SnmpUptimeSeconds => "Thời gian hoạt động SNMP (s)",
+        LinkInMbps => "Băng thông vào (Mbps)",
+        LinkOutMbps => "Băng thông ra (Mbps)",
+        AgentHeartbeatAgeSec => "Độ trễ Heartbeat Agent (s)",
+        _ when key.StartsWith(DiskPrefix, StringComparison.OrdinalIgnoreCase) => $"Ổ đĩa {key[DiskPrefix.Length..]} (%)",
+        _ when key.StartsWith(ServiceStatusPrefix, StringComparison.OrdinalIgnoreCase) => $"Dịch vụ {key[ServiceStatusPrefix.Length..]}",
+        _ => key
+    };
+}
+
+public static class SettingKeys
+{
+    public const string SmtpConfig = "Smtp.Config";
+    public const string AllowedSubnets = "Discovery.AllowedSubnets";
+    public const string LabSimulationMode = "System.LabSimulationMode";
+    public const string RawRetentionDays = "Retention.RawDays";
+    public const string HourlyRetentionDays = "Retention.HourlyDays";
+    public const string OrganizationName = "Organization.Name";
+    public const string DepartmentName = "Organization.Department";
+}

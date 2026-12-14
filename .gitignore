@@ -1,0 +1,22 @@
+## .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+*.log
+TestResults/
+coverage/
+publish/
+
+## Secrets / Local overrides
+appsettings.Local.json
+*.pfx
+*.key
+
+## IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
