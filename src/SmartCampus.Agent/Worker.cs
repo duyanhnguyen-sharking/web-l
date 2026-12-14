@@ -1,23 +1,83 @@
+using System.Net.Http.Json;
+using Microsoft.Extensions.Options;
+using SmartCampus.Agent.Collectors;
+
 namespace SmartCampus.Agent;
 
-public class Worker : BackgroundService
+public sealed class Worker : BackgroundService
 {
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly SystemMetricsCollector _collector;
+    private readonly IOptions<AgentOptions> _options;
     private readonly ILogger<Worker> _logger;
 
-    public Worker(ILogger<Worker> logger)
+    public Worker(
+        IHttpClientFactory httpClientFactory,
+        SystemMetricsCollector collector,
+        IOptions<AgentOptions> options,
+        ILogger<Worker> logger)
     {
+        _httpClientFactory = httpClientFactory;
+        _collector = collector;
+        _options = options;
         _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var opts = _options.Value;
+        var interval = TimeSpan.FromSeconds(Math.Clamp(opts.IntervalSeconds, 5, 300));
+
+        _logger.LogInformation("SmartCampus.Agent khởi động — Máy chủ đích: {Url}, Chu kỳ: {Sec}s",
+            opts.ServerUrl, interval.TotalSeconds);
+
+        // Wait 1 second so initial Windows CPU counter baseline stabilizes
+        await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (_logger.IsEnabled(LogLevel.Information))
+            try
             {
-                _logger.LogInformation("Worker running at: {time}", DateTimeOffset.Now);
+                if (string.IsNullOrWhiteSpace(opts.ApiKey))
+                {
+                    _logger.LogWarning("Chưa cấu hình SmartCampusAgent:ApiKey trong appsettings.json.");
+                }
+                else
+                {
+                    var payload = await _collector.CollectAsync(opts.MonitoredServices, stoppingToken);
+                    var client = _httpClientFactory.CreateClient("SmartCampusServer");
+                    var url = $"{opts.ServerUrl.TrimEnd('/')}/api/agent/metrics";
+
+                    using var req = new HttpRequestMessage(HttpMethod.Post, url)
+                    {
+                        Content = JsonContent.Create(payload)
+                    };
+                    req.Headers.Add("X-Api-Key", opts.ApiKey);
+
+                    using var resp = await client.SendAsync(req, stoppingToken);
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        _logger.LogInformation(
+                            "Đã gửi metric [{Host}]: CPU {Cpu:0.0}%, RAM {Ram:0.0}%, NIC ↓{In:0.00}/↑{Out:0.00} Mbps, {Disks} ổ đĩa",
+                            payload.Hostname, payload.CpuPercent, payload.RamPercent, payload.NicInMbps, payload.NicOutMbps, payload.Disks.Count);
+                    }
+                    else
+                    {
+                        var body = await resp.Content.ReadAsStringAsync(stoppingToken);
+                        _logger.LogWarning("Máy chủ từ chối metric (HTTP {Code}): {Body}", (int)resp.StatusCode, body);
+                    }
+                }
             }
-            await Task.Delay(1000, stoppingToken);
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Không gửi được metric tới máy chủ ({Msg}). Sẽ thử lại ở chu kỳ tiếp theo.", ex.Message);
+            }
+
+            await Task.Delay(interval, stoppingToken);
         }
     }
 }
