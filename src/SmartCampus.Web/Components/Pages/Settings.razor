@@ -13,9 +13,9 @@
 
 <PageTitle>Cài đặt Hệ thống &amp; Phân quyền — Smart Campus Monitor</PageTitle>
 
-<div class="mb-4">
-    <MudText Typo="Typo.h5" Style="font-weight:700;">Quản trị Hệ thống, Email SMTP, Ngưỡng &amp; Phân quyền RBAC</MudText>
-    <MudText Typo="Typo.caption" Color="Color.Secondary">Khu vực dành riêng cho vai trò Admin hệ thống</MudText>
+<div class="mb-6">
+    <h1 class="noc-page-title ma-0">Cài đặt hệ thống &amp; phân quyền</h1>
+    <div class="noc-meta mt-1">Khu vực quản trị dành riêng cho vai trò Admin hệ thống</div>
 </div>
 
 <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" Class="noc-card" PanelClass="pa-5">
@@ -29,7 +29,7 @@
                         Khi bật, hệ thống sinh dữ liệu giám sát thực tế ảo và cho phép giả lập ngắt nút mạng để kiểm thử thuật toán BFS khoanh vùng mà không cần rút cáp thật. Tắt để chuyển sang quét ICMP/SNMP mạng LAN thật.
                     </MudText>
                     <MudSwitch T="bool" Value="_labMode" ValueChanged="OnToggleLabModeAsync" Color="Color.Warning"
-                               Label="@(_labMode ? "ĐANG BẬT Lab / Simulation Mode" : "Đang chạy Giám sát Mạng thật (ICMP + SNMP + Agent)")" />
+                               Label="@(_labMode ? "Đang bật chế độ Lab (mô phỏng)" : "Đang giám sát mạng thật (ICMP, SNMP và Agent)")" />
                 </MudPaper>
             </MudItem>
 
@@ -93,7 +93,7 @@
     <!-- TAB 2: SMTP EMAIL -->
     <MudTabPanel Text="Email Cảnh báo (SMTP)" Icon="@Icons.Material.Filled.Email">
         <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-            Mật khẩu SMTP được mã hóa bảo mật bằng <strong>ASP.NET Core Data Protection API</strong> trước khi lưu vào SQL Server. Hệ thống chỉ gửi Email cho cảnh báo <strong>Nguyên nhân gốc (Root Cause)</strong> và <strong>[RESOLVED]</strong>.
+            Mật khẩu SMTP được mã hóa an toàn trước khi lưu vào cơ sở dữ liệu. Hệ thống chỉ gửi email cho cảnh báo <strong>nguyên nhân gốc</strong> và thông báo phục hồi <strong>[RESOLVED]</strong>.
         </MudAlert>
         <MudGrid Spacing="2">
             <MudItem xs="12">
@@ -134,17 +134,17 @@
 
         @foreach (var tpl in _templates)
         {
-            <MudPaper Outlined="true" Class="pa-4 mb-3">
-                <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-2">
+            <MudPaper Elevation="0" Class="pa-4 mb-3 noc-card">
+                <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-3">
                     <div>
                         <div class="d-flex align-center gap-2">
-                            <MudText Typo="Typo.subtitle1" Style="font-weight:700;">@tpl.Name</MudText>
+                            <span class="noc-section-title">@tpl.Name</span>
                             @if (tpl.TargetDeviceType.HasValue)
                             {
-                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@tpl.TargetDeviceType</MudChip>
+                                <span class="noc-tag font-mono">@tpl.TargetDeviceType</span>
                             }
                         </div>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">@(string.IsNullOrWhiteSpace(tpl.Description) ? "Không có mô tả" : tpl.Description) · Chu kỳ đo: @tpl.PollingIntervalSeconds giây</MudText>
+                        <div class="noc-meta mt-1">@(string.IsNullOrWhiteSpace(tpl.Description) ? "Không có mô tả" : tpl.Description) · Chu kỳ đo @tpl.PollingIntervalSeconds giây</div>
                     </div>
                     <div class="d-flex align-center gap-2">
                         <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
@@ -440,7 +440,7 @@
         try
         {
             var (ok, err) = await EmailSender.SendTestEmailAsync(_smtp, _testEmailTo);
-            if (ok) Snackbar.Add($"Đã gửi Email kiểm thử thành công tới {_testEmailTo}!", Severity.Success);
+            if (ok) Snackbar.Add($"Đã gửi email kiểm thử tới {_testEmailTo}.", Severity.Success);
             else Snackbar.Add($"Gửi Email thất bại: {err}", Severity.Error);
         }
         finally { _sendingTest = false; }

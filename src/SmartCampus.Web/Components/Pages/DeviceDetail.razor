@@ -17,45 +17,47 @@
 }
 else
 {
-    <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
+    <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
         <div>
-            <div class="d-flex align-center gap-2">
-                <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Href="/devices" />
-                <MudText Typo="Typo.h5" Style="font-weight:800;">@_device.AssetCode — @_device.Name</MudText>
-                <MudChip T="string" Size="Size.Small" Color="@(_device.IsSuppressed ? Color.Warning : GetOpColor(_device.OperationalStatus))">
-                    @(_device.IsSuppressed ? "Suppressed (Bị cô lập)" : _device.OperationalStatus.ToString())
-                </MudChip>
+            <div class="d-flex align-center gap-2 flex-wrap">
+                <MudIconButton Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" Href="/devices" title="Quay lại danh mục" />
+                <h1 class="noc-page-title ma-0">
+                    <span class="font-mono">@_device.AssetCode</span> — @_device.Name
+                </h1>
+                <span class="@($"noc-tag {(_device.IsSuppressed ? "status-pill-suppressed" : GetOpTagClass(_device.OperationalStatus))}")">
+                    @(_device.IsSuppressed ? "Bị cô lập (BFS)" : _device.OperationalStatus.ToString())
+                </span>
             </div>
-            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-10">
-                @_fullLocationPath · IP: @(_device.IpAddress ?? "N/A") · MAC: @(_device.MacAddress ?? "N/A") · @_device.StatusDetail
-            </MudText>
+            <div class="noc-meta mt-1 ml-10">
+                @_fullLocationPath · IP <span class="font-mono">@(_device.IpAddress ?? "N/A")</span> · MAC <span class="font-mono">@(_device.MacAddress ?? "N/A")</span> · @_device.StatusDetail
+            </div>
         </div>
 
         <div class="d-flex gap-2 flex-wrap">
-            <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small"
-                       StartIcon="@Icons.Material.Filled.TableChart"
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                       StartIcon="@Icons.Material.Outlined.TableChart"
                        OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/bm03/{Id}/excel"))">
                 Excel
             </MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
-                       StartIcon="@Icons.Material.Filled.PictureAsPdf"
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                       StartIcon="@Icons.Material.Outlined.PictureAsPdf"
                        OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/bm03/{Id}/pdf"))">
                 PDF
             </MudButton>
             <AuthorizeView Policy="@AppPolicies.Operator">
-                <MudButton Variant="Variant.Outlined" Color="Color.Info" Size="Size.Small"
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                            OnClick="ToggleMaintenanceAsync">
-                    @(_device.OperationalStatus == OperationalStatus.Maintenance ? "Tắt Bảo trì" : "Bật Bảo trì")
+                    @(_device.OperationalStatus == OperationalStatus.Maintenance ? "Tắt bảo trì" : "Bật bảo trì")
                 </MudButton>
                 @if (_device.MonitoringMode == MonitoringMode.PingAndAgent)
                 {
-                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small"
-                               StartIcon="@Icons.Material.Filled.Key" OnClick="RotateAgentKeyAsync">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                               StartIcon="@Icons.Material.Outlined.Key" OnClick="RotateAgentKeyAsync">
                         Cấp mới Agent Key
                     </MudButton>
                 }
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
-                           StartIcon="@Icons.Material.Filled.DeleteOutline" OnClick="@(() => _showDeleteDeviceDialog = true)">
+                           StartIcon="@Icons.Material.Outlined.DeleteOutline" OnClick="@(() => _showDeleteDeviceDialog = true)">
                     Xóa / Thanh lý
                 </MudButton>
             </AuthorizeView>
@@ -64,83 +66,83 @@ else
 
     <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" Class="noc-card" PanelClass="pa-5" ActivePanelIndexChanged="OnTabChangedAsync">
         <!-- TAB 1: PERFORMANCE -->
-        <MudTabPanel Text="Hiệu năng & Chỉ số" Icon="@Icons.Material.Filled.ShowChart">
+        <MudTabPanel Text="Hiệu năng &amp; Chỉ số" Icon="@Icons.Material.Outlined.ShowChart">
             <MudGrid Spacing="3">
                 <MudItem xs="6" sm="3">
                     <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
-                        <div class="noc-overline">PING RTT</div>
-                        <div class="noc-kpi-value mt-1" style="color:#38BDF8;">
+                        <div class="noc-label">Độ trễ Ping</div>
+                        <div class="noc-kpi-value mt-2">
                             @(_latestMetrics.TryGetValue(MetricKeys.PingRttMs, out var rtt) ? $"{rtt:0.##} ms" : "—")
                         </div>
                     </MudPaper>
                 </MudItem>
                 <MudItem xs="6" sm="3">
                     <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
-                        <div class="noc-overline">CPU (%)</div>
-                        <div class="noc-kpi-value mt-1">
+                        <div class="noc-label">CPU</div>
+                        <div class="noc-kpi-value mt-2" style="@(_latestMetrics.TryGetValue(MetricKeys.CpuPercent, out var cpuVal) && cpuVal >= 85 ? "color:var(--noc-critical-text);" : "")">
                             @(_latestMetrics.TryGetValue(MetricKeys.CpuPercent, out var cpu) ? $"{cpu:0.0}%" : "—")
                         </div>
                     </MudPaper>
                 </MudItem>
                 <MudItem xs="6" sm="3">
                     <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
-                        <div class="noc-overline">RAM (%)</div>
-                        <div class="noc-kpi-value mt-1">
+                        <div class="noc-label">RAM</div>
+                        <div class="noc-kpi-value mt-2" style="@(_latestMetrics.TryGetValue(MetricKeys.RamPercent, out var ramVal) && ramVal >= 85 ? "color:var(--noc-critical-text);" : "")">
                             @(_latestMetrics.TryGetValue(MetricKeys.RamPercent, out var ram) ? $"{ram:0.0}%" : "—")
                         </div>
                     </MudPaper>
                 </MudItem>
                 <MudItem xs="6" sm="3">
                     <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
-                        <div class="noc-overline">Ổ ĐĨA CAO NHẤT</div>
-                        <div class="noc-kpi-value mt-1">
+                        <div class="noc-label">Ổ đĩa cao nhất</div>
+                        <div class="noc-kpi-value mt-2" style="@(_latestMetrics.TryGetValue(MetricKeys.DiskMaxPercent, out var dskVal) && dskVal >= 90 ? "color:var(--noc-critical-text);" : "")">
                             @(_latestMetrics.TryGetValue(MetricKeys.DiskMaxPercent, out var dsk) ? $"{dsk:0.0}%" : "—")
                         </div>
                     </MudPaper>
                 </MudItem>
 
                 <MudItem xs="12" lg="6">
-                    <MudPaper Elevation="0" Class="pa-4 noc-card">
-                        <MudText Typo="Typo.subtitle2" Style="font-weight:600;" Class="mb-2">Lịch sử Độ trễ Ping (ms)</MudText>
+                    <MudPaper Elevation="0" Class="pa-5 noc-card">
+                        <div class="noc-section-title mb-3">Lịch sử độ trễ Ping (ms)</div>
                         <div id="chart-dev-ping" style="width:100%;height:260px;"></div>
                     </MudPaper>
                 </MudItem>
 
                 <MudItem xs="12" lg="6">
-                    <MudPaper Elevation="0" Class="pa-4 noc-card">
-                        <MudText Typo="Typo.subtitle2" Style="font-weight:600;" Class="mb-2">Lịch sử CPU / RAM / Ổ đĩa (%)</MudText>
+                    <MudPaper Elevation="0" Class="pa-5 noc-card">
+                        <div class="noc-section-title mb-3">Lịch sử CPU / RAM / Ổ đĩa (%)</div>
                         <div id="chart-dev-resources" style="width:100%;height:260px;"></div>
                     </MudPaper>
                 </MudItem>
 
-                <!-- Quick Technical Profile & Agent Services Card (from Stitch 06-device-detail) -->
+                <!-- Technical Profile, Disk Partitions & Agent Services -->
                 <MudItem xs="12">
-                    <MudPaper Elevation="0" Class="pa-4 noc-card">
-                        <div class="d-flex justify-space-between align-center mb-3">
-                            <div class="d-flex align-center gap-2">
-                                <MudIcon Icon="@Icons.Material.Filled.Inventory2" Size="Size.Small" Color="Color.Primary" />
-                                <MudText Typo="Typo.subtitle2" Style="font-weight:600;">Thông tin Lý lịch kỹ thuật &amp; Dịch vụ Agent</MudText>
-                            </div>
-                            <span class="font-mono" style="font-size:11.5px;opacity:0.75;">
-                                Cập nhật: @(_device.LastSeenUtc?.ToLocalTime().ToString("HH:mm:ss dd/MM") ?? "—")
+                    <MudPaper Elevation="0" Class="pa-5 noc-card">
+                        <div class="d-flex justify-space-between align-center mb-4">
+                            <div class="noc-section-title">Lý lịch kỹ thuật, phân vùng ổ đĩa &amp; dịch vụ Agent</div>
+                            <span class="font-mono noc-meta">
+                                Cập nhật @(_device.LastSeenUtc?.ToLocalTime().ToString("HH:mm:ss dd/MM") ?? "—")
                             </span>
                         </div>
-                        <MudGrid Spacing="3">
+                        <MudGrid Spacing="4">
                             <MudItem xs="12" md="4">
-                                <div class="noc-overline mb-1">THÔNG SỐ PHẦN CỨNG</div>
-                                <MudText Typo="Typo.body2">
-                                    <strong>@_device.Profile?.Manufacturer @_device.Profile?.Model</strong>
+                                <div class="noc-label mb-2">Thông số phần cứng</div>
+                                <MudText Typo="Typo.body2" Style="font-weight:500;">
+                                    @_device.Profile?.Manufacturer @_device.Profile?.Model
                                     @if (!string.IsNullOrWhiteSpace(_device.Profile?.SerialNumber))
                                     {
-                                        <span> · S/N: <span class="font-mono">@_device.Profile.SerialNumber</span></span>
+                                        <span class="noc-meta"> · S/N <span class="font-mono">@_device.Profile.SerialNumber</span></span>
                                     }
                                 </MudText>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">
-                                    @(_device.Profile?.HardwareSpec ?? "Chưa cập nhật cấu hình chi tiết") · Bảo hành đến: @(_device.Profile?.WarrantyExpiryDate?.ToString("dd/MM/yyyy") ?? "—")
-                                </MudText>
+                                <div class="noc-meta mt-2">
+                                    @(_device.Profile?.HardwareSpec ?? "Chưa cập nhật cấu hình chi tiết")
+                                </div>
+                                <div class="noc-meta mt-1">
+                                    Hạn bảo hành: <span class="font-mono">@(_device.Profile?.WarrantyExpiryDate?.ToString("dd/MM/yyyy") ?? "—")</span>
+                                </div>
                             </MudItem>
                             <MudItem xs="12" md="4">
-                                <div class="noc-overline mb-2">CHI TIẾT PHÂN VÙNG Ổ ĐĨA</div>
+                                <div class="noc-label mb-2">Phân vùng ổ đĩa</div>
                                 @{
                                     var diskPartitions = _latestMetrics
                                         .Where(kv => kv.Key.StartsWith(MetricKeys.DiskPrefix, StringComparison.OrdinalIgnoreCase))
@@ -149,32 +151,32 @@ else
                                 }
                                 @if (diskPartitions.Count == 0)
                                 {
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                        @(_device.MonitoringMode == MonitoringMode.PingAndAgent ? "Chưa có dữ liệu từng phân vùng ổ đĩa." : "Thiết bị không giám sát ổ đĩa.")
-                                    </MudText>
+                                    <div class="noc-meta">
+                                        @(_device.MonitoringMode == MonitoringMode.PingAndAgent ? "Chưa có dữ liệu phân vùng ổ đĩa" : "Thiết bị không giám sát ổ đĩa")
+                                    </div>
                                 }
                                 else
                                 {
-                                    <div class="d-flex flex-column gap-2">
+                                    <div class="d-flex flex-column gap-3">
                                         @foreach (var dp in diskPartitions)
                                         {
                                             var mount = dp.Key[MetricKeys.DiskPrefix.Length..];
                                             var usedPct = Math.Clamp(dp.Value, 0, 100);
                                             var hasFree = _latestMetrics.TryGetValue($"{MetricKeys.DiskFreeGbPrefix}{mount}", out var freeGb);
                                             var hasTotal = _latestMetrics.TryGetValue($"{MetricKeys.DiskTotalGbPrefix}{mount}", out var totalGb);
-                                            var barColor = usedPct >= 90 ? "#EF4444" : usedPct >= 75 ? "#F59E0B" : "#10B981";
+                                            var barColor = usedPct >= 90 ? "var(--noc-critical)" : usedPct >= 75 ? "var(--noc-warning)" : "var(--noc-accent)";
                                             <div>
                                                 <div class="d-flex justify-space-between align-center mb-1" style="font-size:12px;">
-                                                    <span class="font-mono" style="font-weight:600;">Ổ @mount</span>
-                                                    <span class="font-mono">
-                                                        <strong>@usedPct.ToString("0.0")%</strong>
+                                                    <span class="font-mono" style="font-weight:500;color:var(--noc-text-primary);">Ổ @mount</span>
+                                                    <span class="font-mono" style="color:var(--noc-text-primary);">
+                                                        @usedPct.ToString("0.0")%
                                                         @if (hasFree && hasTotal && totalGb > 0)
                                                         {
-                                                            <span style="opacity:0.75;"> · Trống @freeGb.ToString("0.0") / @totalGb.ToString("0.0") GB</span>
+                                                            <span style="color:var(--noc-text-secondary);"> · Trống @freeGb.ToString("0.0") / @totalGb.ToString("0.0") GB</span>
                                                         }
                                                     </span>
                                                 </div>
-                                                <div class="noc-meter-track" style="height:7px;">
+                                                <div class="noc-meter-track">
                                                     <div class="noc-meter-fill" style="@($"width:{usedPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barColor};")"></div>
                                                 </div>
                                             </div>
@@ -183,7 +185,7 @@ else
                                 }
                             </MudItem>
                             <MudItem xs="12" md="4">
-                                <div class="noc-overline mb-2">DỊCH VỤ AGENT</div>
+                                <div class="noc-label mb-2">Dịch vụ Agent</div>
                                 @{
                                     var agentServices = _latestMetrics
                                         .Where(kv => kv.Key.StartsWith(MetricKeys.ServiceStatusPrefix, StringComparison.OrdinalIgnoreCase))
@@ -191,9 +193,9 @@ else
                                 }
                                 @if (agentServices.Count == 0)
                                 {
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                        @(_device.MonitoringMode == MonitoringMode.PingAndAgent ? "Đang chờ Agent gửi danh sách dịch vụ..." : "Thiết bị không sử dụng Agent.")
-                                    </MudText>
+                                    <div class="noc-meta">
+                                        @(_device.MonitoringMode == MonitoringMode.PingAndAgent ? "Đang chờ Agent gửi trạng thái dịch vụ" : "Thiết bị không sử dụng Agent")
+                                    </div>
                                 }
                                 else
                                 {
@@ -202,7 +204,7 @@ else
                                         {
                                             var svcName = svc.Key[MetricKeys.ServiceStatusPrefix.Length..];
                                             var running = svc.Value >= 0.5;
-                                            <span class="@($"noc-pill font-mono {(running ? "status-pill-online" : "status-pill-critical")}")">
+                                            <span class="@($"noc-tag font-mono {(running ? "status-pill-online" : "status-pill-critical")}")">
                                                 @svcName · @(running ? "Running" : "Stopped")
                                             </span>
                                         }
@@ -251,7 +253,7 @@ else
                 {
                     <MudItem xs="12">
                         <MudDivider Class="my-1" />
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">CẤU HÌNH SNMP (MÃ HÓA BẢO MẬT DATA PROTECTION API)</MudText>
+                        <div class="noc-label mt-1">Cấu hình SNMP (mã hóa bảo mật)</div>
                     </MudItem>
                     <MudItem xs="12" sm="4">
                         <MudSelect T="string" @bind-Value="_editSnmp.Version" Label="Phiên bản SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="!_canEdit">
@@ -335,7 +337,7 @@ else
         <!-- TAB 3: MAINTENANCE LOGS (BM.VP.03.04/02) -->
         <MudTabPanel Text="@($"Bảo trì & Nâng cấp ({_device.MaintenanceLogs.Count})")" Icon="@Icons.Material.Filled.Build">
             <div class="d-flex justify-space-between align-center mb-3">
-                <MudText Typo="Typo.subtitle2" Style="font-weight:700;">Lịch sử theo mẫu BM.VP.03.04/02</MudText>
+                <div class="noc-section-title">Lịch sử theo mẫu BM.VP.03.04/02</div>
                 @if (_canEdit)
                 {
                     <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
@@ -362,7 +364,7 @@ else
 
         <!-- TAB 4: ALERTS & INCIDENT TICKETS (BM.VP.03.04/04) -->
         <MudTabPanel Text="@($"Cảnh báo & Sự cố ({_device.IncidentTickets.Count})")" Icon="@Icons.Material.Filled.ReportProblem">
-            <MudText Typo="Typo.subtitle2" Style="font-weight:700;" Class="mb-2">Phiếu xử lý sự cố (BM.VP.03.04/04)</MudText>
+            <div class="noc-section-title mb-2">Phiếu xử lý sự cố (BM.VP.03.04/04)</div>
             <MudTable Items="_device.IncidentTickets" Dense="true" Hover="true" Class="mb-4">
                 <HeaderContent>
                     <MudTh>Mã phiếu</MudTh><MudTh>Ngày báo</MudTh><MudTh>Hiện tượng</MudTh><MudTh>Nguyên nhân</MudTh><MudTh>Khắc phục</MudTh><MudTh>Trạng thái</MudTh>
@@ -377,7 +379,7 @@ else
                 </RowTemplate>
             </MudTable>
 
-            <MudText Typo="Typo.subtitle2" Style="font-weight:700;" Class="mb-2">Lịch sử Cảnh báo giám sát</MudText>
+            <div class="noc-section-title mb-2">Lịch sử cảnh báo giám sát</div>
             <MudTable Items="_device.Alerts" Dense="true" Hover="true">
                 <HeaderContent>
                     <MudTh>Thời điểm</MudTh><MudTh>Mức độ</MudTh><MudTh>Trạng thái</MudTh><MudTh>Nội dung</MudTh><MudTh>Thao tác</MudTh>
@@ -579,7 +581,7 @@ else
             await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart",
                 "chart-dev-ping",
                 ping.Select(s => s.TimestampUtc.ToLocalTime().ToString("HH:mm")).ToArray(),
-                new[] { new { name = "Ping RTT", color = "#38BDF8", area = true, values = ping.Select(s => s.Value).ToArray() } },
+                new[] { new { name = "Ping RTT", color = ThemeState.IsDarkMode ? "#2EA8E6" : "#0369A1", area = true, values = ping.Select(s => s.Value).ToArray() } },
                 "ms", ThemeState.IsDarkMode);
 
             var cpu = await DeviceSvc.GetRecentMetricsAsync(Id, MetricKeys.CpuPercent, 24, 60);
@@ -592,9 +594,9 @@ else
                 labels,
                 new object[]
                 {
-                    new { name = "CPU %", color = "#38BDF8", area = true, values = cpu.Select(s => s.Value).ToArray() },
-                    new { name = "RAM %", color = "#818CF8", area = false, values = ram.Select(s => s.Value).ToArray() },
-                    new { name = "Ổ đĩa %", color = "#F59E0B", area = false, values = disk.Select(s => s.Value).ToArray() }
+                    new { name = "CPU %", color = ThemeState.IsDarkMode ? "#2EA8E6" : "#0369A1", area = true, values = cpu.Select(s => s.Value).ToArray() },
+                    new { name = "RAM %", color = ThemeState.IsDarkMode ? "#9AA3B2" : "#525B6B", area = false, values = ram.Select(s => s.Value).ToArray() },
+                    new { name = "Ổ đĩa %", color = ThemeState.IsDarkMode ? "#D99429" : "#B45309", area = false, values = disk.Select(s => s.Value).ToArray() }
                 },
                 "%", ThemeState.IsDarkMode);
         }
@@ -700,13 +702,13 @@ else
         Nav.NavigateTo("/incidents");
     }
 
-    private static Color GetOpColor(OperationalStatus s) => s switch
+    private static string GetOpTagClass(OperationalStatus s) => s switch
     {
-        OperationalStatus.Online => Color.Success,
-        OperationalStatus.Warning => Color.Warning,
-        OperationalStatus.Critical => Color.Error,
-        OperationalStatus.Maintenance => Color.Info,
-        _ => Color.Default
+        OperationalStatus.Online => "status-pill-online",
+        OperationalStatus.Warning => "status-pill-warning",
+        OperationalStatus.Critical => "status-pill-critical",
+        OperationalStatus.Maintenance => "status-pill-accent",
+        _ => "status-pill-role"
     };
 }
 

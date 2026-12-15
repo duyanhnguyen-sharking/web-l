@@ -1,7 +1,8 @@
-// Apache ECharts JS Interop module for Smart Campus NOC Dashboard & Device Performance
+// Apache ECharts JS Interop module — Graphite NOC Palette
 
 window.SmartCampusCharts = (function () {
     const charts = {};
+    const MONO_FONT = "'Cascadia Mono', 'JetBrains Mono', 'Consolas', monospace";
 
     function ensureChart(elementId) {
         const el = document.getElementById(elementId);
@@ -21,65 +22,78 @@ window.SmartCampusCharts = (function () {
         return instance;
     }
 
+    function getThemeColors(isDark) {
+        return {
+            text: isDark ? '#9AA3B2' : '#525B6B',
+            muted: isDark ? '#70798A' : '#6C7689',
+            grid: isDark ? 'rgba(237,240,245,0.07)' : 'rgba(20,23,29,0.08)',
+            tooltipBg: isDark ? '#181C22' : '#FFFFFF',
+            tooltipBorder: isDark ? 'rgba(237,240,245,0.14)' : 'rgba(20,23,29,0.14)',
+            tooltipText: isDark ? '#EDF0F5' : '#14171D',
+            accent: isDark ? '#2EA8E6' : '#0369A1',
+            peak: isDark ? '#D99429' : '#B45309'
+        };
+    }
+
     function renderLatencyChart(elementId, labels, avgValues, maxValues, isDark) {
         const chart = ensureChart(elementId);
         if (!chart) return;
 
-        const textColor = isDark ? '#94A3B8' : '#475569';
-        const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+        const c = getThemeColors(isDark);
 
         chart.setOption({
             backgroundColor: 'transparent',
+            animationDuration: 320,
             tooltip: {
                 trigger: 'axis',
-                backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
-                borderColor: isDark ? '#334155' : '#CBD5E1',
-                textStyle: { color: isDark ? '#F8FAFC' : '#0F172A', fontSize: 12 }
+                backgroundColor: c.tooltipBg,
+                borderColor: c.tooltipBorder,
+                borderWidth: 1,
+                textStyle: { color: c.tooltipText, fontSize: 12, fontFamily: MONO_FONT }
             },
-            legend: {
-                top: 0,
-                right: 8,
-                textStyle: { color: textColor, fontSize: 12 }
-            },
-            grid: { left: 44, right: 16, top: 34, bottom: 26 },
+            // Header in Home.razor displays the clean legend — avoid duplicate legend
+            legend: { show: false },
+            grid: { left: 44, right: 16, top: 20, bottom: 24 },
             xAxis: {
                 type: 'category',
                 data: labels,
-                axisLine: { lineStyle: { color: gridColor } },
-                axisLabel: { color: textColor, fontSize: 11 }
+                axisLine: { lineStyle: { color: c.grid } },
+                axisTick: { show: false },
+                axisLabel: { color: c.muted, fontSize: 11, fontFamily: MONO_FONT }
             },
             yAxis: {
                 type: 'value',
                 name: 'ms',
-                nameTextStyle: { color: textColor, fontSize: 11 },
-                splitLine: { lineStyle: { color: gridColor } },
-                axisLabel: { color: textColor, fontSize: 11 }
+                nameTextStyle: { color: c.muted, fontSize: 11, fontFamily: MONO_FONT },
+                splitLine: { lineStyle: { color: c.grid } },
+                axisLabel: { color: c.muted, fontSize: 11, fontFamily: MONO_FONT }
             },
             series: [
                 {
-                    name: 'Độ trễ TB (ms)',
+                    name: 'Độ trễ trung bình',
                     type: 'line',
-                    smooth: true,
+                    smooth: 0.3,
                     symbol: 'circle',
-                    symbolSize: 5,
+                    symbolSize: 4,
+                    showSymbol: false,
                     data: avgValues,
-                    itemStyle: { color: '#38BDF8' },
-                    lineStyle: { width: 2.5, color: '#38BDF8' },
+                    itemStyle: { color: c.accent },
+                    lineStyle: { width: 2, color: c.accent },
                     areaStyle: {
                         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: 'rgba(56, 189, 248, 0.35)' },
-                            { offset: 1, color: 'rgba(56, 189, 248, 0.02)' }
+                            { offset: 0, color: isDark ? 'rgba(46, 168, 230, 0.20)' : 'rgba(3, 105, 161, 0.14)' },
+                            { offset: 1, color: 'rgba(46, 168, 230, 0.00)' }
                         ])
                     }
                 },
                 {
-                    name: 'Độ trễ Đỉnh (ms)',
+                    name: 'Độ trễ đỉnh',
                     type: 'line',
-                    smooth: true,
+                    smooth: 0.3,
                     symbol: 'none',
                     data: maxValues,
-                    itemStyle: { color: '#F59E0B' },
-                    lineStyle: { width: 1.8, type: 'dashed', color: '#F59E0B' }
+                    itemStyle: { color: c.peak },
+                    lineStyle: { width: 1.5, type: 'dashed', color: c.peak }
                 }
             ]
         }, true);
@@ -89,25 +103,26 @@ window.SmartCampusCharts = (function () {
         const chart = ensureChart(elementId);
         if (!chart) return;
 
-        const textColor = isDark ? '#CBD5E1' : '#334155';
-        const gridColor = isDark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.08)';
+        const c = getThemeColors(isDark);
 
         chart.setOption({
             backgroundColor: 'transparent',
+            animationDuration: 300,
             tooltip: {
                 trigger: 'axis',
                 axisPointer: { type: 'shadow' },
-                backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
-                borderColor: isDark ? '#334155' : '#CBD5E1',
-                textStyle: { color: isDark ? '#F8FAFC' : '#0F172A', fontSize: 12 },
+                backgroundColor: c.tooltipBg,
+                borderColor: c.tooltipBorder,
+                borderWidth: 1,
+                textStyle: { color: c.tooltipText, fontSize: 12, fontFamily: MONO_FONT },
                 valueFormatter: (val) => `${val} ${unit}`
             },
-            grid: { left: 105, right: 48, top: 8, bottom: 18 },
+            grid: { left: 108, right: 52, top: 8, bottom: 20 },
             xAxis: {
                 type: 'value',
                 max: unit === '%' ? 100 : null,
-                splitLine: { lineStyle: { color: gridColor } },
-                axisLabel: { color: textColor, fontSize: 10 }
+                splitLine: { lineStyle: { color: c.grid } },
+                axisLabel: { color: c.muted, fontSize: 11, fontFamily: MONO_FONT }
             },
             yAxis: {
                 type: 'category',
@@ -115,18 +130,18 @@ window.SmartCampusCharts = (function () {
                 data: labels,
                 axisLine: { show: false },
                 axisTick: { show: false },
-                axisLabel: { color: textColor, fontSize: 11, fontWeight: 600 }
+                axisLabel: { color: c.text, fontSize: 11, fontWeight: 500, fontFamily: MONO_FONT }
             },
             series: [
                 {
                     type: 'bar',
-                    barWidth: 14,
+                    barWidth: 12,
                     data: values.map(v => ({
                         value: v,
                         itemStyle: {
-                            borderRadius: [0, 6, 6, 0],
-                            color: unit === '%' && v >= 90 ? '#EF4444'
-                                : unit === '%' && v >= 75 ? '#F59E0B'
+                            borderRadius: [0, 4, 4, 0],
+                            color: unit === '%' && v >= 90 ? (isDark ? '#E05252' : '#C81E1E')
+                                : unit === '%' && v >= 75 ? c.peak
                                     : color
                         }
                     })),
@@ -134,8 +149,9 @@ window.SmartCampusCharts = (function () {
                         show: true,
                         position: 'right',
                         formatter: `{c} ${unit}`,
-                        color: textColor,
-                        fontSize: 11
+                        color: c.text,
+                        fontSize: 11,
+                        fontFamily: MONO_FONT
                     }
                 }
             ]
@@ -146,41 +162,50 @@ window.SmartCampusCharts = (function () {
         const chart = ensureChart(elementId);
         if (!chart) return;
 
-        const textColor = isDark ? '#94A3B8' : '#475569';
-        const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+        const c = getThemeColors(isDark);
 
         chart.setOption({
             backgroundColor: 'transparent',
+            animationDuration: 300,
             tooltip: {
                 trigger: 'axis',
-                backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
-                borderColor: isDark ? '#334155' : '#CBD5E1',
-                textStyle: { color: isDark ? '#F8FAFC' : '#0F172A', fontSize: 12 }
+                backgroundColor: c.tooltipBg,
+                borderColor: c.tooltipBorder,
+                borderWidth: 1,
+                textStyle: { color: c.tooltipText, fontSize: 12, fontFamily: MONO_FONT }
             },
-            legend: { top: 0, right: 8, textStyle: { color: textColor, fontSize: 12 } },
-            grid: { left: 48, right: 18, top: 36, bottom: 26 },
+            legend: {
+                top: 0,
+                right: 8,
+                itemWidth: 14,
+                itemHeight: 8,
+                textStyle: { color: c.text, fontSize: 12 }
+            },
+            grid: { left: 48, right: 16, top: 32, bottom: 24 },
             xAxis: {
                 type: 'category',
                 data: labels,
-                axisLabel: { color: textColor, fontSize: 11 }
+                axisLine: { lineStyle: { color: c.grid } },
+                axisTick: { show: false },
+                axisLabel: { color: c.muted, fontSize: 11, fontFamily: MONO_FONT }
             },
             yAxis: {
                 type: 'value',
                 name: unit,
                 max: unit === '%' ? 100 : null,
-                nameTextStyle: { color: textColor, fontSize: 11 },
-                splitLine: { lineStyle: { color: gridColor } },
-                axisLabel: { color: textColor, fontSize: 11 }
+                nameTextStyle: { color: c.muted, fontSize: 11, fontFamily: MONO_FONT },
+                splitLine: { lineStyle: { color: c.grid } },
+                axisLabel: { color: c.muted, fontSize: 11, fontFamily: MONO_FONT }
             },
             series: seriesList.map(s => ({
                 name: s.name,
                 type: 'line',
-                smooth: true,
+                smooth: 0.3,
                 symbol: 'none',
                 data: s.values,
                 itemStyle: { color: s.color },
-                lineStyle: { width: 2.2, color: s.color },
-                areaStyle: s.area ? { opacity: 0.14, color: s.color } : undefined
+                lineStyle: { width: 2, color: s.color },
+                areaStyle: s.area ? { opacity: 0.12, color: s.color } : undefined
             }))
         }, true);
     }
@@ -196,4 +221,3 @@ window.SmartCampusCharts = (function () {
 
     return { renderLatencyChart, renderHorizontalBarChart, renderDeviceMetricsChart, dispose };
 })();
-

@@ -17,63 +17,63 @@
 <MudDialogProvider MaxWidth="MaxWidth.Medium" FullWidth="true" />
 <MudSnackbarProvider />
 
-<MudLayout>
-    <MudAppBar Elevation="0" Dense="false" Color="Color.Dark" Class="noc-appbar" Style="height:56px;background:#0F172A;">
+<MudLayout Class="@(ThemeState.IsDarkMode ? "noc-theme-dark" : "noc-theme-light")">
+    <MudAppBar Elevation="0" Dense="false" Class="noc-appbar" Style="height:56px;">
         <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleDrawer" Class="d-lg-none mr-1" />
 
-        <!-- Live SignalR Pulse -->
+        <!-- Signature Live Telemetry Indicator -->
         <div class="d-flex align-center gap-2">
-            <span class="live-dot" title="SignalR Real-Time kết nối"></span>
-            <span class="font-mono d-none d-sm-inline" style="font-size:12px;color:#F1F5F9;font-weight:500;">Live SignalR</span>
+            <span class="live-dot" title="Kết nối thời gian thực đang hoạt động"></span>
+            <span class="font-mono d-none d-sm-inline" style="font-size:12px;color:var(--noc-text-secondary);font-weight:500;">Trực tuyến</span>
         </div>
 
-        <div class="d-none d-sm-block mx-3" style="height:18px;width:1px;background:#1E293B;"></div>
+        <div class="d-none d-sm-block mx-3 noc-divider-v"></div>
 
-        <!-- Academy Logo + Official Name + Lab Mode Pill (from Stitch) -->
-        <a href="/" class="d-flex align-center gap-2" style="text-decoration:none;color:#F1F5F9;">
+        <!-- Official Academy Brand -->
+        <a href="/" class="d-flex align-center gap-2" style="text-decoration:none;color:var(--noc-text-primary);">
             <img src="images/academy-logo.png" alt="Học viện Kỹ thuật và Công nghệ An ninh"
-                 style="height:34px;width:34px;object-fit:contain;flex-shrink:0;" />
-            <span style="font-size:15px;font-weight:600;letter-spacing:-0.01em;white-space:nowrap;">
+                 style="height:32px;width:32px;object-fit:contain;flex-shrink:0;" />
+            <span style="font-size:14px;font-weight:500;letter-spacing:0;white-space:nowrap;">
                 Học viện Kỹ thuật và Công nghệ An ninh
             </span>
         </a>
 
         @if (_isLabMode)
         {
-            <span class="noc-pill status-pill-lab font-mono ml-3 d-none d-md-inline-flex" style="font-size:11.5px;">
+            <span class="noc-tag status-pill-lab font-mono ml-3 d-none d-md-inline-flex">
                 Lab Mode
             </span>
         }
 
         <MudSpacer />
 
-        <MudTooltip Text="Mở NOC Fullscreen">
+        <MudTooltip Text="Mở màn hình trực NOC">
             <MudIconButton Icon="@Icons.Material.Filled.Fullscreen" Color="Color.Inherit" Href="/noc" Size="Size.Small" Class="mx-1" />
         </MudTooltip>
 
         <MudTooltip Text="Cảnh báo nguyên nhân gốc đang mở">
             <MudBadge Content="@_openAlertCount" Visible="@(_openAlertCount > 0)" Color="Color.Error" Overlap="true" Class="mx-1">
-                <MudIconButton Icon="@Icons.Material.Filled.Notifications" Color="@(_openAlertCount > 0 ? Color.Error : Color.Inherit)" Href="/alerts" Size="Size.Small" />
+                <MudIconButton Icon="@Icons.Material.Filled.NotificationsNone" Color="@(_openAlertCount > 0 ? Color.Error : Color.Inherit)" Href="/alerts" Size="Size.Small" />
             </MudBadge>
         </MudTooltip>
 
-        <MudTooltip Text="@(ThemeState.IsDarkMode ? "Chuyển sang giao diện Sáng" : "Chuyển sang chế độ Dark NOC")">
+        <MudTooltip Text="@(ThemeState.IsDarkMode ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối")">
             <MudIconButton Icon="@(ThemeState.IsDarkMode ? Icons.Material.Filled.DarkMode : Icons.Material.Filled.LightMode)"
                            Color="Color.Inherit" OnClick="ToggleTheme" Size="Size.Small" Class="mx-1" />
         </MudTooltip>
 
-        <div class="d-none d-sm-block mx-2" style="height:20px;width:1px;background:#1E293B;"></div>
+        <div class="d-none d-sm-block mx-2 noc-divider-v"></div>
 
         <AuthorizeView>
             <Authorized>
                 <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                     <ActivatorContent>
-                        <div class="d-flex align-center gap-2 px-2 py-1" style="cursor:pointer;border-radius:10px;">
-                            <div style="width:28px;height:28px;border-radius:50%;background:rgba(56,189,248,0.16);border:1px solid #334155;display:flex;align-items:center;justify-content:center;">
-                                <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" Style="color:#F1F5F9;font-size:16px;" />
+                        <div class="d-flex align-center gap-2 px-2 py-1" style="cursor:pointer;border-radius:8px;">
+                            <div style="width:28px;height:28px;border-radius:50%;background:var(--noc-surface-raised);border:1px solid var(--noc-border-strong);display:flex;align-items:center;justify-content:center;">
+                                <MudIcon Icon="@Icons.Material.Outlined.Person" Size="Size.Small" Style="color:var(--noc-text-secondary);font-size:16px;" />
                             </div>
-                            <span class="d-none d-md-inline" style="font-size:13px;color:#F1F5F9;">@context.User.Identity?.Name</span>
-                            <span class="noc-pill status-pill-role font-mono" style="font-size:11.5px;">@GetRoleLabel(context.User)</span>
+                            <span class="d-none d-md-inline" style="font-size:13px;color:var(--noc-text-primary);">@context.User.Identity?.Name</span>
+                            <span class="noc-tag status-pill-role font-mono">@GetRoleLabel(context.User)</span>
                         </div>
                     </ActivatorContent>
                     <ChildContent>
@@ -81,10 +81,10 @@
                             <MudText Typo="Typo.caption">Vai trò: @GetRoleLabel(context.User)</MudText>
                         </MudMenuItem>
                         <MudDivider />
-                        <MudMenuItem Icon="@Icons.Material.Filled.LockReset" OnClick="OpenChangePasswordDialog">
+                        <MudMenuItem Icon="@Icons.Material.Outlined.LockReset" OnClick="OpenChangePasswordDialog">
                             Đổi mật khẩu
                         </MudMenuItem>
-                        <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))">
+                        <MudMenuItem Icon="@Icons.Material.Outlined.Logout" OnClick="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))">
                             Đăng xuất
                         </MudMenuItem>
                     </ChildContent>
@@ -98,7 +98,7 @@
     </MudDrawer>
 
     <MudMainContent>
-        <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-5 px-5" Style="max-width:1600px;">
+        <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-6 px-6" Style="max-width:1560px;">
             @Body
         </MudContainer>
     </MudMainContent>
@@ -258,7 +258,7 @@
             _pwdCurrent = string.Empty;
             _pwdNew = string.Empty;
             _pwdConfirm = string.Empty;
-            Snackbar.Add("Đã đổi mật khẩu thành công!", Severity.Success);
+            Snackbar.Add("Đã cập nhật mật khẩu", Severity.Success);
         }
         finally
         {

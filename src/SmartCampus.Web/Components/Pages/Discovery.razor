@@ -10,51 +10,54 @@
 
 <PageTitle>Phát hiện Thiết bị mới — Smart Campus Monitor</PageTitle>
 
-<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
     <div>
-        <MudText Typo="Typo.h5" Style="font-weight:700;">Khám phá Thiết bị &amp; Hàng đợi Chờ duyệt</MudText>
-        <MudText Typo="Typo.caption" Color="Color.Secondary">
-            Quét ICMP / ARP / SNMP LLDP-CDP trong dải Subnet được Admin cho phép — không bao giờ tự ghi đè sơ đồ đang vận hành
-        </MudText>
+        <h1 class="noc-page-title ma-0">Phát hiện thiết bị mới</h1>
+        <div class="noc-meta mt-1">
+            Quét ICMP, ARP và SNMP LLDP/CDP trong dải subnet cho phép trước khi phê duyệt vào sơ đồ
+        </div>
     </div>
 
     <div class="d-flex align-center gap-2 flex-wrap">
         @if (!string.IsNullOrWhiteSpace(_allowedSubnets))
         {
-            <span class="noc-pill status-pill-role font-mono" style="font-size:11.5px;">@_allowedSubnets</span>
+            <span class="noc-tag font-mono">@_allowedSubnets</span>
         }
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_scanning"
-                   StartIcon="@Icons.Material.Filled.Radar" OnClick="RunScanNowAsync">
-            @(_scanning ? "Đang quét Subnet..." : "Quét dải Subnet ngay")
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="_scanning"
+                   StartIcon="@Icons.Material.Outlined.Radar" OnClick="RunScanNowAsync">
+            @(_scanning ? "Đang quét subnet" : "Quét dải subnet")
         </MudButton>
     </div>
 </div>
 
-<!-- 3 Mini Summary Cards (from Stitch 11-discovery) -->
-<MudGrid Spacing="3" Class="mb-4">
+<!-- 3 Compact Summary Cards -->
+<MudGrid Spacing="3" Class="mb-6">
+    @{
+        var pendingCnt = _items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Pending);
+    }
     <MudItem xs="4">
         <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
-            <div class="noc-overline">CHỜ QTM DUYỆT</div>
-            <div class="noc-kpi-value mt-1" style="color:#F59E0B;">@_items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Pending)</div>
+            <div class="noc-label">Chờ QTM duyệt</div>
+            <div class="noc-kpi-value mt-2" style="@(pendingCnt > 0 ? "color:var(--noc-warning-text);" : "")">@pendingCnt</div>
         </MudPaper>
     </MudItem>
     <MudItem xs="4">
         <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
-            <div class="noc-overline">ĐÃ DUYỆT VÀO SƠ ĐỒ</div>
-            <div class="noc-kpi-value mt-1" style="color:#10B981;">@_items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Approved)</div>
+            <div class="noc-label">Đã duyệt vào sơ đồ</div>
+            <div class="noc-kpi-value mt-2">@_items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Approved)</div>
         </MudPaper>
     </MudItem>
     <MudItem xs="4">
         <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
-            <div class="noc-overline">ĐÃ BỎ QUA</div>
-            <div class="noc-kpi-value mt-1" style="color:#94A3B8;">@_items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Ignored)</div>
+            <div class="noc-label">Đã bỏ qua</div>
+            <div class="noc-kpi-value mt-2">@_items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Ignored)</div>
         </MudPaper>
     </MudItem>
 </MudGrid>
 
 <MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
-    <div class="px-5 py-3" style="border-bottom:1px solid rgba(148,163,184,0.14);">
-        <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Danh sách Thiết bị Phát hiện (Hybrid Discovery Queue)</MudText>
+    <div class="px-5 py-4" style="border-bottom:1px solid var(--noc-border);">
+        <div class="noc-section-title">Hàng đợi thiết bị phát hiện</div>
     </div>
     <MudTable Items="_items" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
         <HeaderContent>
@@ -227,7 +230,7 @@
             return;
         }
         _showApproveDialog = false;
-        Snackbar.Add($"Đã duyệt thành thiết bị chính thức {created?.AssetCode} trên Sơ đồ mạng!", Severity.Success);
+        Snackbar.Add($"Đã duyệt thành thiết bị chính thức {created?.AssetCode} trên sơ đồ mạng.", Severity.Success);
         _existingDevices = await DeviceSvc.GetDevicesAsync();
         await LoadAsync();
     }

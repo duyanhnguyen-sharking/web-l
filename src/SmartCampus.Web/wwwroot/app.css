@@ -1,158 +1,319 @@
-/* Smart Campus Monitor — Stitch Dark NOC Design System Tokens & Utilities */
+/* Smart Campus Monitor — Graphite NOC Design Tokens & Utilities */
 
-:root {
-    --noc-canvas: #0B1120;
-    --noc-chrome: #0F172A;
-    --noc-surface: #111827;
-    --noc-surface-low: #151B2B;
-    --noc-surface-container: #191F2F;
-    --noc-surface-high: #242A3A;
-    --noc-border-subtle: #1E293B;
-    --noc-border-muted: #334155;
-    --noc-text-primary: #F1F5F9;
-    --noc-text-secondary: #94A3B8;
-    --noc-cyan: #38BDF8;
-    --noc-cerulean: #3198DC;
-    --noc-emerald: #10B981;
-    --noc-amber: #F59E0B;
-    --noc-crimson: #EF4444;
-    --noc-tangerine: #FB923C;
-    --noc-cobalt: #3B82F6;
-    --noc-indigo: #818CF8;
+:root,
+.noc-theme-dark {
+    --noc-chrome: #0E1014;
+    --noc-canvas: #13161B;
+    --noc-surface: #181C22;
+    --noc-surface-raised: #21262F;
+    --noc-border: rgba(237, 240, 245, 0.08);
+    --noc-border-strong: rgba(237, 240, 245, 0.16);
+    --noc-text-primary: #EDF0F5;
+    --noc-text-secondary: #9AA3B2;
+    --noc-text-muted: #70798A;
+
+    --noc-accent: #2EA8E6;
+    --noc-accent-text: #67C3F0;
+    --noc-accent-bg: rgba(46, 168, 230, 0.12);
+    --noc-accent-border: rgba(46, 168, 230, 0.28);
+
+    --noc-online: #34B37E;
+    --noc-online-bg: rgba(52, 179, 126, 0.12);
+    --noc-online-text: #5ED4A1;
+    --noc-online-border: rgba(52, 179, 126, 0.28);
+
+    --noc-warning: #D99429;
+    --noc-warning-bg: rgba(217, 148, 41, 0.12);
+    --noc-warning-text: #F0B44C;
+    --noc-warning-border: rgba(217, 148, 41, 0.30);
+
+    --noc-critical: #E05252;
+    --noc-critical-bg: rgba(224, 82, 82, 0.13);
+    --noc-critical-text: #F28080;
+    --noc-critical-border: rgba(224, 82, 82, 0.32);
+
+    --noc-suppressed: #E07B39;
+    --noc-suppressed-bg: rgba(224, 123, 57, 0.13);
+    --noc-suppressed-text: #F3A26B;
+    --noc-suppressed-border: rgba(224, 123, 57, 0.40);
+
+    --noc-info: #4C8BF5;
+    --noc-info-bg: rgba(76, 139, 245, 0.12);
+    --noc-info-text: #7FAEF8;
+    --noc-info-border: rgba(76, 139, 245, 0.28);
+
+    --noc-table-head-bg: #14181E;
+    --noc-meter-track: rgba(237, 240, 245, 0.08);
+    --noc-dot-grid: rgba(237, 240, 245, 0.07);
+    --noc-card-shadow: none;
+    --noc-top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --noc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.noc-theme-light {
+    --noc-chrome: #FFFFFF;
+    --noc-canvas: #F6F7F9;
+    --noc-surface: #FFFFFF;
+    --noc-surface-raised: #ECEFF3;
+    --noc-border: rgba(20, 23, 29, 0.08);
+    --noc-border-strong: rgba(20, 23, 29, 0.16);
+    --noc-text-primary: #14171D;
+    --noc-text-secondary: #525B6B;
+    --noc-text-muted: #6C7689;
+
+    --noc-accent: #0369A1;
+    --noc-accent-text: #0369A1;
+    --noc-accent-bg: rgba(3, 105, 161, 0.08);
+    --noc-accent-border: rgba(3, 105, 161, 0.24);
+
+    --noc-online: #15803D;
+    --noc-online-bg: #ECFDF3;
+    --noc-online-text: #166534;
+    --noc-online-border: rgba(21, 128, 61, 0.22);
+
+    --noc-warning: #B45309;
+    --noc-warning-bg: #FFFBEB;
+    --noc-warning-text: #92400E;
+    --noc-warning-border: rgba(180, 83, 9, 0.24);
+
+    --noc-critical: #C81E1E;
+    --noc-critical-bg: #FEF2F2;
+    --noc-critical-text: #991B1B;
+    --noc-critical-border: rgba(200, 30, 30, 0.24);
+
+    --noc-suppressed: #C2410C;
+    --noc-suppressed-bg: #FFF7ED;
+    --noc-suppressed-text: #9A3412;
+    --noc-suppressed-border: rgba(194, 65, 12, 0.36);
+
+    --noc-info: #1D4ED8;
+    --noc-info-bg: #EFF6FF;
+    --noc-info-text: #1E40AF;
+    --noc-info-border: rgba(29, 78, 216, 0.22);
+
+    --noc-table-head-bg: #F2F4F7;
+    --noc-meter-track: rgba(20, 23, 29, 0.08);
+    --noc-dot-grid: rgba(20, 23, 29, 0.07);
+    --noc-card-shadow: 0 1px 2px rgba(20, 23, 29, 0.04);
+    --noc-top-highlight: none;
 }
 
 html, body {
-    font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Segoe UI Variable', 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
     margin: 0;
     padding: 0;
     -webkit-font-smoothing: antialiased;
 }
 
-.font-mono, .tabular-nums {
-    font-family: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
+.font-mono,
+.tabular-nums {
+    font-family: 'Cascadia Mono', 'JetBrains Mono', 'Consolas', monospace;
     font-variant-numeric: tabular-nums;
 }
 
-/* Custom sleek NOC scrollbars */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: var(--noc-canvas); }
-::-webkit-scrollbar-thumb { background: var(--noc-border-subtle); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: var(--noc-border-muted); }
+/* Keyboard focus accessibility */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+    outline: 2px solid var(--noc-accent);
+    outline-offset: 2px;
+}
 
-/* Subtle engineering dot matrix */
+/* Quiet scrollbars */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--noc-border-strong); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--noc-text-muted); }
+
+/* Engineering dot grid for topology & technical canvas */
 .noc-dot-grid {
-    background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+    background-image: radial-gradient(var(--noc-dot-grid) 1px, transparent 1px);
     background-size: 24px 24px;
 }
 
-/* Stitch Flat Hairline Surface Cards */
+/* Hairline Surfaces (4px grid, nested radius 12px) */
 .noc-card {
     border-radius: 12px !important;
-    border: 1px solid rgba(148, 163, 184, 0.16) !important;
-    box-shadow: none !important;
+    border: 1px solid var(--noc-border) !important;
+    box-shadow: var(--noc-card-shadow) !important;
+    background-color: var(--noc-surface);
 }
 
 .noc-kpi-card {
     border-radius: 12px !important;
-    border: 1px solid rgba(148, 163, 184, 0.16) !important;
-    box-shadow: none !important;
-    transition: border-color 0.15s ease, transform 0.15s ease;
+    border: 1px solid var(--noc-border) !important;
+    box-shadow: var(--noc-card-shadow) !important;
+    background-color: var(--noc-surface);
+    height: 100%;
+    transition: border-color 150ms var(--noc-ease);
 }
 
 .noc-kpi-card:hover {
-    border-color: rgba(56, 189, 248, 0.45) !important;
-    transform: translateY(-1px);
+    border-color: var(--noc-border-strong) !important;
 }
 
-.noc-overline {
-    font-size: 11px !important;
-    font-weight: 700 !important;
-    letter-spacing: 0.08em !important;
-    text-transform: uppercase !important;
-    opacity: 0.78;
+/* Sentence-case card & section labels (no ALL-CAPS wide tracking) */
+.noc-overline,
+.noc-label {
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0 !important;
+    text-transform: none !important;
+    line-height: 16px !important;
+    color: var(--noc-text-secondary);
 }
 
 .noc-kpi-value {
-    font-family: 'JetBrains Mono', 'Consolas', monospace !important;
+    font-family: 'Cascadia Mono', 'JetBrains Mono', 'Consolas', monospace !important;
     font-variant-numeric: tabular-nums;
-    font-size: 26px !important;
-    font-weight: 700 !important;
-    line-height: 1.2 !important;
+    font-size: 28px !important;
+    font-weight: 500 !important;
+    line-height: 1.15 !important;
+    color: var(--noc-text-primary);
 }
 
-/* Progress meter tracks matching Stitch Dashboard */
+.noc-page-title {
+    font-size: 24px !important;
+    font-weight: 500 !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.015em !important;
+    color: var(--noc-text-primary);
+}
+
+.noc-section-title {
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    line-height: 1.35 !important;
+    color: var(--noc-text-primary);
+}
+
+.noc-meta {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--noc-text-secondary);
+}
+
+.noc-divider-v {
+    height: 20px;
+    width: 1px;
+    background: var(--noc-border);
+}
+
+/* Precision progress meters */
 .noc-meter-track {
     width: 100%;
-    height: 10px;
-    border-radius: 9999px;
-    background: rgba(148, 163, 184, 0.14);
+    height: 6px;
+    border-radius: 3px;
+    background: var(--noc-meter-track);
     overflow: hidden;
 }
 
 .noc-meter-fill {
     height: 100%;
-    border-radius: 9999px;
-    transition: width 0.35s ease;
+    border-radius: 3px;
 }
 
-/* Live SignalR Ping Dot */
+/* Signature Live Telemetry Dot — used strictly for active NOC / SignalR status */
 .live-dot {
     position: relative;
     display: inline-block;
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-    background-color: #10B981;
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75);
-    animation: pulse-green 2s infinite;
+    background-color: var(--noc-online);
+    box-shadow: 0 0 0 0 rgba(52, 179, 126, 0.55);
+    animation: noc-live-pulse 2.4s var(--noc-ease) infinite;
 }
 
-@keyframes pulse-green {
-    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); }
-    70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+@keyframes noc-live-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(52, 179, 126, 0.50); }
+    70% { box-shadow: 0 0 0 6px rgba(52, 179, 126, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(52, 179, 126, 0); }
 }
 
-/* Appbar hairline separator */
+/* AppBar & Drawer Chrome */
 .noc-appbar {
-    border-bottom: 1px solid rgba(148, 163, 184, 0.14) !important;
+    background-color: var(--noc-chrome) !important;
+    color: var(--noc-text-primary) !important;
+    border-bottom: 1px solid var(--noc-border) !important;
     box-shadow: none !important;
 }
 
 .noc-drawer {
-    border-right: 1px solid rgba(148, 163, 184, 0.14) !important;
+    background-color: var(--noc-chrome) !important;
+    border-right: 1px solid var(--noc-border) !important;
 }
 
-/* Sidebar styling matching Stitch */
+/* Navigation: 36px dense rows, aligned icons, clear 20/8 section spacing */
 .nav-section-title {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    opacity: 0.72;
-    padding: 16px 14px 6px 14px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    line-height: 16px;
+    color: var(--noc-text-muted);
+    padding: 20px 16px 8px 16px;
+}
+
+.nav-section-title:first-child {
+    padding-top: 8px;
 }
 
 .mud-nav-link {
-    border-radius: 10px !important;
+    border-radius: 8px !important;
     margin: 2px 8px !important;
-    padding-top: 8px !important;
-    padding-bottom: 8px !important;
-    font-size: 13.5px !important;
+    min-height: 36px !important;
+    padding: 6px 12px !important;
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    color: var(--noc-text-secondary) !important;
+    border: 1px solid transparent;
+    transition: background-color 140ms var(--noc-ease), color 140ms var(--noc-ease), border-color 140ms var(--noc-ease);
+}
+
+.mud-nav-link:hover:not(.mud-nav-link-disabled) {
+    background-color: var(--noc-surface-raised) !important;
+    color: var(--noc-text-primary) !important;
+}
+
+.mud-nav-link .mud-nav-link-icon {
+    color: var(--noc-text-muted) !important;
+    margin-right: 10px !important;
+    font-size: 18px !important;
 }
 
 .mud-nav-link.active:not(.mud-nav-link-disabled) {
-    background-color: rgba(56, 189, 248, 0.14) !important;
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    font-weight: 600 !important;
+    background-color: var(--noc-surface-raised) !important;
+    border-color: var(--noc-border-strong) !important;
+    box-shadow: var(--noc-top-highlight);
+    color: var(--noc-text-primary) !important;
+    font-weight: 500 !important;
+}
+
+.mud-nav-link.active:not(.mud-nav-link-disabled) .mud-nav-link-icon {
+    color: var(--noc-accent) !important;
 }
 
 .noc-sidebar-engine-box {
-    margin: 14px 12px 12px 12px;
+    margin: 12px;
     padding: 12px;
-    border-radius: 10px;
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    background: rgba(17, 24, 39, 0.75);
+    border-radius: 8px;
+    border: 1px solid var(--noc-border);
+    background: var(--noc-surface);
+}
+
+/* Outlined quiet buttons & icon controls */
+.noc-outline-btn {
+    border: 1px solid var(--noc-border-strong) !important;
+    border-radius: 8px !important;
+    color: var(--noc-text-primary) !important;
+}
+
+.noc-outline-btn:hover {
+    background-color: var(--noc-surface-raised) !important;
 }
 
 /* Topology Canvas */
@@ -163,8 +324,9 @@ html, body {
     min-height: 540px;
     border-radius: 12px;
     overflow: hidden;
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    background-image: radial-gradient(rgba(148, 163, 184, 0.15) 1px, transparent 1px);
+    border: 1px solid var(--noc-border);
+    background-color: var(--noc-surface);
+    background-image: radial-gradient(var(--noc-dot-grid) 1px, transparent 1px);
     background-size: 24px 24px;
 }
 
@@ -173,101 +335,138 @@ html, body {
     height: 100%;
 }
 
+/* NOC Wallboard — intentionally dark control-room canvas */
 .noc-wallboard {
     min-height: calc(100vh - 88px);
-    padding: 18px;
+    padding: 24px;
     border-radius: 12px;
-    border: 1px solid #1E293B;
+    background: #0E1014;
+    color: #EDF0F5;
+    border: 1px solid rgba(237, 240, 245, 0.08);
 }
 
-/* Semantic Status Pills matching Stitch */
-.noc-pill {
+/* Quiet semantic tags & keycaps (radius 6px, not full pills) */
+.noc-pill,
+.noc-tag {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 10px;
-    border-radius: 9999px;
+    padding: 2px 8px;
+    border-radius: 6px;
     font-size: 12px;
+    line-height: 18px;
     font-weight: 500;
-    border: 1px solid rgba(148, 163, 184, 0.25);
+    border: 1px solid var(--noc-border-strong);
+    background: var(--noc-surface-raised);
+    color: var(--noc-text-secondary);
 }
 
 .status-pill-critical {
-    background: rgba(239, 68, 68, 0.15) !important;
-    color: #FCA5A5 !important;
-    border: 1px solid rgba(239, 68, 68, 0.45) !important;
+    background: var(--noc-critical-bg) !important;
+    color: var(--noc-critical-text) !important;
+    border: 1px solid var(--noc-critical-border) !important;
 }
 
 .status-pill-suppressed {
-    background: rgba(251, 146, 60, 0.15) !important;
-    color: #FDBA74 !important;
-    border: 1px dashed rgba(251, 146, 60, 0.55) !important;
+    background: var(--noc-suppressed-bg) !important;
+    color: var(--noc-suppressed-text) !important;
+    border: 1px dashed var(--noc-suppressed-border) !important;
 }
 
 .status-pill-online {
-    background: rgba(16, 185, 129, 0.15) !important;
-    color: #6EE7B7 !important;
-    border: 1px solid rgba(16, 185, 129, 0.40) !important;
+    background: var(--noc-online-bg) !important;
+    color: var(--noc-online-text) !important;
+    border: 1px solid var(--noc-online-border) !important;
 }
 
 .status-pill-warning {
-    background: rgba(245, 158, 11, 0.15) !important;
-    color: #FCD34D !important;
-    border: 1px solid rgba(245, 158, 11, 0.45) !important;
+    background: var(--noc-warning-bg) !important;
+    color: var(--noc-warning-text) !important;
+    border: 1px solid var(--noc-warning-border) !important;
 }
 
 .status-pill-lab {
-    background: rgba(245, 158, 11, 0.15) !important;
-    border: 1px solid #334155 !important;
-    color: #FCD34D !important;
+    background: var(--noc-warning-bg) !important;
+    border: 1px solid var(--noc-warning-border) !important;
+    color: var(--noc-warning-text) !important;
 }
 
 .status-pill-role {
-    background: rgba(56, 189, 248, 0.15) !important;
-    border: 1px solid #334155 !important;
-    color: #8ED5FF !important;
+    background: var(--noc-surface-raised) !important;
+    border: 1px solid var(--noc-border-strong) !important;
+    color: var(--noc-text-secondary) !important;
 }
 
+.status-pill-accent {
+    background: var(--noc-accent-bg) !important;
+    border: 1px solid var(--noc-accent-border) !important;
+    color: var(--noc-accent-text) !important;
+}
+
+/* Quiet mono sidebar counts */
 .noc-badge-red {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 22px;
+    min-width: 20px;
     height: 20px;
-    padding: 0 7px;
-    border-radius: 9999px;
-    background: rgba(239, 68, 68, 0.20);
-    border: 1px solid rgba(239, 68, 68, 0.45);
-    color: #FCA5A5;
-    font-family: 'JetBrains Mono', monospace;
+    padding: 0 6px;
+    border-radius: 6px;
+    background: var(--noc-critical-bg);
+    border: 1px solid var(--noc-critical-border);
+    color: var(--noc-critical-text);
+    font-family: 'Cascadia Mono', 'JetBrains Mono', 'Consolas', monospace;
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .noc-badge-emerald {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 22px;
+    min-width: 20px;
     height: 20px;
-    padding: 0 7px;
-    border-radius: 9999px;
-    background: rgba(16, 185, 129, 0.20);
-    border: 1px solid rgba(16, 185, 129, 0.45);
-    color: #6EE7B7;
-    font-family: 'JetBrains Mono', monospace;
+    padding: 0 6px;
+    border-radius: 6px;
+    background: var(--noc-online-bg);
+    border: 1px solid var(--noc-online-border);
+    color: var(--noc-online-text);
+    font-family: 'Cascadia Mono', 'JetBrains Mono', 'Consolas', monospace;
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
 }
 
-/* Dense table header matching Stitch */
+/* Clean dense data tables (theme-aware, sentence-case headers) */
 .noc-table .mud-table-head .mud-table-row {
-    background-color: rgba(15, 23, 42, 0.65);
+    background-color: var(--noc-table-head-bg);
 }
 
 .noc-table .mud-table-head th {
-    font-size: 11px !important;
-    font-weight: 700 !important;
-    letter-spacing: 0.08em !important;
-    text-transform: uppercase !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0 !important;
+    text-transform: none !important;
+    color: var(--noc-text-secondary) !important;
+    border-bottom: 1px solid var(--noc-border) !important;
+}
+
+.noc-table .mud-table-body .mud-table-row {
+    transition: background-color 120ms var(--noc-ease);
+}
+
+.noc-table .mud-table-body td {
+    border-bottom: 1px solid var(--noc-border) !important;
+}
+
+/* Respect user reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+    .live-dot {
+        animation: none !important;
+    }
+    *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
 }

@@ -13,39 +13,39 @@
 
 <PageTitle>Sơ đồ mạng (Network Topology) — Smart Campus Monitor</PageTitle>
 
-<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
     <div>
-        <MudText Typo="Typo.h5" Style="font-weight:700;">Sơ đồ mạng Tương tác</MudText>
-        <MudText Typo="Typo.caption" Color="Color.Secondary">
-            Kéo-thả lưu tọa độ tự động · Nhấp nút để xem thông số nóng &amp; khoanh vùng BFS · Cập nhật băng thông real-time
-        </MudText>
+        <h1 class="noc-page-title ma-0">Sơ đồ mạng tương tác</h1>
+        <div class="noc-meta mt-1">
+            Kéo thả để lưu tọa độ nút mạng, nhấp vào thiết bị để xem chỉ số nóng và khoanh vùng BFS
+        </div>
     </div>
 
     <div class="d-flex flex-wrap align-center gap-2">
-        <MudSelect T="int?" Value="_filterLocationId" ValueChanged="OnLocationFilterChanged" Label="Lọc Tòa / Tầng / Phòng"
+        <MudSelect T="int?" Value="_filterLocationId" ValueChanged="OnLocationFilterChanged" Label="Lọc theo vị trí"
                    Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Style="min-width:210px;" Clearable="true">
             @foreach (var loc in _locations)
             {
-                <MudSelectItem T="int?" Value="@loc.Id">@GetLocIndent(loc.Type) @loc.Name</MudSelectItem>
+                <MudSelectItem T="int?" Value="@loc.Id">@GetLocIndent(loc.Type)@loc.Name</MudSelectItem>
             }
         </MudSelect>
 
         <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
-            <MudIconButton Icon="@Icons.Material.Filled.ZoomIn" OnClick="@(() => ZoomAsync(1.2))" title="Phóng to" />
-            <MudIconButton Icon="@Icons.Material.Filled.ZoomOut" OnClick="@(() => ZoomAsync(0.8))" title="Thu nhỏ" />
-            <MudIconButton Icon="@Icons.Material.Filled.CenterFocusStrong" OnClick="FitCanvasAsync" title="Vừa khung nhìn" />
-            <MudIconButton Icon="@Icons.Material.Filled.AutoGraph" OnClick="AutoLayoutAsync" title="Tự sắp xếp phân cấp" />
+            <MudIconButton Icon="@Icons.Material.Outlined.ZoomIn" OnClick="@(() => ZoomAsync(1.2))" title="Phóng to" />
+            <MudIconButton Icon="@Icons.Material.Outlined.ZoomOut" OnClick="@(() => ZoomAsync(0.8))" title="Thu nhỏ" />
+            <MudIconButton Icon="@Icons.Material.Outlined.CenterFocusStrong" OnClick="FitCanvasAsync" title="Vừa khung nhìn" />
+            <MudIconButton Icon="@Icons.Material.Outlined.AutoGraph" OnClick="AutoLayoutAsync" title="Tự sắp xếp phân cấp" />
         </MudButtonGroup>
 
         <AuthorizeView Policy="@AppPolicies.Operator">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-                       StartIcon="@Icons.Material.Filled.AddLink" OnClick="@(() => _showAddLinkDialog = true)">
+                       StartIcon="@Icons.Material.Outlined.AddLink" OnClick="@(() => _showAddLinkDialog = true)">
                 Nối liên kết
             </MudButton>
             @if (_isLabMode)
             {
-                <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small"
-                           StartIcon="@Icons.Material.Filled.Restore" OnClick="ResetLabFaultsAsync">
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                           StartIcon="@Icons.Material.Outlined.Restore" OnClick="ResetLabFaultsAsync">
                     Khôi phục Lab
                 </MudButton>
             }
@@ -53,15 +53,15 @@
     </div>
 </div>
 
-<!-- Legend bar -->
-<div class="d-flex flex-wrap gap-3 align-center mb-2" style="font-size:12px;">
-    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;background:#10B981;display:inline-block;"></span> Online</span>
-    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;background:#F59E0B;display:inline-block;"></span> Warning</span>
-    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;background:#EF4444;display:inline-block;"></span> Critical (Nguyên nhân gốc - Nhấp nháy)</span>
-    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;border:2px dashed #FB923C;display:inline-block;"></span> Bị cô lập (Suppressed BFS)</span>
-    <span class="d-flex align-center gap-1"><span style="width:11px;height:11px;border-radius:3px;background:#3B82F6;display:inline-block;"></span> Đang bảo trì</span>
-    <span class="d-flex align-center gap-1 ml-2"><span style="width:18px;height:3px;background:#10B981;display:inline-block;"></span> Cáp quang (Fiber)</span>
-    <span class="d-flex align-center gap-1"><span style="width:18px;height:2px;background:#38BDF8;display:inline-block;"></span> Ethernet</span>
+<!-- Quiet Legend Bar -->
+<div class="d-flex flex-wrap gap-4 align-center mb-3 noc-meta">
+    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-online);display:inline-block;"></span> Online</span>
+    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-warning);display:inline-block;"></span> Cảnh báo</span>
+    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-critical);display:inline-block;"></span> Sự cố gốc</span>
+    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;border:1.5px dashed var(--noc-suppressed);display:inline-block;"></span> Bị cô lập (BFS)</span>
+    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-info);display:inline-block;"></span> Bảo trì</span>
+    <span class="d-flex align-center gap-2 ml-2"><span style="width:16px;height:3px;background:var(--noc-online);display:inline-block;border-radius:2px;"></span> Cáp quang</span>
+    <span class="d-flex align-center gap-2"><span style="width:16px;height:2px;background:var(--noc-accent);display:inline-block;border-radius:2px;"></span> Ethernet</span>
 </div>
 
 <MudGrid Spacing="2">
@@ -81,7 +81,7 @@
                         <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(_selectedNode.Status)">
                             @_selectedNode.Status
                         </MudChip>
-                        <MudText Typo="Typo.h6" Class="mt-1" Style="font-weight:700;">@_selectedNode.AssetCode</MudText>
+                        <MudText Typo="Typo.h6" Class="mt-2 font-mono" Style="font-weight:500;">@_selectedNode.AssetCode</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">@_selectedNode.Name</MudText>
                     </div>
                     <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _selectedNode = null)" />
@@ -151,7 +151,7 @@
         <MudItem xs="12" lg="3">
             <MudPaper Elevation="0" Class="pa-4 noc-card">
                 <div class="d-flex justify-space-between align-center">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:700;">Chi tiết Liên kết</MudText>
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:500;">Chi tiết liên kết</MudText>
                     <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _selectedEdge = null)" />
                 </div>
                 <MudDivider Class="my-2" />
@@ -367,7 +367,7 @@
     private async Task ToggleSimOutageAsync(int deviceId, bool isDown)
     {
         await SimController.InjectDeviceOutageAsync(deviceId, isDown);
-        Snackbar.Add(isDown ? "Đã tiêm sự cố mất kết nối — BFS đang khoanh vùng!" : "Đã khôi phục kết nối mô phỏng.",
+        Snackbar.Add(isDown ? "Đã mô phỏng mất kết nối — BFS đang khoanh vùng." : "Đã khôi phục kết nối mô phỏng.",
             isDown ? Severity.Warning : Severity.Success);
     }
 
@@ -388,10 +388,10 @@
 
     private static string GetLocIndent(LocationType type) => type switch
     {
-        LocationType.School => "🏫",
-        LocationType.Building => "  🏢",
-        LocationType.Floor => "    📐",
-        LocationType.Room => "      🚪",
+        LocationType.School => "",
+        LocationType.Building => "  ",
+        LocationType.Floor => "    ",
+        LocationType.Room => "      ",
         _ => ""
     };
 

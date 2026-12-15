@@ -5,39 +5,43 @@
 @inject OperationsService OpsSvc
 @inject IJSRuntime JS
 
-<PageTitle>Xuất Biểu mẫu — Smart Campus Monitor</PageTitle>
+<PageTitle>Xuất biểu mẫu — Smart Campus Monitor</PageTitle>
 
-<div class="mb-4">
-    <MudText Typo="Typo.h5" Style="font-weight:700;">Xuất Biểu mẫu</MudText>
-    <MudText Typo="Typo.caption" Color="Color.Secondary">
-        Xuất trực tiếp Excel (.xlsx — ClosedXML) và PDF (.pdf — QuestPDF chuẩn tiếng Việt có khung chữ ký) cho Ban Giám hiệu &amp; Thanh tra
-    </MudText>
+<div class="mb-6">
+    <h1 class="noc-page-title ma-0">Xuất biểu mẫu QT.VP.03.04</h1>
+    <div class="noc-meta mt-1">
+        Xuất trực tiếp bảng tính Excel (.xlsx) và văn bản PDF (.pdf) chuẩn tiếng Việt có khung chữ ký cho Ban Giám hiệu và Thanh tra
+    </div>
 </div>
 
 <MudGrid Spacing="3">
     <!-- BM/01 -->
     <MudItem xs="12" md="6">
-        <MudPaper Elevation="0" Class="pa-5 noc-card" Style="height:100%;">
-            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Class="font-mono">BM.VP.03.04/01</MudChip>
-            <MudText Typo="Typo.h6" Class="mt-2" Style="font-weight:700;">Danh mục Quản lý Thiết bị CNTT</MudText>
-            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
-                Xuất toàn bộ danh sách thiết bị theo mã PL.VP.03.04/01, vị trí, thông số, đơn vị quản lý và trạng thái vận hành.
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
+            <div>
+                <span class="noc-tag font-mono">BM.VP.03.04/01</span>
+                <div class="noc-section-title mt-3">Danh mục quản lý thiết bị CNTT</div>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1 mb-4">
+                    Xuất toàn bộ danh sách thiết bị theo mã PL.VP.03.04/01, vị trí lắp đặt, đơn vị quản lý và trạng thái vận hành.
+                </MudText>
 
-            <MudSelect T="int?" @bind-Value="_bm01LocationId" Label="Lọc theo Tòa nhà / Tầng / Phòng (tùy chọn)"
-                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-4">
-                @foreach (var l in _locations)
-                {
-                    <MudSelectItem T="int?" Value="@l.Id">@l.Code — @l.Name</MudSelectItem>
-                }
-            </MudSelect>
+                <MudSelect T="int?" @bind-Value="_bm01LocationId" Label="Lọc theo tòa nhà, tầng hoặc phòng"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-4">
+                    @foreach (var l in _locations)
+                    {
+                        <MudSelectItem T="int?" Value="@l.Id">@l.Code — @l.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
 
             <div class="d-flex gap-2">
-                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TableChart"
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                           StartIcon="@Icons.Material.Outlined.TableChart"
                            OnClick="@(() => Download($"/api/exports/bm01/excel{(_bm01LocationId.HasValue ? $"?locationId={_bm01LocationId}" : "")}"))">
                     Tải Excel (.xlsx)
                 </MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Outlined.PictureAsPdf"
                            OnClick="@(() => Download($"/api/exports/bm01/pdf{(_bm01LocationId.HasValue ? $"?locationId={_bm01LocationId}" : "")}"))">
                     Tải PDF (.pdf)
                 </MudButton>
@@ -47,27 +51,31 @@
 
     <!-- BM/02 -->
     <MudItem xs="12" md="6">
-        <MudPaper Elevation="0" Class="pa-5 noc-card" Style="height:100%;">
-            <MudChip T="string" Size="Size.Small" Color="Color.Info" Class="font-mono">BM.VP.03.04/02</MudChip>
-            <MudText Typo="Typo.h6" Class="mt-2" Style="font-weight:700;">Bảng Theo dõi Sử dụng, Bảo trì, Sửa chữa, Nâng cấp</MudText>
-            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
-                Thống kê chi tiết lịch sử kiểm tra định kỳ, thay thế linh kiện, chi phí và người thực hiện.
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
+            <div>
+                <span class="noc-tag font-mono">BM.VP.03.04/02</span>
+                <div class="noc-section-title mt-3">Bảng theo dõi sử dụng, bảo trì, sửa chữa &amp; nâng cấp</div>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1 mb-4">
+                    Thống kê chi tiết lịch sử kiểm tra định kỳ, linh kiện thay thế, chi phí và người thực hiện.
+                </MudText>
 
-            <MudSelect T="int?" @bind-Value="_bm02DeviceId" Label="Lọc theo Thiết bị (để trống = tất cả)"
-                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-4">
-                @foreach (var d in _devices)
-                {
-                    <MudSelectItem T="int?" Value="@d.Id">@d.AssetCode — @d.Name</MudSelectItem>
-                }
-            </MudSelect>
+                <MudSelect T="int?" @bind-Value="_bm02DeviceId" Label="Lọc theo thiết bị (để trống để xuất tất cả)"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-4">
+                    @foreach (var d in _devices)
+                    {
+                        <MudSelectItem T="int?" Value="@d.Id">@d.AssetCode — @d.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
 
             <div class="d-flex gap-2">
-                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TableChart"
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                           StartIcon="@Icons.Material.Outlined.TableChart"
                            OnClick="@(() => Download($"/api/exports/bm02/excel{(_bm02DeviceId.HasValue ? $"?deviceId={_bm02DeviceId}" : "")}"))">
                     Tải Excel (.xlsx)
                 </MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Outlined.PictureAsPdf"
                            OnClick="@(() => Download($"/api/exports/bm02/pdf{(_bm02DeviceId.HasValue ? $"?deviceId={_bm02DeviceId}" : "")}"))">
                     Tải PDF (.pdf)
                 </MudButton>
@@ -77,28 +85,32 @@
 
     <!-- BM/03 -->
     <MudItem xs="12" md="6">
-        <MudPaper Elevation="0" Class="pa-5 noc-card" Style="height:100%;">
-            <MudChip T="string" Size="Size.Small" Color="Color.Tertiary" Class="font-mono">BM.VP.03.04/03</MudChip>
-            <MudText Typo="Typo.h6" Class="mt-2" Style="font-weight:700;">Phiếu Lý lịch Thiết bị CNTT</MudText>
-            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
-                Xuất hồ sơ lý lịch chi tiết của một thiết bị cụ thể (cấu hình, serial, bảo hành, lịch sử sửa chữa/nâng cấp).
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
+            <div>
+                <span class="noc-tag font-mono">BM.VP.03.04/03</span>
+                <div class="noc-section-title mt-3">Phiếu lý lịch thiết bị CNTT</div>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1 mb-4">
+                    Xuất hồ sơ lý lịch chi tiết của một thiết bị cụ thể gồm cấu hình, serial, bảo hành và lịch sử sửa chữa.
+                </MudText>
 
-            <MudSelect T="int" @bind-Value="_bm03DeviceId" Label="Chọn Thiết bị xuất Lý lịch"
-                       Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4">
-                @foreach (var d in _devices)
-                {
-                    <MudSelectItem Value="@d.Id">@d.AssetCode — @d.Name</MudSelectItem>
-                }
-            </MudSelect>
+                <MudSelect T="int" @bind-Value="_bm03DeviceId" Label="Chọn thiết bị xuất lý lịch"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4">
+                    @foreach (var d in _devices)
+                    {
+                        <MudSelectItem Value="@d.Id">@d.AssetCode — @d.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
 
             <div class="d-flex gap-2">
-                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TableChart"
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                           StartIcon="@Icons.Material.Outlined.TableChart"
                            Disabled="@(_bm03DeviceId == 0)"
                            OnClick="@(() => Download($"/api/exports/bm03/{_bm03DeviceId}/excel"))">
                     Tải Excel (.xlsx)
                 </MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Outlined.PictureAsPdf"
                            Disabled="@(_bm03DeviceId == 0)"
                            OnClick="@(() => Download($"/api/exports/bm03/{_bm03DeviceId}/pdf"))">
                     Tải PDF (.pdf)
@@ -109,19 +121,23 @@
 
     <!-- BM/04 -->
     <MudItem xs="12" md="6">
-        <MudPaper Elevation="0" Class="pa-5 noc-card" Style="height:100%;">
-            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="font-mono">BM.VP.03.04/04</MudChip>
-            <MudText Typo="Typo.h6" Class="mt-2" Style="font-weight:700;">Phiếu Theo dõi &amp; Xử lý Sự cố Thiết bị</MudText>
-            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
-                Tổng hợp toàn bộ các sự cố đã tiếp nhận, phân tích nguyên nhân gốc (Root Cause) và kết quả khắc phục.
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
+            <div>
+                <span class="noc-tag font-mono">BM.VP.03.04/04</span>
+                <div class="noc-section-title mt-3">Phiếu theo dõi &amp; xử lý sự cố thiết bị</div>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1 mb-4">
+                    Tổng hợp toàn bộ sự cố đã tiếp nhận, phân tích nguyên nhân gốc và kết quả khắc phục.
+                </MudText>
+            </div>
 
-            <div class="d-flex gap-2 mt-8">
-                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TableChart"
+            <div class="d-flex gap-2 mt-4">
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                           StartIcon="@Icons.Material.Outlined.TableChart"
                            OnClick="@(() => Download("/api/exports/bm04/excel"))">
                     Tải Excel (.xlsx)
                 </MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Outlined.PictureAsPdf"
                            OnClick="@(() => Download("/api/exports/bm04/pdf"))">
                     Tải PDF (.pdf)
                 </MudButton>
@@ -130,12 +146,12 @@
     </MudItem>
 </MudGrid>
 
-<!-- Institution Footer Confirmation Strip (from Stitch 10-reports) -->
-<MudPaper Elevation="0" Class="pa-4 mt-4 noc-card d-flex align-center justify-center gap-3">
-    <img src="images/academy-logo.png" alt="Học viện Kỹ thuật và Công nghệ An ninh" style="width:26px;height:26px;object-fit:contain;" />
-    <MudText Typo="Typo.caption" Style="letter-spacing:0.02em;font-weight:500;">
-        @_orgName · @_deptName · Hỗ trợ đầy đủ quyền tải cho vai trò Lãnh đạo
-    </MudText>
+<!-- Institution Confirmation Strip -->
+<MudPaper Elevation="0" Class="pa-4 mt-6 noc-card d-flex align-center justify-center gap-3">
+    <img src="images/academy-logo.png" alt="Học viện Kỹ thuật và Công nghệ An ninh" width="24" height="24" style="object-fit:contain;" />
+    <span class="noc-meta">
+        @_orgName · @_deptName · Mở quyền xuất biểu mẫu cho cả vai trò Lãnh đạo
+    </span>
 </MudPaper>
 
 @code {
@@ -144,8 +160,8 @@
     private int? _bm01LocationId;
     private int? _bm02DeviceId;
     private int _bm03DeviceId;
-    private string _orgName = "HỌC VIỆN KỸ THUẬT VÀ CÔNG NGHỆ AN NINH";
-    private string _deptName = "TRUNG TÂM HẠ TẦNG MẠNG & CNTT";
+    private string _orgName = "Học viện Kỹ thuật và Công nghệ An ninh";
+    private string _deptName = "Trung tâm Hạ tầng mạng & CNTT";
 
     protected override async Task OnInitializedAsync()
     {

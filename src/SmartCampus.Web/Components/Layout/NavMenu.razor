@@ -1,16 +1,16 @@
 <div class="d-flex flex-column justify-space-between" style="height:100%;">
-    <MudNavMenu Dense="true" Class="pt-2">
-        <div class="nav-section-title">GIÁM SÁT VẬN HÀNH (NOC)</div>
-        <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">
+    <MudNavMenu Dense="true" Class="pt-3">
+        <div class="nav-section-title">Giám sát vận hành</div>
+        <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Dashboard">
             Tổng quan hệ thống
         </MudNavLink>
-        <MudNavLink Href="/noc" Icon="@Icons.Material.Filled.MonitorHeart">
+        <MudNavLink Href="/noc" Icon="@Icons.Material.Outlined.MonitorHeart">
             Màn hình trực NOC
         </MudNavLink>
-        <MudNavLink Href="/topology" Icon="@Icons.Material.Filled.Hub">
+        <MudNavLink Href="/topology" Icon="@Icons.Material.Outlined.Hub">
             Sơ đồ mạng
         </MudNavLink>
-        <MudNavLink Href="/alerts" Icon="@Icons.Material.Filled.WarningAmber">
+        <MudNavLink Href="/alerts" Icon="@Icons.Material.Outlined.WarningAmber">
             <div class="d-flex justify-space-between align-center" style="width:100%;">
                 <span>Cảnh báo nóng</span>
                 @if (OpenAlertCount > 0)
@@ -20,23 +20,23 @@
             </div>
         </MudNavLink>
 
-        <div class="nav-section-title">HẠ TẦNG MẠNG</div>
-        <MudNavLink Href="/devices" Icon="@Icons.Material.Filled.Inventory2">
+        <div class="nav-section-title">Hạ tầng &amp; Tài sản</div>
+        <MudNavLink Href="/devices" Icon="@Icons.Material.Outlined.Inventory2">
             Danh mục &amp; Lý lịch
         </MudNavLink>
-        <MudNavLink Href="/incidents" Icon="@Icons.Material.Filled.AssignmentLate">
+        <MudNavLink Href="/incidents" Icon="@Icons.Material.Outlined.AssignmentLate">
             Phiếu xử lý sự cố
         </MudNavLink>
-        <MudNavLink Href="/maintenance" Icon="@Icons.Material.Filled.BuildCircle">
+        <MudNavLink Href="/maintenance" Icon="@Icons.Material.Outlined.Build">
             Bảo trì định kỳ
         </MudNavLink>
-        <MudNavLink Href="/reports" Icon="@Icons.Material.Filled.Description">
-            Xuất biểu mẫu Excel / PDF
+        <MudNavLink Href="/reports" Icon="@Icons.Material.Outlined.Description">
+            Xuất biểu mẫu
         </MudNavLink>
 
         <AuthorizeView Policy="@AppPolicies.Operator">
-            <div class="nav-section-title">PHÁT HIỆN &amp; CẤU HÌNH</div>
-            <MudNavLink Href="/discovery" Icon="@Icons.Material.Filled.Radar">
+            <div class="nav-section-title">Phát hiện &amp; Quản trị</div>
+            <MudNavLink Href="/discovery" Icon="@Icons.Material.Outlined.Radar">
                 <div class="d-flex justify-space-between align-center" style="width:100%;">
                     <span>Phát hiện thiết bị</span>
                     @if (PendingDiscoveryCount > 0)
@@ -48,20 +48,17 @@
         </AuthorizeView>
 
         <AuthorizeView Policy="@AppPolicies.Administrator">
-            <MudNavLink Href="/settings" Icon="@Icons.Material.Filled.Settings">
+            <MudNavLink Href="/settings" Icon="@Icons.Material.Outlined.Settings">
                 Cài đặt &amp; Phân quyền
             </MudNavLink>
         </AuthorizeView>
     </MudNavMenu>
 
-    <!-- Bottom SignalR Engine Status Box (from Stitch) -->
+    <!-- Quiet Sync Status Box -->
     <div class="noc-sidebar-engine-box">
-        <div class="d-flex justify-space-between align-center mb-1">
-            <span class="noc-overline" style="font-size:10.5px !important;">SIGNALR ENGINE</span>
-            <span class="font-mono" style="font-size:11px;opacity:0.85;">v2.4.1</span>
-        </div>
-        <div style="font-size:12.5px;opacity:0.82;">
-            Độ trễ đồng bộ: <span class="font-mono" style="font-weight:600;color:#10B981;">@(LastSyncMs)ms</span>
+        <div class="d-flex justify-space-between align-center">
+            <span class="noc-meta">Đồng bộ thời gian thực</span>
+            <span class="font-mono" style="font-size:12px;font-weight:500;color:var(--noc-online-text);">@(LastSyncMs) ms</span>
         </div>
     </div>
 </div>

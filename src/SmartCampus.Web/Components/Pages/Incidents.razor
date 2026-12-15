@@ -8,20 +8,20 @@
 
 <PageTitle>Phiếu Xử lý Sự cố — Smart Campus Monitor</PageTitle>
 
-<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
     <div>
-        <MudText Typo="Typo.h5" Style="font-weight:700;">Phiếu Theo dõi &amp; Xử lý Sự cố Thiết bị</MudText>
-        <MudText Typo="Typo.caption" Color="Color.Secondary">Theo dõi tiếp nhận, phân tích nguyên nhân gốc và kết quả khắc phục sự cố</MudText>
+        <h1 class="noc-page-title ma-0">Phiếu theo dõi &amp; xử lý sự cố</h1>
+        <div class="noc-meta mt-1">Tiếp nhận, phân tích nguyên nhân gốc và lưu kết quả khắc phục theo mẫu BM.VP.03.04/04</div>
     </div>
 
     <div class="d-flex gap-2 flex-wrap">
-        <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.TableChart"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm04/excel"))">Excel</MudButton>
-        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.PictureAsPdf"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm04/pdf"))">PDF</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.TableChart"
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm04/excel"))">Xuất Excel</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.PictureAsPdf"
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm04/pdf"))">Xuất PDF</MudButton>
         <AuthorizeView Policy="@AppPolicies.Operator">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
-                       OnClick="OpenNewTicketDialog">Lập phiếu sự cố mới</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add"
+                       OnClick="OpenNewTicketDialog">Lập phiếu sự cố</MudButton>
         </AuthorizeView>
     </div>
 </div>
@@ -37,9 +37,9 @@
         </MudSelect>
 
         <div class="d-flex flex-wrap gap-2">
-            <span class="noc-pill status-pill-critical font-mono">@_tickets.Count(t => t.Status == TicketStatus.Open) Mới tiếp nhận</span>
-            <span class="noc-pill status-pill-warning font-mono">@_tickets.Count(t => t.Status == TicketStatus.InProgress) Đang xử lý</span>
-            <span class="noc-pill status-pill-online font-mono">@_tickets.Count(t => t.Status == TicketStatus.Closed) Đã đóng</span>
+            <span class="noc-tag status-pill-critical font-mono">@_tickets.Count(t => t.Status == TicketStatus.Open) Mới tiếp nhận</span>
+            <span class="noc-tag status-pill-warning font-mono">@_tickets.Count(t => t.Status == TicketStatus.InProgress) Đang xử lý</span>
+            <span class="noc-tag status-pill-online font-mono">@_tickets.Count(t => t.Status == TicketStatus.Closed) Đã đóng</span>
         </div>
     </div>
 

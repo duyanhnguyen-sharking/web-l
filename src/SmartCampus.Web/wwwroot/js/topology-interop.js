@@ -5,12 +5,12 @@ window.SmartCampusTopology = (function () {
     const instances = {};
 
     const STATUS_COLORS = {
-        Online: { border: '#10B981', bg: '#064E3B', bgLight: '#ECFDF5', badge: '#10B981' },
-        Warning: { border: '#F59E0B', bg: '#78350F', bgLight: '#FFFBEB', badge: '#F59E0B' },
-        Critical: { border: '#EF4444', bg: '#7F1D1D', bgLight: '#FEF2F2', badge: '#EF4444' },
-        Suppressed: { border: '#FB923C', bg: '#7C2D12', bgLight: '#FFF7ED', badge: '#FB923C' },
-        Maintenance: { border: '#3B82F6', bg: '#1E3A8A', bgLight: '#EFF6FF', badge: '#3B82F6' },
-        Unknown: { border: '#64748B', bg: '#1E293B', bgLight: '#F1F5F9', badge: '#64748B' }
+        Online: { border: '#34B37E', bg: '#16241F', bgLight: '#ECFDF3', badge: '#34B37E' },
+        Warning: { border: '#D99429', bg: '#272015', bgLight: '#FFFBEB', badge: '#D99429' },
+        Critical: { border: '#E05252', bg: '#2B181A', bgLight: '#FEF2F2', badge: '#E05252' },
+        Suppressed: { border: '#E07B39', bg: '#2A1D16', bgLight: '#FFF7ED', badge: '#E07B39' },
+        Maintenance: { border: '#4C8BF5', bg: '#182130', bgLight: '#EFF6FF', badge: '#4C8BF5' },
+        Unknown: { border: '#70798A', bg: '#1E222A', bgLight: '#F2F4F7', badge: '#70798A' }
     };
 
     function getDeviceSvgDataUri(deviceType, color) {
@@ -35,11 +35,11 @@ window.SmartCampusTopology = (function () {
             const palette = STATUS_COLORS[n.status] || STATUS_COLORS.Unknown;
             const iconColor = isDark ? '#F8FAFC' : palette.border;
             const subLine = n.status === 'Critical'
-                ? '● MẤT KẾT NỐI (ROOT)'
+                ? 'Mất kết nối (Nguyên nhân gốc)'
                 : n.status === 'Suppressed'
-                    ? '▲ BỊ CÔ LẬP (SUPPRESSED)'
+                    ? 'Bị cô lập (BFS)'
                     : n.latestPingMs != null
-                        ? `${n.ipAddress} · ${n.latestPingMs}ms`
+                        ? `${n.ipAddress} · ${n.latestPingMs} ms`
                         : n.ipAddress;
 
             elements.push({
@@ -79,10 +79,10 @@ window.SmartCampusTopology = (function () {
     }
 
     function buildStyle(isDark) {
-        const textColor = isDark ? '#E2E8F0' : '#0F172A';
-        const textBg = isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.90)';
-        const edgeLabelBg = isDark ? '#0F172A' : '#FFFFFF';
-        const edgeLabelColor = isDark ? '#CBD5E1' : '#334155';
+        const textColor = isDark ? '#EDF0F5' : '#14171D';
+        const textBg = isDark ? 'rgba(24, 28, 34, 0.92)' : 'rgba(255, 255, 255, 0.94)';
+        const edgeLabelBg = isDark ? '#181C22' : '#FFFFFF';
+        const edgeLabelColor = isDark ? '#9AA3B2' : '#525B6B';
 
         return [
             {
@@ -125,86 +125,86 @@ window.SmartCampusTopology = (function () {
             {
                 selector: 'node.critical',
                 style: {
-                    'border-width': 5,
-                    'border-color': '#EF4444',
-                    'overlay-color': '#EF4444',
-                    'overlay-opacity': 0.25,
+                    'border-width': 4,
+                    'border-color': '#E05252',
+                    'overlay-color': '#E05252',
+                    'overlay-opacity': 0.20,
                     'overlay-padding': 10
                 }
             },
             {
                 selector: 'node.critical.pulse-on',
                 style: {
-                    'overlay-opacity': 0.48,
-                    'overlay-padding': 18,
-                    'border-width': 6
+                    'overlay-opacity': 0.36,
+                    'overlay-padding': 16,
+                    'border-width': 5
                 }
             },
             {
                 selector: 'node.suppressed',
                 style: {
                     'border-style': 'dashed',
-                    'border-width': 3,
-                    'border-color': '#FB923C',
+                    'border-width': 2.5,
+                    'border-color': '#E07B39',
                     'opacity': 0.88
                 }
             },
             {
                 selector: 'node:selected',
                 style: {
-                    'overlay-color': '#38BDF8',
-                    'overlay-opacity': 0.32,
-                    'overlay-padding': 12
+                    'overlay-color': isDark ? '#2EA8E6' : '#0369A1',
+                    'overlay-opacity': 0.24,
+                    'overlay-padding': 10
                 }
             },
             {
                 selector: 'edge',
                 style: {
-                    'width': 2.5,
-                    'line-color': isDark ? '#38BDF8' : '#0284C7',
+                    'width': 2,
+                    'line-color': isDark ? '#2EA8E6' : '#0369A1',
                     'curve-style': 'bezier',
                     'label': 'data(label)',
                     'font-size': 10,
-                    'font-family': 'Consolas, Segoe UI, monospace',
+                    'font-family': 'Cascadia Mono, Consolas, monospace',
                     'color': edgeLabelColor,
                     'text-background-color': edgeLabelBg,
-                    'text-background-opacity': 0.92,
+                    'text-background-opacity': 0.94,
                     'text-background-padding': '3px',
                     'text-background-shape': 'roundrectangle',
                     'text-border-width': 1,
-                    'text-border-color': isDark ? '#334155' : '#CBD5E1',
+                    'text-border-color': isDark ? 'rgba(237,240,245,0.12)' : 'rgba(20,23,29,0.14)',
                     'text-border-opacity': 1
                 }
             },
             {
                 selector: 'edge.link-fiber',
                 style: {
-                    'width': 4,
-                    'line-color': '#10B981'
+                    'width': 3.5,
+                    'line-color': isDark ? '#34B37E' : '#15803D'
                 }
             },
             {
                 selector: 'edge.link-wireless',
                 style: {
                     'line-style': 'dotted',
-                    'line-color': '#A855F7'
+                    'line-color': isDark ? '#9AA3B2' : '#6C7689'
                 }
             },
             {
                 selector: 'edge.down',
                 style: {
-                    'line-color': '#EF4444',
+                    'line-color': '#E05252',
                     'line-style': 'dashed',
-                    'width': 3,
-                    'color': '#FCA5A5',
-                    'text-border-color': '#EF4444'
+                    'width': 2.5,
+                    'color': isDark ? '#F28080' : '#991B1B',
+                    'text-border-color': '#E05252'
                 }
             },
             {
                 selector: 'edge:selected',
                 style: {
-                    'width': 5,
-                    'line-color': '#F59E0B'
+                    'width': 4,
+                    'line-color': '#D99429'
                 }
             }
         ];
@@ -282,11 +282,11 @@ window.SmartCampusTopology = (function () {
                 const palette = STATUS_COLORS[n.status] || STATUS_COLORS.Unknown;
                 const iconColor = isDark ? '#F8FAFC' : palette.border;
                 const subLine = n.status === 'Critical'
-                    ? '● MẤT KẾT NỐI (ROOT)'
+                    ? 'Mất kết nối (Nguyên nhân gốc)'
                     : n.status === 'Suppressed'
-                        ? '▲ BỊ CÔ LẬP (SUPPRESSED)'
+                        ? 'Bị cô lập (BFS)'
                         : n.latestPingMs != null
-                            ? `${n.ipAddress} · ${n.latestPingMs}ms`
+                            ? `${n.ipAddress} · ${n.latestPingMs} ms`
                             : n.ipAddress;
 
                 const existing = cy.getElementById(id);

@@ -8,34 +8,38 @@
 
 <PageTitle>Bảo trì Định kỳ — Smart Campus Monitor</PageTitle>
 
-<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
     <div>
-        <MudText Typo="Typo.h5" Style="font-weight:700;">Bảo trì Định kỳ &amp; Nhật ký Sửa chữa / Nâng cấp</MudText>
-        <MudText Typo="Typo.caption" Color="Color.Secondary">Nhắc lịch kiểm tra định kỳ, cảnh báo hết bảo hành và lưu vết linh kiện/chi phí</MudText>
+        <h1 class="noc-page-title ma-0">Bảo trì định kỳ &amp; sửa chữa</h1>
+        <div class="noc-meta mt-1">Theo dõi lịch kiểm tra định kỳ, hạn bảo hành và chi phí thay thế linh kiện theo BM.VP.03.04/02</div>
     </div>
 
-    <div class="d-flex gap-2">
-        <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.TableChart"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm02/excel"))">Excel</MudButton>
-        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.PictureAsPdf"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm02/pdf"))">PDF</MudButton>
+    <div class="d-flex gap-2 flex-wrap">
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.TableChart"
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm02/excel"))">Xuất Excel</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.PictureAsPdf"
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm02/pdf"))">Xuất PDF</MudButton>
         <AuthorizeView Policy="@AppPolicies.Operator">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add"
                        OnClick="OpenAddDialog">Ghi nhật ký</MudButton>
         </AuthorizeView>
     </div>
 </div>
 
 <!-- Reminder Cards -->
-<MudGrid Spacing="3" Class="mb-4">
+<MudGrid Spacing="3" Class="mb-6">
     <MudItem xs="12" md="6">
-        <MudPaper Elevation="0" Class="pa-4 noc-card" Style="border-top:3px solid #F59E0B !important;">
-            <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">
-                ⏰ Quá hạn / Sắp đến hạn Kiểm tra định kỳ (≤ 14 ngày): @_dueLogs.Count
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-5 noc-card" Style="height:100%;">
+            <div class="d-flex justify-space-between align-center mb-3">
+                <div class="d-flex align-center gap-2">
+                    <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" Style="color:var(--noc-text-muted);font-size:18px;" />
+                    <span class="noc-section-title">Sắp đến hạn kiểm tra (≤ 14 ngày)</span>
+                </div>
+                <span class="@($"noc-tag font-mono {(_dueLogs.Count > 0 ? "status-pill-warning" : "")}")">@_dueLogs.Count thiết bị</span>
+            </div>
             @if (_dueLogs.Count == 0)
             {
-                <MudText Typo="Typo.body2" Color="Color.Secondary">Không có thiết bị nào quá hạn kiểm tra.</MudText>
+                <div class="noc-meta">Không có thiết bị nào quá hạn hoặc sắp đến hạn kiểm tra.</div>
             }
             else
             {
@@ -46,12 +50,12 @@
                         <MudListItem>
                             <div class="d-flex justify-space-between align-center" style="width:100%;">
                                 <div>
-                                    <MudLink Href="@($"/devices/{item.DeviceId}")" Style="font-weight:700;">@item.Device?.AssetCode</MudLink>
-                                    <span> — @item.Device?.Name</span>
+                                    <MudLink Href="@($"/devices/{item.DeviceId}")" Class="font-mono" Style="font-weight:500;">@item.Device?.AssetCode</MudLink>
+                                    <span style="color:var(--noc-text-secondary);"> · @item.Device?.Name</span>
                                 </div>
-                                <MudChip T="string" Size="Size.Small" Color="@(isOverdue ? Color.Error : Color.Warning)">
-                                    @(isOverdue ? "Quá hạn: " : "Hạn: ")@item.NextDueDate?.ToString("dd/MM/yyyy")
-                                </MudChip>
+                                <span class="@($"noc-tag font-mono {(isOverdue ? "status-pill-critical" : "status-pill-warning")}")">
+                                    @(isOverdue ? "Quá hạn " : "Hạn ")@item.NextDueDate?.ToString("dd/MM/yyyy")
+                                </span>
                             </div>
                         </MudListItem>
                     }
@@ -61,13 +65,17 @@
     </MudItem>
 
     <MudItem xs="12" md="6">
-        <MudPaper Elevation="0" Class="pa-4 noc-card" Style="border-top:3px solid #0EA5E9 !important;">
-            <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-2">
-                🛡️ Thiết bị sắp hết hạn Bảo hành (≤ 60 ngày): @_expiringWarranties.Count
-            </MudText>
+        <MudPaper Elevation="0" Class="pa-5 noc-card" Style="height:100%;">
+            <div class="d-flex justify-space-between align-center mb-3">
+                <div class="d-flex align-center gap-2">
+                    <MudIcon Icon="@Icons.Material.Outlined.VerifiedUser" Size="Size.Small" Style="color:var(--noc-text-muted);font-size:18px;" />
+                    <span class="noc-section-title">Sắp hết hạn bảo hành (≤ 60 ngày)</span>
+                </div>
+                <span class="noc-tag font-mono">@_expiringWarranties.Count thiết bị</span>
+            </div>
             @if (_expiringWarranties.Count == 0)
             {
-                <MudText Typo="Typo.body2" Color="Color.Secondary">Không có thiết bị nào sắp hết bảo hành trong 60 ngày tới.</MudText>
+                <div class="noc-meta">Không có thiết bị nào sắp hết hạn bảo hành trong 60 ngày tới.</div>
             }
             else
             {
@@ -77,12 +85,12 @@
                         <MudListItem>
                             <div class="d-flex justify-space-between align-center" style="width:100%;">
                                 <div>
-                                    <MudLink Href="@($"/devices/{d.Id}")" Style="font-weight:700;">@d.AssetCode</MudLink>
-                                    <span> — @d.Name</span>
+                                    <MudLink Href="@($"/devices/{d.Id}")" Class="font-mono" Style="font-weight:500;">@d.AssetCode</MudLink>
+                                    <span style="color:var(--noc-text-secondary);"> · @d.Name</span>
                                 </div>
-                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
-                                    BH đến: @d.Profile?.WarrantyExpiryDate?.ToString("dd/MM/yyyy")
-                                </MudChip>
+                                <span class="noc-tag font-mono">
+                                    BH đến @d.Profile?.WarrantyExpiryDate?.ToString("dd/MM/yyyy")
+                                </span>
                             </div>
                         </MudListItem>
                     }
@@ -94,8 +102,8 @@
 
 <!-- Full Maintenance Log Table -->
 <MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
-    <div class="px-5 py-3" style="border-bottom:1px solid rgba(148,163,184,0.14);">
-        <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Lịch sử Bảo trì / Sửa chữa / Nâng cấp</MudText>
+    <div class="px-5 py-4" style="border-bottom:1px solid var(--noc-border);">
+        <div class="noc-section-title">Lịch sử bảo trì, sửa chữa &amp; nâng cấp</div>
     </div>
     <MudTable Items="_logs" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
         <HeaderContent>
@@ -111,7 +119,7 @@
         <RowTemplate>
             <MudTd Class="tabular-nums">@context.PerformedDate.ToString("dd/MM/yyyy")</MudTd>
             <MudTd>
-                <MudLink Href="@($"/devices/{context.DeviceId}")" Style="font-weight:700;">@context.Device?.AssetCode</MudLink>
+                <MudLink Href="@($"/devices/{context.DeviceId}")" Class="font-mono" Style="font-weight:500;">@context.Device?.AssetCode</MudLink>
                 <MudText Typo="Typo.caption" Class="d-block">@context.Device?.Name</MudText>
             </MudTd>
             <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@ExcelExportService.FormatActionType(context.ActionType)</MudChip></MudTd>

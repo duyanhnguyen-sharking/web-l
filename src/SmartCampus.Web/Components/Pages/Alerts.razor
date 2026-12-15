@@ -9,29 +9,29 @@
 
 <PageTitle>Cảnh báo Sự cố — Smart Campus Monitor</PageTitle>
 
-<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
     <div>
-        <MudText Typo="Typo.h5" Style="font-weight:700;">Cảnh báo Hệ thống</MudText>
-        <MudText Typo="Typo.caption" Color="Color.Secondary">
-            Giám sát Real-time · Tự động nén cảnh báo thứ cấp theo sơ đồ BFS · 1-click lập phiếu sự cố
-        </MudText>
+        <h1 class="noc-page-title ma-0">Cảnh báo hệ thống</h1>
+        <div class="noc-meta mt-1">
+            Tự động nén cảnh báo thứ cấp theo sơ đồ BFS và hỗ trợ lập phiếu sự cố trực tiếp
+        </div>
     </div>
 
-    <div class="d-flex align-center gap-3 flex-wrap">
-        <span class="noc-pill status-pill-critical font-mono">
-            @_alerts.Count(a => a.State is AlertState.Open or AlertState.Acknowledged) Root Cause
+    <div class="d-flex align-center gap-2 flex-wrap">
+        <span class="noc-tag status-pill-critical font-mono">
+            @_alerts.Count(a => a.State is AlertState.Open or AlertState.Acknowledged) Nguyên nhân gốc
         </span>
-        <span class="noc-pill status-pill-suppressed font-mono">
-            @_alerts.Count(a => a.State == AlertState.Suppressed) Suppressed
+        <span class="noc-tag status-pill-suppressed font-mono">
+            @_alerts.Count(a => a.State == AlertState.Suppressed) Bị cô lập
         </span>
         @if (_includeResolved)
         {
-            <span class="noc-pill status-pill-online font-mono">
+            <span class="noc-tag status-pill-online font-mono">
                 @_alerts.Count(a => a.State == AlertState.Resolved) Đã phục hồi
             </span>
         }
-        <MudSwitch T="bool" Value="_includeResolved" ValueChanged="OnToggleResolvedAsync" Color="Color.Primary" Label="Hiện cả đã phục hồi" />
-        <MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="LoadAlertsAsync" Style="border:1px solid #334155;border-radius:10px;" Size="Size.Small" />
+        <MudSwitch T="bool" Value="_includeResolved" ValueChanged="OnToggleResolvedAsync" Color="Color.Primary" Label="Hiện đã phục hồi" Class="ml-1" />
+        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" OnClick="LoadAlertsAsync" Class="noc-outline-btn" Size="Size.Small" title="Làm mới danh sách" />
     </div>
 </div>
 
@@ -72,7 +72,7 @@
                 }
             </MudTd>
             <MudTd>
-                <MudLink Href="@($"/devices/{context.DeviceId}")" Style="font-weight:700;">@context.Device?.AssetCode</MudLink>
+                <MudLink Href="@($"/devices/{context.DeviceId}")" Class="font-mono" Style="font-weight:500;">@context.Device?.AssetCode</MudLink>
                 <MudText Typo="Typo.caption" Class="d-block">@context.Device?.Name</MudText>
             </MudTd>
             <MudTd>@context.Device?.Location?.Name</MudTd>
