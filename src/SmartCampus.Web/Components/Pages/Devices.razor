@@ -5,6 +5,7 @@
 @inject DeviceAssetService DeviceSvc
 @inject OperationsService OpsSvc
 @inject AgentPackageService AgentPkgSvc
+@inject LanMonitorService LanSvc
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
@@ -683,7 +684,9 @@
     {
         _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
         var configuredUrl = await OpsSvc.GetSettingAsync(SettingKeys.AgentServerPublicUrl, "");
-        _enrollServerUrl = string.IsNullOrWhiteSpace(configuredUrl) ? Nav.BaseUri.TrimEnd('/') : configuredUrl;
+        _enrollServerUrl = string.IsNullOrWhiteSpace(configuredUrl)
+            ? LanSvc.SuggestReachableServerUrl(Nav.BaseUri)
+            : configuredUrl;
         _enrollLocationId = _selectedLocationId;
         _enrollDeviceType = DeviceType.Workstation;
         _enrollServices = "MSSQLSERVER";

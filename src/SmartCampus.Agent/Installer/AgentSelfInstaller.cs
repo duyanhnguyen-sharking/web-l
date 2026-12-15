@@ -28,6 +28,7 @@ public static class AgentSelfInstaller
     [SupportedOSPlatform("windows")]
     public static async Task<int> RunInstallAsync(string[] args, AgentEmbeddedConfig? embedded)
     {
+        try { Console.OutputEncoding = Encoding.UTF8; } catch { }
         var silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase)
                                 || a.Equals("/silent", StringComparison.OrdinalIgnoreCase)
                                 || a.Equals("/S", StringComparison.OrdinalIgnoreCase));
@@ -144,6 +145,7 @@ public static class AgentSelfInstaller
     [SupportedOSPlatform("windows")]
     public static int RunUninstall(string[] args)
     {
+        try { Console.OutputEncoding = Encoding.UTF8; } catch { }
         var silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase)
                                 || a.Equals("/silent", StringComparison.OrdinalIgnoreCase));
         if (!IsAdministrator())

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Đóng gói SmartCampus.Agent thành file thực thi đơn độc lập (self-contained single-file)
     để triển khai hàng loạt sang các máy chủ/máy trạm mà KHÔNG cần mã nguồn hay .NET SDK/Runtime.
@@ -67,7 +67,7 @@ if ($Runtime -like "win-*") {
     }
 
     $readmeText = @"
-SMART CAMPUS MONITOR AGENT — GOI CAI DAT DOC LAP ($Runtime)
+SMART CAMPUS MONITOR AGENT - GOI CAI DAT DOC LAP ($Runtime)
 ============================================================
 May dich KHONG can cai .NET SDK / .NET Runtime va KHONG can ma nguon.
 

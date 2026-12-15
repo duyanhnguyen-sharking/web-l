@@ -83,6 +83,11 @@ builder.Services.AddRateLimiter(options =>
 
 // Blazor Interactive Server + MudBlazor
 builder.Services.AddSingleton<AgentPackageService>();
+builder.Services.AddSingleton<LanMonitorService>();
+if (!isTesting)
+{
+    builder.Services.AddHostedService<LanMonitorHostedService>();
+}
 builder.Services.AddMudServices();
 builder.Services.AddScoped<UiThemeState>();
 builder.Services.AddRazorComponents()

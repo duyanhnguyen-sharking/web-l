@@ -1,0 +1,672 @@
+@page "/lan-monitor"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@implements IDisposable
+@using SmartCampus.Web.Services
+@inject LanMonitorService LanSvc
+@inject LocationService LocationSvc
+@inject DeviceAssetService DeviceSvc
+@inject OperationsService OpsSvc
+@inject IMonitoringEventBus EventBus
+@inject UiThemeState ThemeState
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Thiết bị cùng mạng &amp; Lịch sử Ping — Smart Campus Monitor</PageTitle>
+
+<!-- Header & Top Controls -->
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-5">
+    <div>
+        <h1 class="noc-page-title ma-0">Thiết bị cùng mạng &amp; lịch sử Ping</h1>
+        <div class="noc-meta mt-1">
+            <span class="font-mono">@_onlineCount/@_allHosts.Count</span> phản hồi Ping
+            @if (!string.IsNullOrWhiteSpace(LanSvc.ActiveSubnetCidr))
+            {
+                <span> · Mạng hiện tại: <span class="font-mono">@LanSvc.ActiveSubnetCidr</span></span>
+            }
+            @if (LanSvc.LastScanUtc.HasValue)
+            {
+                <span> · Quét lúc <span class="font-mono">@LanSvc.LastScanUtc.Value.ToLocalTime().ToString("HH:mm:ss dd/MM/yyyy")</span></span>
+            }
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudTextField Value="_search" ValueChanged="@((string v) => { _search = v; ApplyFilters(); })"
+                      Placeholder="Tìm tên, IP, MAC hoặc vị trí" Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Outlined.Search" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Immediate="true" DebounceInterval="150" Style="min-width:230px;" />
+
+        <AuthorizeView Policy="@AppPolicies.Operator">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="LanSvc.IsScanning"
+                       StartIcon="@Icons.Material.Outlined.Radar" OnClick="ScanSelectedNetworkAsync">
+                @(LanSvc.IsScanning ? "Đang quét..." : "Quét mạng")
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                       StartIcon="@(LanSvc.IsGlobalPaused ? Icons.Material.Outlined.PlayArrow : Icons.Material.Outlined.Pause)"
+                       OnClick="ToggleGlobalPause">
+                @(LanSvc.IsGlobalPaused ? "Tiếp tục" : "Tạm dừng")
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                       StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenAddHostDialog">
+                Thêm IP
+            </MudButton>
+        </AuthorizeView>
+
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                   StartIcon="@Icons.Material.Outlined.Refresh" OnClick="RefreshAsync">
+            Làm mới
+        </MudButton>
+    </div>
+</div>
+
+<!-- Filter Bar -->
+<MudPaper Elevation="0" Class="pa-4 noc-card mb-4">
+    <MudGrid Spacing="2" Class="align-center">
+        <MudItem xs="12" sm="6" md="4">
+            <MudSelect T="string" @bind-Value="_selectedInterface" Label="Card mạng máy chủ (Subnet quét)"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                @foreach (var nic in _interfaces)
+                {
+                    <MudSelectItem Value="@nic.SubnetCidr">
+                        @nic.Name — @nic.SubnetCidr (@nic.LocalIp)@(nic.IsVpnOrVirtual ? " [VPN/Ảo]" : "")
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="3" md="3">
+            <MudSelect T="string" Value="_filterLocation" ValueChanged="@((string v) => { _filterLocation = v; ApplyFilters(); })"
+                       Label="Vị trí" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                <MudSelectItem Value="@("")">Tất cả</MudSelectItem>
+                @foreach (var loc in _locationOptions)
+                {
+                    <MudSelectItem Value="@loc">@loc</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="3" md="2">
+            <MudSelect T="string" Value="_filterStatus" ValueChanged="@((string v) => { _filterStatus = v; ApplyFilters(); })"
+                       Label="Trạng thái" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                <MudSelectItem Value="@("all")">Tất cả</MudSelectItem>
+                <MudSelectItem Value="@("online")">Phản hồi Ping</MudSelectItem>
+                <MudSelectItem Value="@("offline")">Không phản hồi Ping</MudSelectItem>
+                <MudSelectItem Value="@("paused")">Đã dừng định kỳ</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudSelect T="string" Value="_filterCategory" ValueChanged="@((string v) => { _filterCategory = v; ApplyFilters(); })"
+                       Label="Loại thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                <MudSelectItem Value="@("")">Tất cả</MudSelectItem>
+                @foreach (var cat in _categoryOptions)
+                {
+                    <MudSelectItem Value="@cat">@cat</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+    </MudGrid>
+
+    <div class="d-flex flex-wrap justify-space-between align-center gap-2 mt-3 noc-meta">
+        <div>
+            <strong class="font-mono" style="color:var(--noc-text-primary);">@_filteredHosts.Count</strong> thiết bị hiển thị
+            <span> · </span>
+            <MudLink Href="/devices" Style="font-size:12px;">Mở danh mục quản lý theo phòng</MudLink>
+            @if (LanSvc.IsGlobalPaused)
+            {
+                <span class="noc-tag status-pill-warning ml-2">Đang tạm dừng ping định kỳ toàn hệ thống</span>
+            }
+        </div>
+        <div class="font-mono">Chu kỳ tự động kiểm tra: 20 giây</div>
+    </div>
+</MudPaper>
+
+<!-- Devices & Live Ping Table -->
+<MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+    <MudTable Items="_filteredHosts" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Tên thiết bị</MudTh>
+            <MudTh>Địa chỉ IP</MudTh>
+            <MudTh>Vị trí</MudTh>
+            <MudTh>Trạng thái qua Ping</MudTh>
+            <MudTh Style="text-align:right;">Thao tác</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd>
+                <div class="d-flex align-center gap-2">
+                    @if (context.LinkedDeviceId.HasValue)
+                    {
+                        <MudLink Href="@($"/devices/{context.LinkedDeviceId}")" Style="font-weight:500;">@context.DisplayName</MudLink>
+                    }
+                    else
+                    {
+                        <span style="font-weight:500;color:var(--noc-text-primary);">@context.DisplayName</span>
+                    }
+                    @if (context.HasAgent)
+                    {
+                        <span class="noc-tag status-pill-accent font-mono" style="font-size:11px;">Agent</span>
+                    }
+                </div>
+                <div class="noc-meta">
+                    @(string.IsNullOrWhiteSpace(context.Subtitle) ? context.Category : context.Subtitle)
+                    @if (!string.IsNullOrWhiteSpace(context.MacAddress))
+                    {
+                        <span> · <span class="font-mono">@context.MacAddress</span></span>
+                    }
+                </div>
+            </MudTd>
+            <MudTd>
+                <span class="noc-tag font-mono">@context.IpAddress</span>
+            </MudTd>
+            <MudTd>@context.LocationLabel</MudTd>
+            <MudTd>
+                @if (context.IsPeriodicPaused)
+                {
+                    <span class="noc-tag">
+                        <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-text-muted);display:inline-block;"></span>
+                        Đã dừng định kỳ
+                    </span>
+                }
+                else if (context.LastPingSuccess)
+                {
+                    <span class="noc-tag status-pill-online">
+                        <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-online);display:inline-block;"></span>
+                        Phản hồi Ping@(context.LastRttMs.HasValue ? $" · {context.LastRttMs} ms" : "")
+                    </span>
+                }
+                else
+                {
+                    <span class="noc-tag status-pill-critical">
+                        <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-critical);display:inline-block;"></span>
+                        Không phản hồi Ping
+                    </span>
+                }
+                <div class="noc-meta font-mono mt-1">
+                    @if (context.LastCheckedUtc.HasValue)
+                    {
+                        <span>Kiểm tra: @context.LastCheckedUtc.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</span>
+                    }
+                    else
+                    {
+                        <span>Chưa kiểm tra</span>
+                    }
+                    @if (context.PingHistory.Count > 0)
+                    {
+                        var okCnt = context.PingHistory.Count(p => p.Success);
+                        <span> · @okCnt/@context.PingHistory.Count mẫu</span>
+                    }
+                </div>
+            </MudTd>
+            <MudTd Style="text-align:right;white-space:nowrap;">
+                <div class="d-inline-flex align-center gap-1 flex-wrap justify-end">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                               OnClick="@(() => OpenHistoryDialogAsync(context.IpAddress))">
+                        Lịch sử
+                    </MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                               Disabled="@(_pingingIps.Contains(context.IpAddress))"
+                               OnClick="@(() => PingOneAsync(context.IpAddress))">
+                        @(_pingingIps.Contains(context.IpAddress) ? "..." : "Ping")
+                    </MudButton>
+                    <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                                   OnClick="@(() => OpenEditDialog(context))">
+                            Sửa
+                        </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                                   OnClick="@(() => ToggleRowPeriodic(context.IpAddress))">
+                            @(context.IsPeriodicPaused ? "Tiếp tục" : "Dừng định kỳ")
+                        </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
+                                   OnClick="@(() => DeleteRow(context.IpAddress))">
+                            Xóa
+                        </MudButton>
+                    </AuthorizeView>
+                </div>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="pa-6 noc-meta">
+                Chưa có thiết bị phù hợp. Nhấn <strong>Quét mạng</strong> để tìm tất cả thiết bị đang kết nối cùng mạng với máy chủ.
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+<!-- Dialog: Ping History & Chart -->
+<MudDialog @bind-Visible="_showHistoryDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent>
+        <div class="d-flex justify-space-between align-center gap-2">
+            <div>
+                <MudText Typo="Typo.h6">Lịch sử Ping — @_historyHost?.DisplayName</MudText>
+                <div class="noc-meta font-mono">@_historyHost?.IpAddress @(!string.IsNullOrWhiteSpace(_historyHost?.MacAddress) ? $"· {_historyHost.MacAddress}" : "")</div>
+            </div>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (_historyHost is not null)
+        {
+            var hist = _historyHost.PingHistory;
+            var total = hist.Count;
+            var okList = hist.Where(h => h.Success && h.RoundtripMs.HasValue).Select(h => h.RoundtripMs!.Value).ToList();
+            var lossPct = total > 0 ? Math.Round((total - hist.Count(h => h.Success)) * 100.0 / total, 1) : 0;
+
+            <MudGrid Spacing="2" Class="mb-4">
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-3 noc-kpi-card">
+                        <div class="noc-label">Tổng mẫu đo</div>
+                        <div class="font-mono mt-1" style="font-size:20px;font-weight:500;">@total</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-3 noc-kpi-card">
+                        <div class="noc-label">Tỉ lệ mất gói</div>
+                        <div class="font-mono mt-1" style="@($"font-size:20px;font-weight:500;color:{(lossPct >= 20 ? "var(--noc-critical-text)" : lossPct > 0 ? "var(--noc-warning-text)" : "var(--noc-online-text)")};")">
+                            @lossPct.ToString("0.0")%
+                        </div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-3 noc-kpi-card">
+                        <div class="noc-label">Độ trễ TB</div>
+                        <div class="font-mono mt-1" style="font-size:20px;font-weight:500;">
+                            @(okList.Count > 0 ? $"{okList.Average():0.0} ms" : "—")
+                        </div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-3 noc-kpi-card">
+                        <div class="noc-label">Thấp nhất / Đỉnh</div>
+                        <div class="font-mono mt-1" style="font-size:20px;font-weight:500;">
+                            @(okList.Count > 0 ? $"{okList.Min()} / {okList.Max()} ms" : "—")
+                        </div>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+
+            <MudPaper Elevation="0" Class="pa-3 noc-card mb-4">
+                <div class="noc-label mb-2">Biểu đồ độ trễ Ping (ms)</div>
+                <div id="chart-lan-ping-history" style="width:100%;height:220px;"></div>
+            </MudPaper>
+
+            <MudTable Items="hist.AsEnumerable().Reverse().Take(30)" Dense="true" Hover="true" Elevation="0" Class="noc-table" FixedHeader="true" Height="240px">
+                <HeaderContent>
+                    <MudTh>Thời điểm</MudTh>
+                    <MudTh>Kết quả</MudTh>
+                    <MudTh>Độ trễ</MudTh>
+                    <MudTh>TTL</MudTh>
+                    <MudTh>Chi tiết</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd Class="font-mono">@context.TimestampUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</MudTd>
+                    <MudTd>
+                        <span class="@($"noc-tag {(context.Success ? "status-pill-online" : "status-pill-critical")}")">
+                            @(context.Success ? "Thành công" : "Thất bại")
+                        </span>
+                    </MudTd>
+                    <MudTd Class="font-mono">@(context.RoundtripMs.HasValue ? $"{context.RoundtripMs} ms" : "—")</MudTd>
+                    <MudTd Class="font-mono">@(context.Ttl?.ToString() ?? "—")</MudTd>
+                    <MudTd>@context.StatusText</MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_historyHost is not null)
+        {
+            <MudButton Variant="Variant.Outlined" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.NetworkPing"
+                       OnClick="@(() => PingFromHistoryDialogAsync(_historyHost.IpAddress))">
+                Ping ngay
+            </MudButton>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => _showHistoryDialog = false)">Đóng</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Edit / Add Host -->
+<MudDialog @bind-Visible="_showEditDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">@(_isNewHost ? "Thêm thiết bị theo dõi Ping" : $"Chỉnh sửa thiết bị {_editIp}")</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editIp" Label="Địa chỉ IP" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              ReadOnly="!_isNewHost" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editName" Label="Tên thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_editSubtitle" Label="Mô tả ngắn (VD: điện thoại iPhone iOS, Máy cài Agent)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="string" @bind-Value="_editCategory" Label="Loại thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    <MudSelectItem Value="@("Điện thoại / Di động")">Điện thoại / Di động</MudSelectItem>
+                    <MudSelectItem Value="@("Máy tính / Laptop")">Máy tính / Laptop</MudSelectItem>
+                    <MudSelectItem Value="@("Máy cài Agent")">Máy cài Agent</MudSelectItem>
+                    <MudSelectItem Value="@("Máy chủ")">Máy chủ</MudSelectItem>
+                    <MudSelectItem Value="@("Thiết bị mạng")">Thiết bị mạng</MudSelectItem>
+                    <MudSelectItem Value="@("Router / Gateway")">Router / Gateway</MudSelectItem>
+                    <MudSelectItem Value="@("Máy in")">Máy in</MudSelectItem>
+                    <MudSelectItem Value="@("Camera an ninh")">Camera an ninh</MudSelectItem>
+                    <MudSelectItem Value="@("Thiết bị LAN")">Thiết bị LAN</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editLocation" Label="Vị trí (VD: Phòng B201, Thư viện)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+
+            @if (!_isNewHost && _editHostRef?.LinkedDeviceId is null && _managedLocations.Count > 0)
+            {
+                <MudItem xs="12">
+                    <MudDivider Class="my-2" />
+                    <div class="d-flex justify-space-between align-center gap-2 flex-wrap">
+                        <span class="noc-meta">Thiết bị này chưa có trong Danh mục chính thức (/devices).</span>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Outlined.AddToQueue" OnClick="PromoteToManagedDeviceAsync">
+                            Lưu vào danh mục chính thức
+                        </MudButton>
+                    </div>
+                </MudItem>
+            }
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showEditDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveHostDialogAsync">Lưu</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<ServerNetworkInterfaceDto> _interfaces = [];
+    private List<LanHostEntry> _allHosts = [];
+    private List<LanHostEntry> _filteredHosts = [];
+    private List<string> _locationOptions = [];
+    private List<string> _categoryOptions = [];
+    private List<Location> _managedLocations = [];
+    private List<MonitoringTemplate> _templates = [];
+
+    private string _selectedInterface = "";
+    private string _search = "";
+    private string _filterLocation = "";
+    private string _filterStatus = "all";
+    private string _filterCategory = "";
+    private int _onlineCount;
+
+    private readonly HashSet<string> _pingingIps = new(StringComparer.OrdinalIgnoreCase);
+    private bool _disposed;
+
+    private bool _showHistoryDialog;
+    private LanHostEntry? _historyHost;
+
+    private bool _showEditDialog;
+    private bool _isNewHost;
+    private LanHostEntry? _editHostRef;
+    private string _editIp = "";
+    private string _editName = "";
+    private string _editSubtitle = "";
+    private string _editCategory = "Thiết bị LAN";
+    private string _editLocation = "Mạng cục bộ";
+
+    protected override async Task OnInitializedAsync()
+    {
+        EventBus.OnEvent += OnMonitoringEvent;
+        _interfaces = LanSvc.GetServerNetworkInterfaces();
+        _selectedInterface = LanSvc.ActiveSubnetCidr ?? _interfaces.FirstOrDefault()?.SubnetCidr ?? "";
+        _managedLocations = await LocationSvc.GetAllAsync();
+        _templates = await OpsSvc.GetTemplatesAsync();
+
+        await LanSvc.SyncManagedDevicesAsync();
+        ReloadSnapshot();
+    }
+
+    private void ReloadSnapshot()
+    {
+        _allHosts = LanSvc.GetHostsSnapshot();
+        _onlineCount = _allHosts.Count(h => h.LastPingSuccess && !h.IsPeriodicPaused);
+        _locationOptions = _allHosts.Select(h => h.LocationLabel).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();
+        _categoryOptions = _allHosts.Select(h => h.Category).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();
+
+        if (_showHistoryDialog && _historyHost is not null)
+            _historyHost = LanSvc.GetHostSnapshot(_historyHost.IpAddress);
+
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        IEnumerable<LanHostEntry> q = _allHosts;
+
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            var term = _search.Trim();
+            q = q.Where(h =>
+                h.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || h.IpAddress.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (h.MacAddress?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (h.Subtitle?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                || h.LocationLabel.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(_filterLocation))
+            q = q.Where(h => string.Equals(h.LocationLabel, _filterLocation, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrWhiteSpace(_filterCategory))
+            q = q.Where(h => string.Equals(h.Category, _filterCategory, StringComparison.OrdinalIgnoreCase));
+
+        q = _filterStatus switch
+        {
+            "online" => q.Where(h => h.LastPingSuccess && !h.IsPeriodicPaused),
+            "offline" => q.Where(h => !h.LastPingSuccess && !h.IsPeriodicPaused),
+            "paused" => q.Where(h => h.IsPeriodicPaused),
+            _ => q
+        };
+
+        _filteredHosts = q.ToList();
+    }
+
+    private void OnMonitoringEvent(MonitoringUpdateEvent evt)
+    {
+        if (_disposed || evt.EventType != "LanMonitor") return;
+        _ = InvokeAsync(async () =>
+        {
+            ReloadSnapshot();
+            StateHasChanged();
+            if (_showHistoryDialog && _historyHost is not null)
+                await RenderHistoryChartAsync();
+        });
+    }
+
+    private async Task ScanSelectedNetworkAsync()
+    {
+        var summary = await LanSvc.ScanNetworkAsync(_selectedInterface);
+        ReloadSnapshot();
+        Snackbar.Add($"Quét xong {summary.InterfaceName} ({summary.SubnetCidr}): tìm thấy {summary.TotalFound} thiết bị ({summary.OnlineCount} phản hồi Ping).", Severity.Success);
+    }
+
+    private async Task RefreshAsync()
+    {
+        _interfaces = LanSvc.GetServerNetworkInterfaces();
+        await LanSvc.SyncManagedDevicesAsync();
+        ReloadSnapshot();
+    }
+
+    private void ToggleGlobalPause()
+    {
+        var paused = LanSvc.ToggleGlobalPause();
+        Snackbar.Add(paused ? "Đã tạm dừng kiểm tra Ping định kỳ." : "Đã bật lại kiểm tra Ping định kỳ.", Severity.Info);
+    }
+
+    private async Task PingOneAsync(string ip)
+    {
+        _pingingIps.Add(ip);
+        StateHasChanged();
+        try
+        {
+            var rec = await LanSvc.PingSingleHostAsync(ip);
+            ReloadSnapshot();
+            if (rec is not null)
+                Snackbar.Add($"{ip}: {rec.StatusText}", rec.Success ? Severity.Success : Severity.Warning);
+        }
+        finally
+        {
+            _pingingIps.Remove(ip);
+            StateHasChanged();
+        }
+    }
+
+    private void ToggleRowPeriodic(string ip)
+    {
+        var paused = LanSvc.ToggleHostPeriodicPause(ip);
+        ReloadSnapshot();
+        Snackbar.Add(paused ? $"Đã dừng ping định kỳ cho {ip}." : $"Đã bật lại ping định kỳ cho {ip}.", Severity.Info);
+    }
+
+    private void DeleteRow(string ip)
+    {
+        if (LanSvc.RemoveHost(ip))
+        {
+            ReloadSnapshot();
+            Snackbar.Add($"Đã xóa {ip} khỏi danh sách theo dõi mạng LAN.", Severity.Info);
+        }
+    }
+
+    private async Task OpenHistoryDialogAsync(string ip)
+    {
+        _historyHost = LanSvc.GetHostSnapshot(ip);
+        if (_historyHost is null) return;
+        _showHistoryDialog = true;
+        StateHasChanged();
+        await Task.Delay(80);
+        await RenderHistoryChartAsync();
+    }
+
+    private async Task PingFromHistoryDialogAsync(string ip)
+    {
+        await LanSvc.PingSingleHostAsync(ip);
+        _historyHost = LanSvc.GetHostSnapshot(ip);
+        ReloadSnapshot();
+        StateHasChanged();
+        await RenderHistoryChartAsync();
+    }
+
+    private async Task RenderHistoryChartAsync()
+    {
+        if (_historyHost is null) return;
+        try
+        {
+            var recent = _historyHost.PingHistory.TakeLast(40).ToList();
+            var labels = recent.Select(p => p.TimestampUtc.ToLocalTime().ToString("HH:mm:ss")).ToArray();
+            var values = recent.Select(p => p.Success ? (double)(p.RoundtripMs ?? 0) : 0.0).ToArray();
+            await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart",
+                "chart-lan-ping-history",
+                labels,
+                new[] { new { name = "Độ trễ Ping (ms)", color = ThemeState.IsDarkMode ? "#2EA8E6" : "#0369A1", area = true, values } },
+                "ms", ThemeState.IsDarkMode);
+        }
+        catch { /* ignore chart not mounted */ }
+    }
+
+    private void OpenAddHostDialog()
+    {
+        _isNewHost = true;
+        _editHostRef = null;
+        _editIp = "";
+        _editName = "";
+        _editSubtitle = "";
+        _editCategory = "Thiết bị LAN";
+        _editLocation = "Mạng cục bộ";
+        _showEditDialog = true;
+    }
+
+    private void OpenEditDialog(LanHostEntry host)
+    {
+        _isNewHost = false;
+        _editHostRef = host;
+        _editIp = host.IpAddress;
+        _editName = host.DisplayName;
+        _editSubtitle = host.Subtitle ?? "";
+        _editCategory = host.Category;
+        _editLocation = host.LocationLabel;
+        _showEditDialog = true;
+    }
+
+    private async Task SaveHostDialogAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editIp) || !System.Net.IPAddress.TryParse(_editIp.Trim(), out _))
+        {
+            Snackbar.Add("Địa chỉ IP không hợp lệ.", Severity.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_editName))
+        {
+            Snackbar.Add("Vui lòng nhập tên thiết bị.", Severity.Warning);
+            return;
+        }
+
+        if (_isNewHost)
+        {
+            await LanSvc.AddManualHostAsync(_editIp, _editName, _editSubtitle, _editCategory, _editLocation);
+            Snackbar.Add($"Đã thêm và kiểm tra Ping thiết bị {_editName} ({_editIp}).", Severity.Success);
+        }
+        else
+        {
+            LanSvc.UpdateHostMeta(_editIp, _editName, _editSubtitle, _editCategory, _editLocation);
+            Snackbar.Add($"Đã cập nhật thông tin thiết bị {_editIp}.", Severity.Success);
+        }
+
+        _showEditDialog = false;
+        ReloadSnapshot();
+    }
+
+    private async Task PromoteToManagedDeviceAsync()
+    {
+        if (_editHostRef is null || _managedLocations.Count == 0) return;
+        try
+        {
+            var loc = _managedLocations.Last();
+            var devType = _editCategory.Contains("Router", StringComparison.OrdinalIgnoreCase) ? DeviceType.Router
+                : _editCategory.Contains("mạng", StringComparison.OrdinalIgnoreCase) ? DeviceType.Switch
+                : _editCategory.Contains("Máy chủ", StringComparison.OrdinalIgnoreCase) ? DeviceType.Server
+                : _editCategory.Contains("Máy in", StringComparison.OrdinalIgnoreCase) ? DeviceType.Printer
+                : DeviceType.Workstation;
+
+            var code = await DeviceSvc.SuggestAssetCodeAsync(devType, loc.Id);
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var role = user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM;
+
+            var dev = new Device
+            {
+                AssetCode = code,
+                Name = string.IsNullOrWhiteSpace(_editName) ? _editHostRef.DisplayName : _editName.Trim(),
+                DeviceType = devType,
+                LocationId = loc.Id,
+                IpAddress = _editHostRef.IpAddress,
+                MacAddress = _editHostRef.MacAddress,
+                MonitoringMode = MonitoringMode.PingOnly,
+                TemplateId = _templates.FirstOrDefault()?.Id,
+                PosX = 360,
+                PosY = 420
+            };
+            var profile = new DeviceProfile
+            {
+                Manufacturer = _editHostRef.Vendor,
+                TechnicalNotes = _editSubtitle,
+                HandoverDate = DateTime.Today
+            };
+
+            await DeviceSvc.SaveDeviceAsync(dev, profile, null, false, user.Identity?.Name ?? "qtm", role);
+            await LanSvc.SyncManagedDevicesAsync();
+            _showEditDialog = false;
+            ReloadSnapshot();
+            Snackbar.Add($"Đã lưu {_editHostRef.IpAddress} vào Danh mục thiết bị chính thức với mã {code}.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lưu vào danh mục: {ex.Message}", Severity.Error);
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        EventBus.OnEvent -= OnMonitoringEvent;
+    }
+}

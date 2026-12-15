@@ -5,6 +5,7 @@
 @inject LocationService LocationSvc
 @inject OperationsService OpsSvc
 @inject AgentPackageService AgentPkgSvc
+@inject LanMonitorService LanSvc
 @inject UiThemeState ThemeState
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
@@ -740,7 +741,9 @@ else
     {
         _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
         var configuredUrl = await OpsSvc.GetSettingAsync(SettingKeys.AgentServerPublicUrl, "");
-        _dlAgentServerUrl = string.IsNullOrWhiteSpace(configuredUrl) ? Nav.BaseUri.TrimEnd('/') : configuredUrl;
+        _dlAgentServerUrl = string.IsNullOrWhiteSpace(configuredUrl)
+            ? LanSvc.SuggestReachableServerUrl(Nav.BaseUri)
+            : configuredUrl;
         _dlAgentServices = "MSSQLSERVER";
         _dlAgentInterval = 20;
         _showDownloadAgentDialog = true;
