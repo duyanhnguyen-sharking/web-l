@@ -278,7 +278,7 @@ public static class AgentEndpoints
             });
         }
 
-        // Create a brand new device with official PL.VP.03.04/01 asset code
+        // Create a brand new device with auto-suggested asset code
         Location? targetLoc = null;
         if (req.LocationId.HasValue)
             targetLoc = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Id == req.LocationId.Value, ct);

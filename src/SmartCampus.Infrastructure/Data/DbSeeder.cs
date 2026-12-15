@@ -40,8 +40,8 @@ public static class DbSeeder
         await EnsureSettingAsync(db, SettingKeys.AllowedSubnets, "10.10.1.0/24,10.10.2.0/24", false, "Danh sách dải Subnet được phép quét khám phá thiết bị", ct);
         await EnsureSettingAsync(db, SettingKeys.RawRetentionDays, "30", false, "Số ngày giữ dữ liệu metric chi tiết (raw)", ct);
         await EnsureSettingAsync(db, SettingKeys.HourlyRetentionDays, "365", false, "Số ngày giữ dữ liệu metric tổng hợp theo giờ", ct);
-        await EnsureSettingAsync(db, SettingKeys.OrganizationName, "HỌC VIỆN KỸ THUẬT VÀ CÔNG NGHỆ AN NINH", false, "Tên cơ quan/nhà trường in trên biểu mẫu QT.VP.03.04", ct);
-        await EnsureSettingAsync(db, SettingKeys.DepartmentName, "TRUNG TÂM HẠ TẦNG MẠNG & CNTT", false, "Đơn vị quản lý in trên biểu mẫu QT.VP.03.04", ct);
+        await EnsureSettingAsync(db, SettingKeys.OrganizationName, "HỌC VIỆN KỸ THUẬT VÀ CÔNG NGHỆ AN NINH", false, "Tên cơ quan/nhà trường in trên báo cáo", ct);
+        await EnsureSettingAsync(db, SettingKeys.DepartmentName, "TRUNG TÂM HẠ TẦNG MẠNG & CNTT", false, "Đơn vị quản lý in trên báo cáo", ct);
 
         if (!await db.SystemSettings.AnyAsync(x => x.Key == SettingKeys.SmtpConfig, ct))
         {
@@ -144,7 +144,7 @@ public static class DbSeeder
             db.MonitoringTemplates.AddRange(tplNetwork, tplAp, tplServer);
             await db.SaveChangesAsync(ct);
 
-            // 6. Seed 12 campus devices + BM.VP.03.04/03 profiles
+            // 6. Seed 12 campus devices and technical profiles
             var defaultSnmpEnc = secretProtector.Protect(JsonSerializer.Serialize(new SnmpCredentials { Version = "2c", Community = "campus_ro", Port = 161 }));
             var now = DateTime.UtcNow;
 
@@ -210,7 +210,7 @@ public static class DbSeeder
                 new TopologyLink { SourceDeviceId = swLab201.Id, TargetDeviceId = pc3.Id, SourcePort = "Gi0/3", TargetPort = "LAN", LinkType = LinkType.Ethernet, BandwidthMbps = 1000, DiscoverySource = DiscoverySource.ARP, CurrentInMbps = 9.8, CurrentOutMbps = 4.1, Status = LinkStatus.Up }
             );
 
-            // 8. Sample Maintenance Logs (BM.VP.03.04/02)
+            // 8. Sample Maintenance Logs
             db.MaintenanceLogs.AddRange(
                 new MaintenanceLog
                 {
@@ -248,7 +248,7 @@ public static class DbSeeder
                 }
             );
 
-            // 9. Sample Incident Ticket (BM.VP.03.04/04)
+            // 9. Sample Incident Ticket
             db.IncidentTickets.Add(new IncidentTicket
             {
                 TicketCode = $"SC-{DateTime.Today:yyyyMMdd}-001",
@@ -318,7 +318,7 @@ public static class DbSeeder
                 UserRole = AppRoles.Admin,
                 Action = "SystemSeed",
                 EntityType = "Database",
-                Details = "Khởi tạo dữ liệu mẫu Tòa nhà A (12 thiết bị chuẩn QT.VP.03.04 và 3 Template giám sát)."
+                Details = "Khởi tạo dữ liệu mẫu Tòa nhà A (12 thiết bị mạng/CNTT và 3 Template giám sát)."
             });
 
             await db.SaveChangesAsync(ct);

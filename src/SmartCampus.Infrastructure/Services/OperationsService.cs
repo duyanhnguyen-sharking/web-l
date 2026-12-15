@@ -69,7 +69,7 @@ public sealed class OperationsService
         _eventBus.Publish(new MonitoringUpdateEvent("Alert", DeviceId: alert.DeviceId, AlertId: alertId));
     }
 
-    // ---------------- INCIDENT TICKETS (BM.VP.03.04/04) ----------------
+    // ---------------- INCIDENT TICKETS ----------------
 
     public async Task<List<IncidentTicket>> GetIncidentTicketsAsync(TicketStatus? status = null, CancellationToken ct = default)
     {
@@ -175,7 +175,7 @@ public sealed class OperationsService
         return $"{prefix}{(countToday + 1):D3}";
     }
 
-    // ---------------- MAINTENANCE LOGS (BM.VP.03.04/02) ----------------
+    // ---------------- MAINTENANCE LOGS ----------------
 
     public async Task<List<MaintenanceLog>> GetMaintenanceLogsAsync(int? deviceId = null, CancellationToken ct = default)
     {
@@ -199,7 +199,7 @@ public sealed class OperationsService
             db.MaintenanceLogs.Add(log);
             await db.SaveChangesAsync(ct);
             await _audit.LogAsync(actor, role, "CreateMaintenanceLog", "MaintenanceLog", log.Id.ToString(),
-                $"Ghi nhật ký bảo trì BM/02 cho thiết bị #{log.DeviceId} ({log.ActionType})", ct: ct);
+                $"Ghi nhật ký bảo trì cho thiết bị #{log.DeviceId} ({log.ActionType})", ct: ct);
         }
         else
         {

@@ -18,7 +18,7 @@ public static class AssetCodeGenerator
     };
 
     /// <summary>
-    /// Suggests the next asset code following PL.VP.03.04/01 convention: PREFIX-LOC-NN (e.g., SW-A1-01, PC-A201-04).
+    /// Suggests the next asset code in PREFIX-LOC-NN format (e.g., SW-A1-01, PC-A201-04).
     /// </summary>
     public static string SuggestNext(DeviceType type, string locationCode, IEnumerable<string> existingAssetCodes)
     {

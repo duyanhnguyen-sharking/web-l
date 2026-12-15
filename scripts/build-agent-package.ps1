@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Đóng gói SmartCampus.Agent thành file thực thi đơn độc lập (self-contained single-file)
     để triển khai hàng loạt sang các máy chủ/máy trạm mà KHÔNG cần mã nguồn hay .NET SDK/Runtime.

@@ -159,7 +159,7 @@
     {
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
         var ticket = await OpsSvc.CreateTicketFromAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
-        Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode} (BM.VP.03.04/04).", Severity.Success);
+        Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode}.", Severity.Success);
         Nav.NavigateTo("/incidents");
     }
 

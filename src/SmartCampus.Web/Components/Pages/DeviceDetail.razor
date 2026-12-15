@@ -38,12 +38,12 @@ else
         <div class="d-flex gap-2 flex-wrap">
             <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                        StartIcon="@Icons.Material.Outlined.TableChart"
-                       OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/bm03/{Id}/excel"))">
+                       OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/device-profile/{Id}/excel"))">
                 Excel
             </MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                        StartIcon="@Icons.Material.Outlined.PictureAsPdf"
-                       OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/bm03/{Id}/pdf"))">
+                       OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/device-profile/{Id}/pdf"))">
                 PDF
             </MudButton>
             <AuthorizeView Policy="@AppPolicies.Operator">
@@ -223,10 +223,10 @@ else
             </MudGrid>
         </MudTabPanel>
 
-        <!-- TAB 2: DEVICE PROFILE (BM.VP.03.04/03) -->
+        <!-- TAB 2: DEVICE PROFILE -->
         <MudTabPanel Text="Lý lịch thiết bị" Icon="@Icons.Material.Filled.Badge">
             <MudGrid Spacing="2">
-                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editDevice.AssetCode" Label="Mã thiết bị (PL/01)" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editDevice.AssetCode" Label="Mã thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
                 <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editDevice.Name" Label="Tên thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
                 <MudItem xs="12" sm="4">
                     <MudSelect T="int" @bind-Value="_editDevice.LocationId" Label="Vị trí" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="!_canEdit">
@@ -334,21 +334,21 @@ else
             {
                 <div class="d-flex justify-end mt-4">
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveProfileAsync">
-                        Lưu cập nhật Lý lịch BM/03
+                        Lưu cập nhật lý lịch
                     </MudButton>
                 </div>
             }
         </MudTabPanel>
 
-        <!-- TAB 3: MAINTENANCE LOGS (BM.VP.03.04/02) -->
+        <!-- TAB 3: MAINTENANCE LOGS -->
         <MudTabPanel Text="@($"Bảo trì & Nâng cấp ({_device.MaintenanceLogs.Count})")" Icon="@Icons.Material.Filled.Build">
             <div class="d-flex justify-space-between align-center mb-3">
-                <div class="noc-section-title">Lịch sử theo mẫu BM.VP.03.04/02</div>
+                <div class="noc-section-title">Lịch sử bảo trì, sửa chữa &amp; nâng cấp</div>
                 @if (_canEdit)
                 {
                     <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                                OnClick="@(() => { _newMaint = new MaintenanceLog { DeviceId = Id, PerformedDate = DateTime.Today, NextDueDate = DateTime.Today.AddDays(90), PerformedBy = _currentUserName }; _showAddMaintDialog = true; })">
-                        Ghi nhật ký BM/02
+                        Ghi nhật ký bảo trì
                     </MudButton>
                 }
             </div>
@@ -368,9 +368,9 @@ else
             </MudTable>
         </MudTabPanel>
 
-        <!-- TAB 4: ALERTS & INCIDENT TICKETS (BM.VP.03.04/04) -->
+        <!-- TAB 4: ALERTS & INCIDENT TICKETS -->
         <MudTabPanel Text="@($"Cảnh báo & Sự cố ({_device.IncidentTickets.Count})")" Icon="@Icons.Material.Filled.ReportProblem">
-            <div class="noc-section-title mb-2">Phiếu xử lý sự cố (BM.VP.03.04/04)</div>
+            <div class="noc-section-title mb-2">Phiếu xử lý sự cố</div>
             <MudTable Items="_device.IncidentTickets" Dense="true" Hover="true" Class="mb-4">
                 <HeaderContent>
                     <MudTh>Mã phiếu</MudTh><MudTh>Ngày báo</MudTh><MudTh>Hiện tượng</MudTh><MudTh>Nguyên nhân</MudTh><MudTh>Khắc phục</MudTh><MudTh>Trạng thái</MudTh>
@@ -399,7 +399,7 @@ else
                         @if (_canEdit && context.State != AlertState.Suppressed)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => CreateTicketFromAlertAsync(context.Id))">
-                                Lập BM/04
+                                Lập phiếu sự cố
                             </MudButton>
                         }
                     </MudTd>
@@ -411,7 +411,7 @@ else
 
 <!-- Dialog: Add Maintenance Log -->
 <MudDialog @bind-Visible="_showAddMaintDialog">
-    <TitleContent><MudText Typo="Typo.h6">Ghi nhật ký Bảo trì / Sửa chữa / Nâng cấp (BM/02)</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6">Ghi nhật ký bảo trì, sửa chữa &amp; nâng cấp</MudText></TitleContent>
     <DialogContent>
         <MudGrid Spacing="2">
             <MudItem xs="6">
@@ -432,7 +432,7 @@ else
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => _showAddMaintDialog = false)">Hủy</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveMaintenanceAsync">Lưu BM/02</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveMaintenanceAsync">Lưu nhật ký</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -453,7 +453,7 @@ else
     <TitleContent><MudText Typo="Typo.h6">Xóa hoặc Thanh lý Thiết bị @_device?.AssetCode</MudText></TitleContent>
     <DialogContent>
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
-            Theo quy trình <strong>QT.VP.03.04</strong>, nếu thiết bị đã phát sinh Phiếu sự cố (BM/04) hoặc cần lưu trữ hồ sơ tài sản, hãy chọn <strong>Chuyển sang Thanh lý</strong> để giữ lại lịch sử kiểm toán.
+            Nếu thiết bị đã phát sinh phiếu sự cố hoặc cần lưu trữ lịch sử tài sản, hãy chọn <strong>Chuyển sang Thanh lý</strong> để giữ lại hồ sơ kiểm toán.
         </MudAlert>
         <MudText Typo="Typo.body2">
             Thiết bị: <strong>@_device?.AssetCode — @_device?.Name</strong> (@(_device?.IpAddress ?? "N/A")).
@@ -692,7 +692,7 @@ else
         }
 
         await DeviceSvc.SaveDeviceAsync(_editDevice, _editProfile, snmp, false, _currentUserName, _currentRole);
-        Snackbar.Add("Đã lưu Lý lịch thiết bị BM.VP.03.04/03 & cấu hình giám sát.", Severity.Success);
+        Snackbar.Add("Đã lưu lý lịch thiết bị và cấu hình giám sát.", Severity.Success);
         await LoadDeviceAsync();
     }
 
@@ -764,7 +764,7 @@ else
         _newMaint.PerformedDate = _maintDate ?? DateTime.Today;
         await OpsSvc.SaveMaintenanceLogAsync(_newMaint, _currentUserName, _currentRole);
         _showAddMaintDialog = false;
-        Snackbar.Add("Đã ghi nhận nhật ký bảo trì BM/02.", Severity.Success);
+        Snackbar.Add("Đã ghi nhận nhật ký bảo trì.", Severity.Success);
         await LoadDeviceAsync();
     }
 

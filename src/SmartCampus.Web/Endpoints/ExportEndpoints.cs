@@ -13,55 +13,66 @@ public static class ExportEndpoints
         var group = app.MapGroup("/api/exports")
             .RequireAuthorization(AppPolicies.Viewer);
 
-        group.MapGet("/bm01/{format}", async (string format, int? locationId, ExcelExportService excel, PdfExportService pdf, CancellationToken ct) =>
+        async Task<IResult> ExportDevices(string format, int? locationId, ExcelExportService excel, PdfExportService pdf, CancellationToken ct)
         {
             var stamp = DateTime.Now.ToString("yyyyMMdd_HHmm");
             if (format.Equals("pdf", StringComparison.OrdinalIgnoreCase))
             {
                 var bytes = await pdf.ExportBm01DeviceCatalogPdfAsync(locationId, ct);
-                return Results.File(bytes, PdfMime, $"BM_VP_03_04_01_DanhMucThietBi_{stamp}.pdf");
+                return Results.File(bytes, PdfMime, $"DanhMucThietBi_{stamp}.pdf");
             }
             var xlsx = await excel.ExportBm01DeviceCatalogAsync(locationId, ct);
-            return Results.File(xlsx, ExcelMime, $"BM_VP_03_04_01_DanhMucThietBi_{stamp}.xlsx");
-        });
+            return Results.File(xlsx, ExcelMime, $"DanhMucThietBi_{stamp}.xlsx");
+        }
 
-        group.MapGet("/bm02/{format}", async (string format, int? deviceId, DateTime? from, DateTime? to, ExcelExportService excel, PdfExportService pdf, CancellationToken ct) =>
+        async Task<IResult> ExportMaintenance(string format, int? deviceId, DateTime? from, DateTime? to, ExcelExportService excel, PdfExportService pdf, CancellationToken ct)
         {
             var stamp = DateTime.Now.ToString("yyyyMMdd_HHmm");
             if (format.Equals("pdf", StringComparison.OrdinalIgnoreCase))
             {
                 var bytes = await pdf.ExportBm02MaintenancePdfAsync(deviceId, from, to, ct);
-                return Results.File(bytes, PdfMime, $"BM_VP_03_04_02_BaoTriSuaChua_{stamp}.pdf");
+                return Results.File(bytes, PdfMime, $"NhatKyBaoTri_{stamp}.pdf");
             }
             var xlsx = await excel.ExportBm02MaintenanceLogsAsync(deviceId, from, to, ct);
-            return Results.File(xlsx, ExcelMime, $"BM_VP_03_04_02_BaoTriSuaChua_{stamp}.xlsx");
-        });
+            return Results.File(xlsx, ExcelMime, $"NhatKyBaoTri_{stamp}.xlsx");
+        }
 
-        group.MapGet("/bm03/{deviceId:int}/{format}", async (int deviceId, string format, ExcelExportService excel, PdfExportService pdf, CancellationToken ct) =>
+        async Task<IResult> ExportDeviceProfile(int deviceId, string format, ExcelExportService excel, PdfExportService pdf, CancellationToken ct)
         {
             var stamp = DateTime.Now.ToString("yyyyMMdd_HHmm");
             if (format.Equals("pdf", StringComparison.OrdinalIgnoreCase))
             {
                 var bytes = await pdf.ExportBm03DeviceProfilePdfAsync(deviceId, ct);
-                return Results.File(bytes, PdfMime, $"BM_VP_03_04_03_LyLichThietBi_{deviceId}_{stamp}.pdf");
+                return Results.File(bytes, PdfMime, $"LyLichThietBi_{deviceId}_{stamp}.pdf");
             }
             var xlsx = await excel.ExportBm03DeviceProfileAsync(deviceId, ct);
-            return Results.File(xlsx, ExcelMime, $"BM_VP_03_04_03_LyLichThietBi_{deviceId}_{stamp}.xlsx");
-        });
+            return Results.File(xlsx, ExcelMime, $"LyLichThietBi_{deviceId}_{stamp}.xlsx");
+        }
 
-        group.MapGet("/bm04/{format}", async (string format, int? ticketId, DateTime? from, DateTime? to, ExcelExportService excel, PdfExportService pdf, CancellationToken ct) =>
+        async Task<IResult> ExportIncidents(string format, int? ticketId, DateTime? from, DateTime? to, ExcelExportService excel, PdfExportService pdf, CancellationToken ct)
         {
             var stamp = DateTime.Now.ToString("yyyyMMdd_HHmm");
             if (format.Equals("pdf", StringComparison.OrdinalIgnoreCase))
             {
                 var bytes = await pdf.ExportBm04IncidentTicketsPdfAsync(ticketId, from, to, ct);
-                return Results.File(bytes, PdfMime, $"BM_VP_03_04_04_PhieuSuCo_{stamp}.pdf");
+                return Results.File(bytes, PdfMime, $"PhieuSuCo_{stamp}.pdf");
             }
             var xlsx = await excel.ExportBm04IncidentTicketsAsync(ticketId, from, to, ct);
-            return Results.File(xlsx, ExcelMime, $"BM_VP_03_04_04_PhieuSuCo_{stamp}.xlsx");
-        });
+            return Results.File(xlsx, ExcelMime, $"PhieuSuCo_{stamp}.xlsx");
+        }
+
+        // Clean operational routes
+        group.MapGet("/devices/{format}", ExportDevices);
+        group.MapGet("/maintenance/{format}", ExportMaintenance);
+        group.MapGet("/device-profile/{deviceId:int}/{format}", ExportDeviceProfile);
+        group.MapGet("/incidents/{format}", ExportIncidents);
+
+        // Legacy route aliases kept for compatibility
+        group.MapGet("/bm01/{format}", ExportDevices);
+        group.MapGet("/bm02/{format}", ExportMaintenance);
+        group.MapGet("/bm03/{deviceId:int}/{format}", ExportDeviceProfile);
+        group.MapGet("/bm04/{format}", ExportIncidents);
 
         return app;
     }
 }
-

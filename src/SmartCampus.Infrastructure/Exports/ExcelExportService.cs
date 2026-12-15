@@ -33,12 +33,12 @@ public sealed class ExcelExportService
         var devices = await query.OrderBy(d => d.AssetCode).ToListAsync(ct);
 
         using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add("BM.VP.03.04-01");
-        WriteFormBanner(ws, orgName, deptName, "BM.VP.03.04/01", "DANH MỤC QUẢN LÝ THIẾT BỊ CNTT & HẠ TẦNG MẠNG", 11);
+        var ws = wb.Worksheets.Add("DanhMucThietBi");
+        WriteFormBanner(ws, orgName, deptName, "Báo cáo thiết bị", "DANH MỤC QUẢN LÝ THIẾT BỊ CNTT & HẠ TẦNG MẠNG", 11);
 
         var headers = new[]
         {
-            "STT", "Mã thiết bị (PL/01)", "Tên thiết bị", "Phân loại", "Hãng / Model",
+            "STT", "Mã thiết bị", "Tên thiết bị", "Phân loại", "Hãng / Model",
             "Số Serial", "Địa chỉ IP", "Vị trí lắp đặt", "Đơn vị / Người quản lý",
             "Trạng thái tài sản", "Tình trạng vận hành"
         };
@@ -80,8 +80,8 @@ public sealed class ExcelExportService
         var logs = await q.OrderByDescending(m => m.PerformedDate).ToListAsync(ct);
 
         using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add("BM.VP.03.04-02");
-        WriteFormBanner(ws, orgName, deptName, "BM.VP.03.04/02", "BẢNG THEO DÕI SỬ DỤNG, BẢO TRÌ, SỬA CHỮA, THAY THẾ, NÂNG CẤP THIẾT BỊ", 11);
+        var ws = wb.Worksheets.Add("NhatKyBaoTri");
+        WriteFormBanner(ws, orgName, deptName, "Báo cáo bảo trì", "BẢNG THEO DÕI SỬ DỤNG, BẢO TRÌ, SỬA CHỮA, THAY THẾ, NÂNG CẤP THIẾT BỊ", 11);
 
         var headers = new[]
         {
@@ -130,12 +130,12 @@ public sealed class ExcelExportService
             ?? throw new KeyNotFoundException($"Không tìm thấy thiết bị #{deviceId}");
 
         using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add("BM.VP.03.04-03");
-        WriteFormBanner(ws, orgName, deptName, "BM.VP.03.04/03", $"LÝ LỊCH THIẾT BỊ: {d.AssetCode} — {d.Name}", 6);
+        var ws = wb.Worksheets.Add("LyLichThietBi");
+        WriteFormBanner(ws, orgName, deptName, "Hồ sơ thiết bị", $"LÝ LỊCH THIẾT BỊ: {d.AssetCode} — {d.Name}", 6);
 
         var fields = new (string Label, string Value)[]
         {
-            ("Mã thiết bị (PL.VP.03.04/01)", d.AssetCode),
+            ("Mã thiết bị", d.AssetCode),
             ("Tên thiết bị", d.Name),
             ("Loại thiết bị", d.DeviceType.ToString()),
             ("Vị trí lắp đặt", LocationService.BuildFullPath(d.LocationId, locations)),
@@ -167,7 +167,7 @@ public sealed class ExcelExportService
         }
 
         r += 1;
-        ws.Cell(r, 1).Value = "LỊCH SỬ BẢO TRÌ / SỬA CHỮA / NÂNG CẤP (BM/02)";
+        ws.Cell(r, 1).Value = "LỊCH SỬ BẢO TRÌ / SỬA CHỮA / NÂNG CẤP";
         ws.Cell(r, 1).Style.Font.Bold = true;
         ws.Range(r, 1, r, 6).Merge();
         r++;
@@ -204,8 +204,8 @@ public sealed class ExcelExportService
         var tickets = await q.OrderByDescending(t => t.ReportedDate).ToListAsync(ct);
 
         using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add("BM.VP.03.04-04");
-        WriteFormBanner(ws, orgName, deptName, "BM.VP.03.04/04", "PHIẾU THEO DÕI & XỬ LÝ SỰ CỐ THIẾT BỊ", 11);
+        var ws = wb.Worksheets.Add("PhieuSuCo");
+        WriteFormBanner(ws, orgName, deptName, "Báo cáo sự cố", "PHIẾU THEO DÕI & XỬ LÝ SỰ CỐ THIẾT BỊ", 11);
 
         var headers = new[]
         {
@@ -246,13 +246,13 @@ public sealed class ExcelExportService
         return (org, dept);
     }
 
-    private static void WriteFormBanner(IXLWorksheet ws, string org, string dept, string formCode, string title, int colCount)
+    private static void WriteFormBanner(IXLWorksheet ws, string org, string dept, string reportLabel, string title, int colCount)
     {
         ws.Cell(1, 1).Value = org;
         ws.Cell(1, 1).Style.Font.Bold = true;
         ws.Range(1, 1, 1, Math.Max(1, colCount - 2)).Merge();
 
-        ws.Cell(1, colCount - 1).Value = $"Mẫu: {formCode}";
+        ws.Cell(1, colCount - 1).Value = reportLabel;
         ws.Cell(1, colCount - 1).Style.Font.Bold = true;
         ws.Cell(1, colCount - 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
         ws.Range(1, colCount - 1, 1, colCount).Merge();

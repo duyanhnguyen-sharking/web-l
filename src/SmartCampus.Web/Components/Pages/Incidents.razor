@@ -11,14 +11,14 @@
 <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
     <div>
         <h1 class="noc-page-title ma-0">Phiếu theo dõi &amp; xử lý sự cố</h1>
-        <div class="noc-meta mt-1">Tiếp nhận, phân tích nguyên nhân gốc và lưu kết quả khắc phục theo mẫu BM.VP.03.04/04</div>
+        <div class="noc-meta mt-1">Tiếp nhận, phân tích nguyên nhân gốc và lưu kết quả khắc phục sự cố thiết bị</div>
     </div>
 
     <div class="d-flex gap-2 flex-wrap">
         <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.TableChart"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm04/excel"))">Xuất Excel</MudButton>
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/incidents/excel"))">Xuất Excel</MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.PictureAsPdf"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/bm04/pdf"))">Xuất PDF</MudButton>
+                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/incidents/pdf"))">Xuất PDF</MudButton>
         <AuthorizeView Policy="@AppPolicies.Operator">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add"
                        OnClick="OpenNewTicketDialog">Lập phiếu sự cố</MudButton>
@@ -70,8 +70,8 @@
                 </MudChip>
             </MudTd>
             <MudTd Style="text-align:right;">
-                <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Size="Size.Small" Color="Color.Error" title="In phiếu BM/04 (PDF)"
-                               OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/bm04/pdf?ticketId={context.Id}"))" />
+                <MudIconButton Icon="@Icons.Material.Outlined.PictureAsPdf" Size="Size.Small" Color="Color.Error" title="In phiếu sự cố (PDF)"
+                               OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/incidents/pdf?ticketId={context.Id}"))" />
                 <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
                     <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Primary" title="Cập nhật xử lý"
                                    OnClick="@(() => OpenEditTicketDialog(context))" />
@@ -82,7 +82,7 @@
 </MudPaper>
 
 <MudDialog @bind-Visible="_showDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6">@(_editing.Id == 0 ? "Lập Phiếu sự cố mới (BM.VP.03.04/04)" : $"Cập nhật Phiếu {_editing.TicketCode}")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6">@(_editing.Id == 0 ? "Lập phiếu sự cố mới" : $"Cập nhật phiếu {_editing.TicketCode}")</MudText></TitleContent>
     <DialogContent>
         <MudGrid Spacing="2">
             <MudItem xs="12" sm="6">
@@ -110,7 +110,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => _showDialog = false)">Hủy</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveTicketAsync">Lưu phiếu BM/04</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveTicketAsync">Lưu phiếu sự cố</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -180,7 +180,7 @@
         await OpsSvc.SaveIncidentTicketAsync(_editing, user.Identity?.Name ?? "qtm",
             user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
         _showDialog = false;
-        Snackbar.Add("Đã lưu phiếu xử lý sự cố BM/04.", Severity.Success);
+        Snackbar.Add("Đã lưu phiếu xử lý sự cố.", Severity.Success);
         await LoadTicketsAsync();
     }
 }

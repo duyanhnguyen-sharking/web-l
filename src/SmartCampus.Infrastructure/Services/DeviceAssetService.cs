@@ -176,7 +176,7 @@ public sealed class DeviceAssetService
         await db.SaveChangesAsync(ct);
 
         await _audit.LogAsync(actor, role, "UpdateDevice", "Device", existing.Id.ToString(),
-            $"Cập nhật thiết bị & Lý lịch BM/03: {existing.AssetCode} — {existing.Name}", ct: ct);
+            $"Cập nhật thiết bị & hồ sơ lý lịch: {existing.AssetCode} — {existing.Name}", ct: ct);
         _eventBus.Publish(new MonitoringUpdateEvent("Topology", DeviceId: existing.Id));
 
         return (existing, plainKey);
@@ -226,7 +226,7 @@ public sealed class DeviceAssetService
         if (dev is null) return (false, "Không tìm thấy thiết bị.");
 
         if (await db.IncidentTickets.AnyAsync(t => t.DeviceId == deviceId, ct))
-            return (false, "Thiết bị đã có Phiếu xử lý sự cố (BM/04). Hãy chuyển trạng thái tài sản sang 'Thanh lý' thay vì xóa.");
+            return (false, "Thiết bị đã có Phiếu xử lý sự cố. Hãy chuyển trạng thái tài sản sang 'Thanh lý' thay vì xóa.");
 
         var deviceAlertIds = await db.Alerts.Where(a => a.DeviceId == deviceId).Select(a => a.Id).ToListAsync(ct);
         if (deviceAlertIds.Count > 0)

@@ -41,7 +41,7 @@ public static class DependencyInjection
         services.AddSingleton<IEmailQueue, EmailQueue>();
         services.AddSingleton<IEmailSender, MailKitEmailSender>();
 
-        // Application / QT.VP.03.04 services & exporters
+        // Application asset, operations & export services
         services.AddSingleton<LocationService>();
         services.AddSingleton<DeviceAssetService>();
         services.AddSingleton<TopologyService>();

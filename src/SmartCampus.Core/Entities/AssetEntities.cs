@@ -21,7 +21,7 @@ public class Location
 public class Device
 {
     public int Id { get; set; }
-    public string AssetCode { get; set; } = string.Empty; // PL.VP.03.04/01, unique
+    public string AssetCode { get; set; } = string.Empty; // Unique device identifier code
     public string Name { get; set; } = string.Empty;
     public DeviceType DeviceType { get; set; }
 

@@ -16,7 +16,7 @@
     <div>
         <h1 class="noc-page-title ma-0">Danh mục thiết bị &amp; vị trí</h1>
         <div class="noc-meta mt-1">
-            Quản lý thiết bị giám sát và hồ sơ tài sản theo mã PL.VP.03.04/01
+            Quản lý tập trung thiết bị mạng, máy chủ, vị trí lắp đặt và hồ sơ kỹ thuật
         </div>
     </div>
 
@@ -123,7 +123,7 @@
 
             <MudTable Items="_devices" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
                 <HeaderContent>
-                    <MudTh>Mã PL/01</MudTh>
+                    <MudTh>Mã thiết bị</MudTh>
                     <MudTh>Tên thiết bị</MudTh>
                     <MudTh>Loại</MudTh>
                     <MudTh>Địa chỉ IP</MudTh>
@@ -179,7 +179,7 @@
 
 <!-- Dialog: Create Device -->
 <MudDialog @bind-Visible="_showCreateDeviceDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6">Thêm Thiết bị mới (BM.VP.03.04/01 &amp; BM/03)</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6">Thêm thiết bị mới</MudText></TitleContent>
     <DialogContent>
         <MudGrid Spacing="2">
             <MudItem xs="12" sm="4">
@@ -201,7 +201,7 @@
                 </MudSelect>
             </MudItem>
             <MudItem xs="12" sm="4">
-                <MudTextField @bind-Value="_newDevice.AssetCode" Label="Mã thiết bị (PL/01)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                <MudTextField @bind-Value="_newDevice.AssetCode" Label="Mã thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudTextField @bind-Value="_newDevice.Name" Label="Tên thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
@@ -283,7 +283,7 @@
                 }
             }
 
-            <MudItem xs="12"><MudDivider Class="my-1" /><div class="noc-label mt-1">Thông tin lý lịch cơ bản (BM/03)</div></MudItem>
+            <MudItem xs="12"><MudDivider Class="my-1" /><div class="noc-label mt-1">Thông tin lý lịch cơ bản</div></MudItem>
             <MudItem xs="6" sm="4"><MudTextField @bind-Value="_newProfile.Manufacturer" Label="Hãng sản xuất" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="6" sm="4"><MudTextField @bind-Value="_newProfile.Model" Label="Model" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="12" sm="4"><MudTextField @bind-Value="_newProfile.SerialNumber" Label="Số Serial" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
@@ -595,7 +595,7 @@
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Lỗi lưu thiết bị (kiểm tra trùng mã PL/01): {ex.Message}", Severity.Error);
+            Snackbar.Add($"Lỗi lưu thiết bị (kiểm tra trùng mã thiết bị): {ex.Message}", Severity.Error);
         }
     }
 
@@ -717,8 +717,8 @@
     private Task ExportBm01(string format)
     {
         var url = _selectedLocationId.HasValue
-            ? $"/api/exports/bm01/{format}?locationId={_selectedLocationId}"
-            : $"/api/exports/bm01/{format}";
+            ? $"/api/exports/devices/{format}?locationId={_selectedLocationId}"
+            : $"/api/exports/devices/{format}";
         return JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", url).AsTask();
     }
 

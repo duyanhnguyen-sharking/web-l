@@ -5,27 +5,27 @@
 @inject OperationsService OpsSvc
 @inject IJSRuntime JS
 
-<PageTitle>Xuất biểu mẫu — Smart Campus Monitor</PageTitle>
+<PageTitle>Xuất báo cáo — Smart Campus Monitor</PageTitle>
 
 <div class="mb-6">
-    <h1 class="noc-page-title ma-0">Xuất biểu mẫu QT.VP.03.04</h1>
+    <h1 class="noc-page-title ma-0">Xuất báo cáo &amp; hồ sơ thiết bị</h1>
     <div class="noc-meta mt-1">
-        Xuất trực tiếp bảng tính Excel (.xlsx) và văn bản PDF (.pdf) chuẩn tiếng Việt có khung chữ ký cho Ban Giám hiệu và Thanh tra
+        Xuất trực tiếp bảng tính Excel (.xlsx) và văn bản PDF (.pdf) chuẩn tiếng Việt có khung chữ ký cho Ban Giám hiệu và đơn vị quản lý
     </div>
 </div>
 
 <MudGrid Spacing="3">
-    <!-- BM/01 -->
+    <!-- Device Catalog -->
     <MudItem xs="12" md="6">
         <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
             <div>
-                <span class="noc-tag font-mono">BM.VP.03.04/01</span>
+                <span class="noc-tag">Báo cáo thiết bị</span>
                 <div class="noc-section-title mt-3">Danh mục quản lý thiết bị CNTT</div>
                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1 mb-4">
-                    Xuất toàn bộ danh sách thiết bị theo mã PL.VP.03.04/01, vị trí lắp đặt, đơn vị quản lý và trạng thái vận hành.
+                    Xuất toàn bộ danh sách thiết bị theo mã quản lý, vị trí lắp đặt, đơn vị phụ trách và trạng thái vận hành.
                 </MudText>
 
-                <MudSelect T="int?" @bind-Value="_bm01LocationId" Label="Lọc theo tòa nhà, tầng hoặc phòng"
+                <MudSelect T="int?" @bind-Value="_catalogLocationId" Label="Lọc theo tòa nhà, tầng hoặc phòng"
                            Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-4">
                     @foreach (var l in _locations)
                     {
@@ -37,29 +37,29 @@
             <div class="d-flex gap-2">
                 <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                            StartIcon="@Icons.Material.Outlined.TableChart"
-                           OnClick="@(() => Download($"/api/exports/bm01/excel{(_bm01LocationId.HasValue ? $"?locationId={_bm01LocationId}" : "")}"))">
+                           OnClick="@(() => Download($"/api/exports/devices/excel{(_catalogLocationId.HasValue ? $"?locationId={_catalogLocationId}" : "")}"))">
                     Tải Excel (.xlsx)
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                            StartIcon="@Icons.Material.Outlined.PictureAsPdf"
-                           OnClick="@(() => Download($"/api/exports/bm01/pdf{(_bm01LocationId.HasValue ? $"?locationId={_bm01LocationId}" : "")}"))">
+                           OnClick="@(() => Download($"/api/exports/devices/pdf{(_catalogLocationId.HasValue ? $"?locationId={_catalogLocationId}" : "")}"))">
                     Tải PDF (.pdf)
                 </MudButton>
             </div>
         </MudPaper>
     </MudItem>
 
-    <!-- BM/02 -->
+    <!-- Maintenance Logs -->
     <MudItem xs="12" md="6">
         <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
             <div>
-                <span class="noc-tag font-mono">BM.VP.03.04/02</span>
+                <span class="noc-tag">Báo cáo bảo trì</span>
                 <div class="noc-section-title mt-3">Bảng theo dõi sử dụng, bảo trì, sửa chữa &amp; nâng cấp</div>
                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1 mb-4">
                     Thống kê chi tiết lịch sử kiểm tra định kỳ, linh kiện thay thế, chi phí và người thực hiện.
                 </MudText>
 
-                <MudSelect T="int?" @bind-Value="_bm02DeviceId" Label="Lọc theo thiết bị (để trống để xuất tất cả)"
+                <MudSelect T="int?" @bind-Value="_maintDeviceId" Label="Lọc theo thiết bị (để trống để xuất tất cả)"
                            Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-4">
                     @foreach (var d in _devices)
                     {
@@ -71,29 +71,29 @@
             <div class="d-flex gap-2">
                 <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                            StartIcon="@Icons.Material.Outlined.TableChart"
-                           OnClick="@(() => Download($"/api/exports/bm02/excel{(_bm02DeviceId.HasValue ? $"?deviceId={_bm02DeviceId}" : "")}"))">
+                           OnClick="@(() => Download($"/api/exports/maintenance/excel{(_maintDeviceId.HasValue ? $"?deviceId={_maintDeviceId}" : "")}"))">
                     Tải Excel (.xlsx)
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                            StartIcon="@Icons.Material.Outlined.PictureAsPdf"
-                           OnClick="@(() => Download($"/api/exports/bm02/pdf{(_bm02DeviceId.HasValue ? $"?deviceId={_bm02DeviceId}" : "")}"))">
+                           OnClick="@(() => Download($"/api/exports/maintenance/pdf{(_maintDeviceId.HasValue ? $"?deviceId={_maintDeviceId}" : "")}"))">
                     Tải PDF (.pdf)
                 </MudButton>
             </div>
         </MudPaper>
     </MudItem>
 
-    <!-- BM/03 -->
+    <!-- Device Profile -->
     <MudItem xs="12" md="6">
         <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
             <div>
-                <span class="noc-tag font-mono">BM.VP.03.04/03</span>
+                <span class="noc-tag">Hồ sơ thiết bị</span>
                 <div class="noc-section-title mt-3">Phiếu lý lịch thiết bị CNTT</div>
                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1 mb-4">
                     Xuất hồ sơ lý lịch chi tiết của một thiết bị cụ thể gồm cấu hình, serial, bảo hành và lịch sử sửa chữa.
                 </MudText>
 
-                <MudSelect T="int" @bind-Value="_bm03DeviceId" Label="Chọn thiết bị xuất lý lịch"
+                <MudSelect T="int" @bind-Value="_profileDeviceId" Label="Chọn thiết bị xuất lý lịch"
                            Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4">
                     @foreach (var d in _devices)
                     {
@@ -105,25 +105,25 @@
             <div class="d-flex gap-2">
                 <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                            StartIcon="@Icons.Material.Outlined.TableChart"
-                           Disabled="@(_bm03DeviceId == 0)"
-                           OnClick="@(() => Download($"/api/exports/bm03/{_bm03DeviceId}/excel"))">
+                           Disabled="@(_profileDeviceId == 0)"
+                           OnClick="@(() => Download($"/api/exports/device-profile/{_profileDeviceId}/excel"))">
                     Tải Excel (.xlsx)
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                            StartIcon="@Icons.Material.Outlined.PictureAsPdf"
-                           Disabled="@(_bm03DeviceId == 0)"
-                           OnClick="@(() => Download($"/api/exports/bm03/{_bm03DeviceId}/pdf"))">
+                           Disabled="@(_profileDeviceId == 0)"
+                           OnClick="@(() => Download($"/api/exports/device-profile/{_profileDeviceId}/pdf"))">
                     Tải PDF (.pdf)
                 </MudButton>
             </div>
         </MudPaper>
     </MudItem>
 
-    <!-- BM/04 -->
+    <!-- Incident Tickets -->
     <MudItem xs="12" md="6">
         <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
             <div>
-                <span class="noc-tag font-mono">BM.VP.03.04/04</span>
+                <span class="noc-tag">Báo cáo sự cố</span>
                 <div class="noc-section-title mt-3">Phiếu theo dõi &amp; xử lý sự cố thiết bị</div>
                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1 mb-4">
                     Tổng hợp toàn bộ sự cố đã tiếp nhận, phân tích nguyên nhân gốc và kết quả khắc phục.
@@ -133,12 +133,12 @@
             <div class="d-flex gap-2 mt-4">
                 <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                            StartIcon="@Icons.Material.Outlined.TableChart"
-                           OnClick="@(() => Download("/api/exports/bm04/excel"))">
+                           OnClick="@(() => Download("/api/exports/incidents/excel"))">
                     Tải Excel (.xlsx)
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                            StartIcon="@Icons.Material.Outlined.PictureAsPdf"
-                           OnClick="@(() => Download("/api/exports/bm04/pdf"))">
+                           OnClick="@(() => Download("/api/exports/incidents/pdf"))">
                     Tải PDF (.pdf)
                 </MudButton>
             </div>
@@ -150,16 +150,16 @@
 <MudPaper Elevation="0" Class="pa-4 mt-6 noc-card d-flex align-center justify-center gap-3">
     <img src="images/academy-logo.png" alt="Học viện Kỹ thuật và Công nghệ An ninh" width="24" height="24" style="object-fit:contain;" />
     <span class="noc-meta">
-        @_orgName · @_deptName · Mở quyền xuất biểu mẫu cho cả vai trò Lãnh đạo
+        @_orgName · @_deptName · Mở quyền xuất báo cáo cho cả vai trò Lãnh đạo
     </span>
 </MudPaper>
 
 @code {
     private List<Location> _locations = [];
     private List<Device> _devices = [];
-    private int? _bm01LocationId;
-    private int? _bm02DeviceId;
-    private int _bm03DeviceId;
+    private int? _catalogLocationId;
+    private int? _maintDeviceId;
+    private int _profileDeviceId;
     private string _orgName = "Học viện Kỹ thuật và Công nghệ An ninh";
     private string _deptName = "Trung tâm Hạ tầng mạng & CNTT";
 
@@ -167,7 +167,7 @@
     {
         _locations = await LocationSvc.GetAllAsync();
         _devices = await DeviceSvc.GetDevicesAsync();
-        _bm03DeviceId = _devices.FirstOrDefault()?.Id ?? 0;
+        _profileDeviceId = _devices.FirstOrDefault()?.Id ?? 0;
         _orgName = await OpsSvc.GetSettingAsync(SettingKeys.OrganizationName, _orgName);
         _deptName = await OpsSvc.GetSettingAsync(SettingKeys.DepartmentName, _deptName);
     }

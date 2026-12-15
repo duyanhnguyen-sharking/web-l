@@ -43,7 +43,7 @@ public sealed class PdfExportService
                 page.Margin(24);
                 page.DefaultTextStyle(x => x.FontFamily(FontFamily).FontSize(9));
 
-                page.Header().Element(c => ComposeHeader(c, org, dept, "BM.VP.03.04/01", "DANH MỤC QUẢN LÝ THIẾT BỊ CNTT & HẠ TẦNG MẠNG"));
+                page.Header().Element(c => ComposeHeader(c, org, dept, "Báo cáo danh mục thiết bị", "DANH MỤC QUẢN LÝ THIẾT BỊ CNTT & HẠ TẦNG MẠNG"));
 
                 page.Content().PaddingTop(10).Column(col =>
                 {
@@ -64,7 +64,7 @@ public sealed class PdfExportService
 
                         table.Header(h =>
                         {
-                            foreach (var title in new[] { "STT", "Mã PL/01", "Tên thiết bị", "Loại", "Model / Serial", "IP", "Vị trí", "Tài sản", "Vận hành" })
+                            foreach (var title in new[] { "STT", "Mã thiết bị", "Tên thiết bị", "Loại", "Model / Serial", "IP", "Vị trí", "Tài sản", "Vận hành" })
                             {
                                 h.Cell().Background("#0F172A").Padding(5).Text(title).FontColor(Colors.White).Bold().FontSize(8.5f);
                             }
@@ -91,7 +91,7 @@ public sealed class PdfExportService
 
                 page.Footer().AlignCenter().Text(x =>
                 {
-                    x.Span("Smart Campus Monitor — Quy trình QT.VP.03.04 | Trang ");
+                    x.Span("Smart Campus Monitor — Danh mục thiết bị | Trang ");
                     x.CurrentPageNumber();
                     x.Span(" / ");
                     x.TotalPages();
@@ -119,7 +119,7 @@ public sealed class PdfExportService
                 page.Margin(24);
                 page.DefaultTextStyle(x => x.FontFamily(FontFamily).FontSize(9));
 
-                page.Header().Element(c => ComposeHeader(c, org, dept, "BM.VP.03.04/02", "BẢNG THEO DÕI SỬ DỤNG, BẢO TRÌ, SỬA CHỮA, THAY THẾ, NÂNG CẤP"));
+                page.Header().Element(c => ComposeHeader(c, org, dept, "Báo cáo bảo trì & sửa chữa", "BẢNG THEO DÕI SỬ DỤNG, BẢO TRÌ, SỬA CHỮA, THAY THẾ, NÂNG CẤP"));
 
                 page.Content().PaddingTop(10).Column(col =>
                 {
@@ -165,7 +165,7 @@ public sealed class PdfExportService
                     col.Item().PaddingTop(18).Element(ComposeSignatureBlock);
                 });
 
-                page.Footer().AlignCenter().Text(x => { x.Span("BM.VP.03.04/02 | Trang "); x.CurrentPageNumber(); x.Span(" / "); x.TotalPages(); });
+                page.Footer().AlignCenter().Text(x => { x.Span("Smart Campus Monitor — Nhật ký bảo trì | Trang "); x.CurrentPageNumber(); x.Span(" / "); x.TotalPages(); });
             });
         }).GeneratePdf();
     }
@@ -192,7 +192,7 @@ public sealed class PdfExportService
                 page.Margin(28);
                 page.DefaultTextStyle(x => x.FontFamily(FontFamily).FontSize(9.5f));
 
-                page.Header().Element(c => ComposeHeader(c, org, dept, "BM.VP.03.04/03", "PHIẾU LÝ LỊCH THIẾT BỊ CNTT"));
+                page.Header().Element(c => ComposeHeader(c, org, dept, "Hồ sơ lý lịch thiết bị", "PHIẾU LÝ LỊCH THIẾT BỊ CNTT"));
 
                 page.Content().PaddingTop(12).Column(col =>
                 {
@@ -208,7 +208,7 @@ public sealed class PdfExportService
                             table.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(5).Text(string.IsNullOrWhiteSpace(v) ? "—" : v);
                         }
 
-                        AddRow("Mã thiết bị (PL.VP.03.04/01)", d.AssetCode);
+                        AddRow("Mã thiết bị", d.AssetCode);
                         AddRow("Tên thiết bị", d.Name);
                         AddRow("Phân loại / Chế độ giám sát", $"{d.DeviceType} / {d.MonitoringMode}");
                         AddRow("Vị trí lắp đặt", LocationService.BuildFullPath(d.LocationId, locations));
@@ -251,7 +251,7 @@ public sealed class PdfExportService
                     col.Item().PaddingTop(14).Element(ComposeSignatureBlock);
                 });
 
-                page.Footer().AlignCenter().Text(x => { x.Span("BM.VP.03.04/03 | Trang "); x.CurrentPageNumber(); x.Span(" / "); x.TotalPages(); });
+                page.Footer().AlignCenter().Text(x => { x.Span("Smart Campus Monitor — Hồ sơ thiết bị | Trang "); x.CurrentPageNumber(); x.Span(" / "); x.TotalPages(); });
             });
         }).GeneratePdf();
     }
@@ -275,7 +275,7 @@ public sealed class PdfExportService
                 page.Margin(24);
                 page.DefaultTextStyle(x => x.FontFamily(FontFamily).FontSize(9));
 
-                page.Header().Element(c => ComposeHeader(c, org, dept, "BM.VP.03.04/04", "PHIẾU THEO DÕI & XỬ LÝ SỰ CỐ THIẾT BỊ"));
+                page.Header().Element(c => ComposeHeader(c, org, dept, "Báo cáo xử lý sự cố", "PHIẾU THEO DÕI & XỬ LÝ SỰ CỐ THIẾT BỊ"));
 
                 page.Content().PaddingTop(10).Column(col =>
                 {
@@ -317,12 +317,12 @@ public sealed class PdfExportService
                     col.Item().PaddingTop(18).Element(ComposeSignatureBlock);
                 });
 
-                page.Footer().AlignCenter().Text(x => { x.Span("BM.VP.03.04/04 | Trang "); x.CurrentPageNumber(); x.Span(" / "); x.TotalPages(); });
+                page.Footer().AlignCenter().Text(x => { x.Span("Smart Campus Monitor — Phiếu xử lý sự cố | Trang "); x.CurrentPageNumber(); x.Span(" / "); x.TotalPages(); });
             });
         }).GeneratePdf();
     }
 
-    private static void ComposeHeader(IContainer container, string org, string dept, string formCode, string title)
+    private static void ComposeHeader(IContainer container, string org, string dept, string reportLabel, string title)
     {
         container.Column(col =>
         {
@@ -335,7 +335,7 @@ public sealed class PdfExportService
                 });
                 row.ConstantItem(200).AlignRight().Column(c =>
                 {
-                    c.Item().Text($"Mẫu số: {formCode}").Bold().FontSize(9.5f);
+                    c.Item().Text(reportLabel).Bold().FontSize(9.5f);
                     c.Item().Text($"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}").Italic().FontSize(8.5f).FontColor("#64748B");
                 });
             });

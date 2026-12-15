@@ -39,7 +39,7 @@ public static class AlertEmailTemplateBuilder
             </div>
             <div style="padding:20px 24px;line-height:1.6;">
               <table style="width:100%;border-collapse:collapse;font-size:14px;">
-                <tr><td style="padding:6px 0;color:#64748B;width:170px;">Mã thiết bị (PL/01):</td><td style="padding:6px 0;font-weight:600;">{WebUtility.HtmlEncode(device.AssetCode)}</td></tr>
+                <tr><td style="padding:6px 0;color:#64748B;width:170px;">Mã thiết bị:</td><td style="padding:6px 0;font-weight:600;">{WebUtility.HtmlEncode(device.AssetCode)}</td></tr>
                 <tr><td style="padding:6px 0;color:#64748B;">Tên &amp; Địa chỉ IP:</td><td style="padding:6px 0;">{WebUtility.HtmlEncode(device.Name)} ({WebUtility.HtmlEncode(device.IpAddress ?? "N/A")})</td></tr>
                 <tr><td style="padding:6px 0;color:#64748B;">Vị trí lắp đặt:</td><td style="padding:6px 0;">{WebUtility.HtmlEncode(fullLocationPath)}</td></tr>
                 <tr><td style="padding:6px 0;color:#64748B;">Chỉ số vi phạm:</td><td style="padding:6px 0;color:{headerColor};font-weight:600;">{WebUtility.HtmlEncode(alert.Message)}</td></tr>
@@ -51,7 +51,7 @@ public static class AlertEmailTemplateBuilder
               </div>
               <div style="margin-top:20px;">
                 <a href="{WebUtility.HtmlEncode(detailUrl)}" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;">
-                  Mở chi tiết thiết bị &amp; Lập phiếu sự cố (BM/04)
+                  Mở chi tiết thiết bị &amp; Lập phiếu sự cố
                 </a>
               </div>
             </div>

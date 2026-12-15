@@ -96,7 +96,7 @@
 </MudPaper>
 
 <MudDialog @bind-Visible="_showApproveDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6">Phê duyệt Thiết bị vào Danh mục BM/01 &amp; Sơ đồ mạng</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6">Phê duyệt thiết bị vào danh mục &amp; sơ đồ mạng</MudText></TitleContent>
     <DialogContent>
         @if (_selectedPending is not null)
         {
@@ -120,7 +120,7 @@
                         }
                     </MudSelect>
                 </MudItem>
-                <MudItem xs="6"><MudTextField @bind-Value="_approveAssetCode" Label="Mã tài sản (PL.VP.03.04/01)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+                <MudItem xs="6"><MudTextField @bind-Value="_approveAssetCode" Label="Mã thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
                 <MudItem xs="6"><MudTextField @bind-Value="_approveName" Label="Tên thiết bị chính thức" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
                 <MudItem xs="6">
                     <MudSelect T="MonitoringMode" @bind-Value="_approveMode" Label="Chế độ giám sát" Variant="Variant.Outlined" Margin="Margin.Dense">
