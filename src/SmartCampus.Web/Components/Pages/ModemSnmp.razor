@@ -1,0 +1,1194 @@
+@page "/modem-snmp"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@implements IDisposable
+@using SmartCampus.Web.Services
+@inject ModemSnmpService ModemSvc
+@inject DeviceAssetService DeviceSvc
+@inject LocationService LocationSvc
+@inject OperationsService OpsSvc
+@inject IMonitoringEventBus EventBus
+@inject UiThemeState ThemeState
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Giám sát Modem (SNMP) — Smart Campus Monitor</PageTitle>
+
+<!-- Header & Modem Controls -->
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-5">
+    <div>
+        <h1 class="noc-page-title ma-0">Giám sát Modem &amp; thiết bị kết nối (SNMP)</h1>
+        <div class="noc-meta mt-1">
+            @if (_selectedProfile is not null)
+            {
+                <span class="font-mono">@_selectedProfile.IpAddress:@_selectedProfile.Port</span>
+                <span> · SNMP v@_selectedProfile.Version</span>
+                @if (_snapshot.LastPollUtc.HasValue)
+                {
+                    <span> · Cập nhật lúc <span class="font-mono">@_snapshot.LastPollUtc.Value.ToLocalTime().ToString("HH:mm:ss dd/MM/yyyy")</span></span>
+                }
+            }
+            else
+            {
+                <span>Truy vấn trực tiếp bảng ARP, Bridge MAC và cổng WAN/LAN/Wi-Fi từ Modem/Router qua SNMP v1, v2c, v3</span>
+            }
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap align-center gap-2">
+        @if (_profiles.Count > 0)
+        {
+            <MudSelect T="string" Value="_selectedModemId" ValueChanged="OnSelectModemAsync"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="min-width:220px;">
+                @foreach (var p in _profiles)
+                {
+                    <MudSelectItem Value="@p.Id">@p.Name (@p.IpAddress)</MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                       Disabled="_isPolling" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="PollSelectedNowAsync">
+                @(_isPolling ? "Đang đọc SNMP..." : "Quét SNMP ngay")
+            </MudButton>
+        }
+
+        <AuthorizeView Policy="@AppPolicies.Operator">
+            <MudButton Variant="@(_profiles.Count == 0 ? Variant.Filled : Variant.Outlined)"
+                       Color="@(_profiles.Count == 0 ? Color.Primary : Color.Default)"
+                       Class="@(_profiles.Count == 0 ? "" : "noc-outline-btn")"
+                       Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenAddDialog">
+                Thêm Modem
+            </MudButton>
+
+            @if (_selectedProfile is not null)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                           Size="Size.Small" StartIcon="@Icons.Material.Outlined.Edit" OnClick="OpenEditDialog">
+                    Cấu hình
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                           Size="Size.Small"
+                           StartIcon="@(_selectedProfile.IsPeriodicPaused ? Icons.Material.Outlined.PlayArrow : Icons.Material.Outlined.Pause)"
+                           OnClick="ToggleSelectedPause">
+                    @(_selectedProfile.IsPeriodicPaused ? "Tiếp tục" : "Tạm dừng")
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
+                           StartIcon="@Icons.Material.Outlined.DeleteOutline" OnClick="DeleteSelectedModem">
+                    Xóa
+                </MudButton>
+            }
+        </AuthorizeView>
+
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                   Size="Size.Small" StartIcon="@Icons.Material.Outlined.HelpOutline" OnClick="@(() => _showGuideDialog = true)">
+            Hướng dẫn bật SNMP
+        </MudButton>
+    </div>
+</div>
+
+@if (_profiles.Count == 0)
+{
+    <!-- Empty State + Auto-Detected Gateway Quick Setup -->
+    <MudPaper Elevation="0" Class="pa-6 noc-card mb-4">
+        <MudGrid Spacing="4" Class="align-center">
+            <MudItem xs="12" md="7">
+                <div class="noc-section-title mb-2">Chưa cấu hình Modem / Router SNMP nào</div>
+                <div class="noc-meta mb-4" style="line-height:1.6;">
+                    Kết nối trực tiếp tới IP Modem/Router qua SNMP (cổng UDP 161) để đọc toàn bộ thiết bị đang nối vào Modem
+                    (bảng ARP <code>ipNetToMediaTable</code> + bảng cổng <code>BRIDGE-MIB</code>), kiểm tra trạng thái từng cổng
+                    WAN/LAN/Wi-Fi và theo dõi lưu lượng thời gian thực — phát hiện được cả điện thoại hoặc thiết bị chặn Ping.
+                </div>
+
+                @if (_gateways.Count > 0)
+                {
+                    <div class="noc-label mb-2">Cổng mạng (Default Gateway) tự phát hiện trên máy chủ</div>
+                    <div class="d-flex flex-wrap gap-2 mb-4">
+                        @foreach (var gw in _gateways)
+                        {
+                            <AuthorizeView Policy="@AppPolicies.Operator">
+                                <Authorized>
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                               StartIcon="@Icons.Material.Outlined.Router"
+                                               OnClick="@(() => OpenAddDialogWithGateway(gw))">
+                                        Thêm Gateway @gw.GatewayIp (@gw.InterfaceName)
+                                    </MudButton>
+                                </Authorized>
+                                <NotAuthorized>
+                                    <span class="noc-tag font-mono">@gw.GatewayIp (@gw.InterfaceName)</span>
+                                </NotAuthorized>
+                            </AuthorizeView>
+                        }
+                    </div>
+                }
+
+                <div class="d-flex flex-wrap gap-2">
+                    <AuthorizeView Policy="@AppPolicies.Operator">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenAddDialog">
+                            Thêm Modem / Router SNMP
+                        </MudButton>
+                    </AuthorizeView>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                               StartIcon="@Icons.Material.Outlined.MenuBook" OnClick="@(() => _showGuideDialog = true)">
+                        Xem cách bật SNMP trên Modem FPT &amp; Router phụ
+                    </MudButton>
+                </div>
+            </MudItem>
+
+            <MudItem xs="12" md="5">
+                <MudPaper Elevation="0" Class="pa-4" Style="background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-radius:8px;">
+                    <div class="noc-label mb-2">Lưu ý riêng cho Modem nhà mạng FPT</div>
+                    <div class="noc-meta" style="line-height:1.65;">
+                        Các dòng ONT FPT gia đình (<strong>G-97RG6M, G-97RG3, AC1000F, AX1800GZ, AX3000GZ, AX3000HV2</strong>)
+                        dùng giao thức TR-069 và thường <strong>ẩn mục SNMP</strong> trên trang <code>192.168.1.1</code>.
+                        Để giám sát đầy đủ qua SNMP, bạn nên chuyển Modem FPT sang <strong>Bridge Mode</strong> (gọi tổng đài FPT
+                        <code>1900 6600</code>) và gắn Router phụ hỗ trợ SNMP (MikroTik, DrayTek, TP-Link, OpenWrt).
+                    </div>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+}
+else if (_selectedProfile is not null)
+{
+    <!-- KPI Strip -->
+    var onlineClients = _snapshot.Clients.Count(c => c.IsOnline);
+    var totalClients = _snapshot.Clients.Count;
+    var physicalIfs = _snapshot.Interfaces.Where(i => !i.IsVirtualOrLoopback).ToList();
+    var upIfs = physicalIfs.Count(i => i.OperStatus == "Up");
+    var latestPoint = _snapshot.History.LastOrDefault();
+
+    <MudGrid Spacing="3" Class="mb-4">
+        <MudItem xs="12" sm="6" lg="3">
+            <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                <div class="noc-label mb-2">Trạng thái SNMP</div>
+                <div class="d-flex align-center gap-2 mb-1">
+                    @if (_snapshot.LastPollUtc is null)
+                    {
+                        <span class="noc-tag">Đang chờ quét</span>
+                    }
+                    else if (_snapshot.Reachable)
+                    {
+                        <span class="noc-tag status-pill-online">
+                            <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-online);display:inline-block;"></span>
+                            Đang kết nối
+                        </span>
+                        <span class="font-mono" style="font-size:13px;color:var(--noc-text-primary);">@_snapshot.ResponseMs ms</span>
+                    }
+                    else
+                    {
+                        <span class="noc-tag status-pill-critical">
+                            <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-critical);display:inline-block;"></span>
+                            Không phản hồi
+                        </span>
+                    }
+                </div>
+                <div class="noc-meta font-mono mt-2">
+                    @_selectedProfile.IpAddress:@_selectedProfile.Port · v@_selectedProfile.Version
+                    @if (_selectedProfile.IsPeriodicPaused)
+                    {
+                        <span> · Tạm dừng</span>
+                    }
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" sm="6" lg="3">
+            <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                <div class="noc-label mb-2">Thiết bị trong Modem</div>
+                <div class="noc-kpi-value font-mono">
+                    @onlineClients<span style="font-size:14px;color:var(--noc-text-muted);font-weight:400;"> / @totalClients</span>
+                </div>
+                <div class="noc-meta mt-1">
+                    Cổng hoạt động: <span class="font-mono" style="color:var(--noc-text-primary);">@upIfs/@physicalIfs.Count</span>
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" sm="6" lg="3">
+            <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                <div class="noc-label mb-2">Lưu lượng hiện tại</div>
+                <div class="d-flex align-baseline gap-3 font-mono">
+                    <div>
+                        <span style="font-size:11px;color:var(--noc-text-muted);">Vào </span>
+                        <strong style="font-size:18px;color:var(--noc-accent);">@(latestPoint is not null ? latestPoint.TotalInMbps.ToString("0.00") : "—")</strong>
+                        <span style="font-size:11px;color:var(--noc-text-muted);"> Mbps</span>
+                    </div>
+                    <div>
+                        <span style="font-size:11px;color:var(--noc-text-muted);">Ra </span>
+                        <strong style="font-size:18px;color:var(--noc-online-text);">@(latestPoint is not null ? latestPoint.TotalOutMbps.ToString("0.00") : "—")</strong>
+                        <span style="font-size:11px;color:var(--noc-text-muted);"> Mbps</span>
+                    </div>
+                </div>
+                <div class="noc-meta mt-2">Chu kỳ đọc tự động: <span class="font-mono">@_selectedProfile.PollIntervalSeconds giây</span></div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" sm="6" lg="3">
+            <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                <div class="noc-label mb-2">Uptime &amp; Tài nguyên</div>
+                <div class="font-mono" style="font-size:17px;font-weight:600;color:var(--noc-text-primary);">
+                    @FormatUptime(_snapshot.SystemInfo?.UptimeSeconds)
+                </div>
+                <div class="noc-meta mt-1 font-mono">
+                    @if (_snapshot.SystemInfo?.CpuPercent.HasValue == true)
+                    {
+                        <span>CPU @_snapshot.SystemInfo.CpuPercent.Value.ToString("0.0")%</span>
+                    }
+                    @if (_snapshot.SystemInfo?.MemoryPercent.HasValue == true)
+                    {
+                        <span>@(_snapshot.SystemInfo.CpuPercent.HasValue ? " · " : "")RAM @_snapshot.SystemInfo.MemoryPercent.Value.ToString("0.0")%</span>
+                    }
+                    @if (_snapshot.SystemInfo?.CpuPercent is null && _snapshot.SystemInfo?.MemoryPercent is null)
+                    {
+                        <span>@(_snapshot.SystemInfo?.SysName ?? _selectedProfile.LocationLabel)</span>
+                    }
+                </div>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <!-- Diagnostic Alert when SNMP is unreachable -->
+    @if (_snapshot.LastPollUtc.HasValue && !_snapshot.Reachable)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+            <div style="font-weight:600;">@_snapshot.StatusMessage</div>
+            @if (!string.IsNullOrWhiteSpace(_snapshot.DiagnosticHint))
+            {
+                <div class="mt-1" style="font-size:12px;line-height:1.55;">@_snapshot.DiagnosticHint</div>
+            }
+        </MudAlert>
+    }
+
+    <!-- Main Workspace Tabs -->
+    <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" Class="noc-card" PanelClass="pa-4"
+             ActivePanelIndex="_activeTab" ActivePanelIndexChanged="OnTabChangedAsync">
+
+        <!-- TAB 1: CONNECTED CLIENT DEVICES INSIDE MODEM -->
+        <MudTabPanel Text="@($"Thiết bị trong Modem ({onlineClients})")" Icon="@Icons.Material.Outlined.Devices">
+            <MudGrid Spacing="2" Class="align-center mb-3">
+                <MudItem xs="12" sm="5" md="4">
+                    <MudTextField Value="_clientSearch" ValueChanged="@((string v) => { _clientSearch = v; ApplyClientFilter(); })"
+                                  Placeholder="Tìm IP, MAC, tên máy, hãng hoặc cổng..." Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Outlined.Search" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Immediate="true" DebounceInterval="150" />
+                </MudItem>
+                <MudItem xs="6" sm="3" md="2">
+                    <MudSelect T="string" Value="_clientStatusFilter" ValueChanged="@((string v) => { _clientStatusFilter = v; ApplyClientFilter(); })"
+                               Label="Trạng thái" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                        <MudSelectItem Value="@("all")">Tất cả (@totalClients)</MudSelectItem>
+                        <MudSelectItem Value="@("online")">Đang kết nối (@onlineClients)</MudSelectItem>
+                        <MudSelectItem Value="@("offline")">Ngắt kết nối (@(totalClients - onlineClients))</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="4" md="3">
+                    <MudSelect T="string" Value="_clientInterfaceFilter" ValueChanged="@((string v) => { _clientInterfaceFilter = v; ApplyClientFilter(); })"
+                               Label="Cổng Modem" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                        <MudSelectItem Value="@("")">Tất cả cổng</MudSelectItem>
+                        @foreach (var ifName in _clientInterfaceOptions)
+                        {
+                            <MudSelectItem Value="@ifName">@ifName</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3" Class="d-flex justify-end gap-2 flex-wrap">
+                    <AuthorizeView Policy="@AppPolicies.Operator">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                   Disabled="@(onlineClients == 0)" StartIcon="@Icons.Material.Outlined.Sync"
+                                   OnClick="SyncAllClientsToLanMonitor">
+                            Đồng bộ sang Ping
+                        </MudButton>
+                        @if (totalClients > onlineClients)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn" Size="Size.Small"
+                                       OnClick="ClearOfflineClients">
+                                Xóa đã ngắt
+                            </MudButton>
+                        }
+                    </AuthorizeView>
+                </MudItem>
+            </MudGrid>
+
+            <MudTable Items="_filteredClients" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh>Thiết bị &amp; Hãng</MudTh>
+                    <MudTh>Địa chỉ IP</MudTh>
+                    <MudTh>Địa chỉ MAC</MudTh>
+                    <MudTh>Cổng trên Modem</MudTh>
+                    <MudTh>Nguồn SNMP</MudTh>
+                    <MudTh>Trạng thái</MudTh>
+                    <MudTh Style="text-align:right;">Thao tác</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>
+                        <div style="font-weight:500;color:var(--noc-text-primary);">
+                            @(!string.IsNullOrWhiteSpace(context.Hostname)
+                                ? context.Hostname
+                                : (!string.IsNullOrWhiteSpace(context.Vendor) ? context.Vendor : "Thiết bị không tên"))
+                        </div>
+                        <div class="noc-meta">
+                            @context.Category
+                            @if (!string.IsNullOrWhiteSpace(context.Vendor) && !string.IsNullOrWhiteSpace(context.Hostname))
+                            {
+                                <span> · @context.Vendor</span>
+                            }
+                        </div>
+                    </MudTd>
+                    <MudTd>
+                        @if (!string.IsNullOrWhiteSpace(context.IpAddress))
+                        {
+                            <span class="noc-tag font-mono">@context.IpAddress</span>
+                        }
+                        else
+                        {
+                            <span class="noc-meta">Chỉ có Layer-2</span>
+                        }
+                    </MudTd>
+                    <MudTd>
+                        <span class="font-mono" style="font-size:12px;">@context.MacAddress</span>
+                    </MudTd>
+                    <MudTd>
+                        <div style="font-weight:500;color:var(--noc-text-primary);">@context.InterfaceName</div>
+                        @if (!string.IsNullOrWhiteSpace(context.BridgePortLabel))
+                        {
+                            <div class="noc-meta font-mono">@context.BridgePortLabel</div>
+                        }
+                    </MudTd>
+                    <MudTd>
+                        <span class="noc-tag" style="font-size:11px;">@context.Source</span>
+                        <div class="noc-meta mt-1">@context.ArpState</div>
+                    </MudTd>
+                    <MudTd>
+                        @if (context.IsOnline)
+                        {
+                            <span class="noc-tag status-pill-online">
+                                <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-online);display:inline-block;"></span>
+                                Đang kết nối
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="noc-tag">
+                                <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-text-muted);display:inline-block;"></span>
+                                Ngắt kết nối
+                            </span>
+                        }
+                        <div class="noc-meta font-mono mt-1">
+                            @context.LastSeenUtc.ToLocalTime().ToString("HH:mm:ss dd/MM")
+                        </div>
+                    </MudTd>
+                    <MudTd Style="text-align:right;white-space:nowrap;">
+                        @if (!string.IsNullOrWhiteSpace(context.IpAddress))
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn mr-1"
+                                       OnClick="@(() => SyncSingleAndOpenPing(context))">
+                                Lịch sử Ping
+                            </MudButton>
+                            <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                                           OnClick="@(() => OpenPromoteDialog(context))">
+                                    Đưa vào Danh mục
+                                </MudButton>
+                            </AuthorizeView>
+                        }
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <div class="pa-6 noc-meta">
+                        @if (!_snapshot.Reachable && _snapshot.LastPollUtc.HasValue)
+                        {
+                            <span>Chưa thể đọc bảng thiết bị vì Modem không phản hồi SNMP. Kiểm tra thông báo chẩn đoán phía trên hoặc mở <strong>Hướng dẫn bật SNMP</strong>.</span>
+                        }
+                        else
+                        {
+                            <span>Chưa có thiết bị kết nối nào khớp bộ lọc. Nhấn <strong>Quét SNMP ngay</strong> để đọc bảng ARP/MAC từ Modem.</span>
+                        }
+                    </div>
+                </NoRecordsContent>
+            </MudTable>
+        </MudTabPanel>
+
+        <!-- TAB 2: ALL INTERFACES / PORTS ON MODEM -->
+        <MudTabPanel Text="@($"Các cổng Modem ({upIfs}/{physicalIfs.Count})")" Icon="@Icons.Material.Outlined.SettingsEthernet">
+            <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                <div class="noc-meta">
+                    Hiển thị các cổng WAN, LAN, Wi-Fi và Bridge/VLAN đọc từ <code>IF-MIB</code> (hỗ trợ cả bộ đếm 32-bit &amp; 64-bit).
+                </div>
+                <MudSwitch T="bool" @bind-Value="_hideVirtualInterfaces" Color="Color.Primary" Dense="true"
+                           Label="Ẩn cổng ảo / Loopback" />
+            </div>
+
+            @{
+                var visibleInterfaces = _hideVirtualInterfaces
+                    ? _snapshot.Interfaces.Where(i => !i.IsVirtualOrLoopback).ToList()
+                    : _snapshot.Interfaces;
+            }
+
+            <MudTable Items="visibleInterfaces" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh>ifIndex</MudTh>
+                    <MudTh>Tên cổng / Mô tả</MudTh>
+                    <MudTh>Phân loại</MudTh>
+                    <MudTh>Trạng thái</MudTh>
+                    <MudTh>Tốc độ</MudTh>
+                    <MudTh>Lưu lượng (Vào / Ra)</MudTh>
+                    <MudTh>Gói lỗi</MudTh>
+                    <MudTh>Thiết bị</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd><span class="font-mono">@context.IfIndex</span></MudTd>
+                    <MudTd>
+                        <div style="font-weight:500;color:var(--noc-text-primary);">@context.Name</div>
+                        @if (!string.IsNullOrWhiteSpace(context.Description) && !string.Equals(context.Description, context.Name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            <div class="noc-meta">@context.Description</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(context.MacAddress))
+                        {
+                            <div class="noc-meta font-mono">@context.MacAddress</div>
+                        }
+                    </MudTd>
+                    <MudTd>
+                        <span class="noc-tag" style="font-size:11px;">@context.PortCategory</span>
+                    </MudTd>
+                    <MudTd>
+                        @if (context.OperStatus == "Up")
+                        {
+                            <span class="noc-tag status-pill-online">Up</span>
+                        }
+                        else if (context.OperStatus == "Down")
+                        {
+                            <span class="noc-tag status-pill-critical">Down</span>
+                        }
+                        else
+                        {
+                            <span class="noc-tag">@context.OperStatus</span>
+                        }
+                    </MudTd>
+                    <MudTd>
+                        <span class="font-mono">@(context.SpeedMbps > 0 ? $"{context.SpeedMbps} Mbps" : "—")</span>
+                    </MudTd>
+                    <MudTd>
+                        @if (context.InMbps.HasValue && context.OutMbps.HasValue)
+                        {
+                            <span class="font-mono" style="color:var(--noc-accent);">↓ @context.InMbps.Value.ToString("0.00")</span>
+                            <span class="noc-meta"> / </span>
+                            <span class="font-mono" style="color:var(--noc-online-text);">↑ @context.OutMbps.Value.ToString("0.00") Mbps</span>
+                        }
+                        else
+                        {
+                            <span class="noc-meta">Chờ mẫu thứ 2...</span>
+                        }
+                    </MudTd>
+                    <MudTd>
+                        <span class="font-mono" style="@(context.InErrors + context.OutErrors > 0 ? "color:var(--noc-warning);" : "color:var(--noc-text-muted);")">
+                            @context.InErrors / @context.OutErrors
+                        </span>
+                    </MudTd>
+                    <MudTd>
+                        <span class="font-mono" style="font-weight:500;">@context.ConnectedClientsCount</span>
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <div class="pa-6 noc-meta">Chưa có dữ liệu bảng cổng từ Modem.</div>
+                </NoRecordsContent>
+            </MudTable>
+        </MudTabPanel>
+
+        <!-- TAB 3: BANDWIDTH & CLIENT HISTORY CHARTS + SYSTEM MIB -->
+        <MudTabPanel Text="Biểu đồ &amp; Thông tin Modem" Icon="@Icons.Material.Outlined.ShowChart">
+            <MudGrid Spacing="3">
+                <MudItem xs="12" lg="7">
+                    <MudPaper Elevation="0" Class="pa-4" Style="background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-radius:8px;">
+                        <div class="noc-section-title mb-1">Biểu đồ lưu lượng Modem (Mbps)</div>
+                        <div class="noc-meta mb-3">Tự cập nhật sau mỗi chu kỳ đọc SNMP (tối đa 60 mẫu gần nhất)</div>
+                        <div id="modem-bw-chart" style="width:100%;height:260px;"></div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" lg="5">
+                    <MudPaper Elevation="0" Class="pa-4" Style="background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-radius:8px;">
+                        <div class="noc-section-title mb-1">Số thiết bị kết nối theo thời gian</div>
+                        <div class="noc-meta mb-3">Số thiết bị online đọc được qua bảng ARP &amp; Bridge MAC</div>
+                        <div id="modem-clients-chart" style="width:100%;height:260px;"></div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12">
+                    <MudPaper Elevation="0" Class="pa-4" Style="background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-radius:8px;">
+                        <div class="noc-section-title mb-3">Thông tin hệ thống Modem (SNMPv2-MIB &amp; HOST-RESOURCES-MIB)</div>
+                        <MudSimpleTable Dense="true" Elevation="0">
+                            <tbody>
+                                <tr><td style="width:220px;" class="noc-meta">Tên thiết bị (sysName)</td><td class="font-mono">@(_snapshot.SystemInfo?.SysName ?? "—")</td></tr>
+                                <tr><td class="noc-meta">Mô tả phần cứng / Firmware (sysDescr)</td><td class="font-mono" style="word-break:break-word;">@(_snapshot.SystemInfo?.SysDescr ?? "—")</td></tr>
+                                <tr><td class="noc-meta">Định danh OID (sysObjectID)</td><td class="font-mono">@(_snapshot.SystemInfo?.SysObjectId ?? "—")</td></tr>
+                                <tr><td class="noc-meta">Thời gian hoạt động (sysUpTime)</td><td class="font-mono">@FormatUptime(_snapshot.SystemInfo?.UptimeSeconds)</td></tr>
+                                <tr><td class="noc-meta">Vị trí / Liên hệ (sysLocation / sysContact)</td><td class="font-mono">@(_snapshot.SystemInfo?.SysLocation ?? "—") · @(_snapshot.SystemInfo?.SysContact ?? "—")</td></tr>
+                                <tr>
+                                    <td class="noc-meta">Tài nguyên hệ thống</td>
+                                    <td class="font-mono">
+                                        CPU: @(_snapshot.SystemInfo?.CpuPercent.HasValue == true ? $"{_snapshot.SystemInfo.CpuPercent.Value:0.0}%" : "Không hỗ trợ") ·
+                                        RAM: @(_snapshot.SystemInfo?.MemoryPercent.HasValue == true
+                                            ? $"{_snapshot.SystemInfo.MemoryPercent.Value:0.0}% ({_snapshot.SystemInfo.MemoryUsedMb:0.0} / {_snapshot.SystemInfo.MemoryTotalMb:0.0} MB)"
+                                            : "Không hỗ trợ")
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </MudSimpleTable>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+    </MudTabs>
+}
+
+<!-- DIALOG: ADD / EDIT MODEM SNMP PROFILE -->
+<MudDialog @bind-Visible="_showModemDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editingModemId is null ? "Thêm Modem / Router SNMP" : "Cấu hình Modem / Router SNMP")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_formName" Label="Tên gợi nhớ" Placeholder="VD: Modem FPT / Router chính"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_formLocation" Label="Vị trí lắp đặt" Placeholder="VD: Phòng mạng / Tầng 1"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_formIp" Label="Địa chỉ IP Modem / Router" Placeholder="192.168.1.1"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                @if (_gateways.Count > 0)
+                {
+                    <div class="d-flex flex-wrap gap-1 mt-1">
+                        @foreach (var gw in _gateways)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                       Style="font-size:11px;padding:2px 6px;min-width:0;"
+                                       OnClick="@(() => _formIp = gw.GatewayIp)">
+                                Dùng @gw.GatewayIp (@gw.InterfaceName)
+                            </MudButton>
+                        }
+                    </div>
+                }
+            </MudItem>
+            <MudItem xs="6" sm="3">
+                <MudNumericField @bind-Value="_formPort" Label="Cổng UDP" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="65535" />
+            </MudItem>
+            <MudItem xs="6" sm="3">
+                <MudNumericField @bind-Value="_formPollSec" Label="Chu kỳ (giây)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="10" Max="3600" />
+            </MudItem>
+
+            <MudItem xs="12" sm="5">
+                <MudSelect T="string" @bind-Value="_formVersion" Label="Phiên bản SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    <MudSelectItem Value="@("2c")">SNMP v2c (Phổ biến nhất)</MudSelectItem>
+                    <MudSelectItem Value="@("1")">SNMP v1 (Router đời cũ)</MudSelectItem>
+                    <MudSelectItem Value="@("3")">SNMP v3 (Bảo mật AuthPriv)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+
+            @if (_formVersion != "3")
+            {
+                <MudItem xs="12" sm="7">
+                    <MudTextField @bind-Value="_formCommunity" Label="Chuỗi Community (Read-Only)" Placeholder="public"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                </MudItem>
+            }
+            else
+            {
+                <MudItem xs="12" sm="7">
+                    <MudTextField @bind-Value="_formV3User" Label="SNMPv3 Username" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                </MudItem>
+                <MudItem xs="6" sm="6">
+                    <MudSelect T="string" @bind-Value="_formV3AuthProto" Label="Chuẩn xác thực (AuthProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                        <MudSelectItem Value="@("None")">None (NoAuth)</MudSelectItem>
+                        <MudSelectItem Value="@("MD5")">MD5</MudSelectItem>
+                        <MudSelectItem Value="@("SHA1")">SHA1</MudSelectItem>
+                        <MudSelectItem Value="@("SHA256")">SHA256</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="6">
+                    <MudTextField @bind-Value="_formV3AuthPass" Label="Auth Password" InputType="InputType.Password"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(_formV3AuthProto == "None")" />
+                </MudItem>
+                <MudItem xs="6" sm="6">
+                    <MudSelect T="string" @bind-Value="_formV3PrivProto" Label="Chuẩn mã hóa (PrivProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                               Disabled="@(_formV3AuthProto == "None")">
+                        <MudSelectItem Value="@("None")">None (NoPriv)</MudSelectItem>
+                        <MudSelectItem Value="@("DES")">DES</MudSelectItem>
+                        <MudSelectItem Value="@("AES")">AES-128</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="6">
+                    <MudTextField @bind-Value="_formV3PrivPass" Label="Priv Password" InputType="InputType.Password"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(_formV3AuthProto == "None" || _formV3PrivProto == "None")" />
+                </MudItem>
+            }
+
+            @if (_testResult is not null)
+            {
+                <MudItem xs="12">
+                    <MudAlert Severity="@(_testResult.Success ? Severity.Success : Severity.Error)" Variant="Variant.Outlined" Dense="true">
+                        <div style="font-weight:600;">@_testResult.Message</div>
+                        @if (_testResult.Success && !string.IsNullOrWhiteSpace(_testResult.SystemInfo?.SysDescr))
+                        {
+                            <div class="font-mono mt-1" style="font-size:11px;">@_testResult.SystemInfo.SysDescr</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_testResult.DiagnosticHint))
+                        {
+                            <div class="mt-1" style="font-size:12px;">@_testResult.DiagnosticHint</div>
+                        }
+                    </MudAlert>
+                </MudItem>
+            }
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="_isTesting" OnClick="TestDialogSnmpAsync"
+                   StartIcon="@Icons.Material.Outlined.NetworkCheck">
+            @(_isTesting ? "Đang kiểm tra..." : "Kiểm tra kết nối SNMP")
+        </MudButton>
+        <MudSpacer />
+        <MudButton Variant="Variant.Text" OnClick="@(() => _showModemDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveModemDialogAsync">Lưu &amp; Quét ngay</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- DIALOG: PROMOTE MODEM CLIENT TO MANAGED DEVICES -->
+<MudDialog @bind-Visible="_showPromoteDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Đưa thiết bị vào Danh mục quản lý</MudText></TitleContent>
+    <DialogContent>
+        @if (_promoteTarget is not null)
+        {
+            <MudGrid Spacing="2">
+                <MudItem xs="12">
+                    <div class="noc-meta">
+                        IP: <strong class="font-mono">@_promoteTarget.IpAddress</strong> · MAC: <strong class="font-mono">@_promoteTarget.MacAddress</strong> · Cổng: <strong>@_promoteTarget.InterfaceName</strong>
+                    </div>
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_promoteName" Label="Tên thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="DeviceType" @bind-Value="_promoteType" Label="Phân loại" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                        @foreach (DeviceType dt in Enum.GetValues<DeviceType>())
+                        {
+                            <MudSelectItem Value="@dt">@dt</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="int" @bind-Value="_promoteLocationId" Label="Vị trí lắp đặt" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                        @foreach (var loc in _locations)
+                        {
+                            <MudSelectItem Value="@loc.Id">@loc.Code — @loc.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => _showPromoteDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ConfirmPromoteAsync">Tạo trong Danh mục</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- DIALOG: SNMP SETUP GUIDE (FPT MODEM & ROUTERS) -->
+<MudDialog @bind-Visible="_showGuideDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Hướng dẫn bật SNMP trên Modem FPT &amp; Router</MudText></TitleContent>
+    <DialogContent>
+        <div class="d-flex flex-column gap-4" style="font-size:13px;line-height:1.6;">
+            <div>
+                <div style="font-weight:600;color:var(--noc-text-primary);" class="mb-1">1. Thực tế về Modem nhà mạng FPT (G-97RG6M, G-97RG3, AC1000F, AX1800GZ, AX3000GZ, AX3000HV2)</div>
+                <div class="noc-meta" style="line-height:1.65;">
+                    • Truy cập trang quản trị Modem tại <code>http://192.168.1.1</code> (tài khoản/mật khẩu in ở tem mặt đáy Modem, hoặc <code>admin</code>).<br />
+                    • Với phần lớn <strong>Modem ONT FPT gói gia đình</strong>, firmware nhà mạng quản lý từ xa qua <strong>TR-069</strong> và <strong>ẩn/lược bỏ mục SNMP</strong> khỏi giao diện người dùng (bạn sẽ không thấy menu SNMP ở mục <em>Application</em> hay <em>System</em>).<br />
+                    • Bạn vẫn có thể bấm <strong>Thêm Modem</strong> → nhập <code>192.168.1.1</code> + Community <code>public</code> → bấm <strong>Kiểm tra kết nối SNMP</strong> để xác minh nhanh xem Modem hiện tại có mở sẵn UDP 161 hay không.
+                </div>
+            </div>
+
+            <div>
+                <div style="font-weight:600;color:var(--noc-text-primary);" class="mb-1">2. Cách chuẩn để dùng SNMP đầy đủ trên mạng FPT (Bridge Mode + Router phụ)</div>
+                <div class="noc-meta" style="line-height:1.65;">
+                    • <strong>Bước A:</strong> Gọi tổng đài FPT <strong>1900 6600</strong> (hoặc gửi yêu cầu trên ứng dụng Hi FPT) nhờ chuyển Modem FPT sang <strong>Bridge Mode</strong> và xin thông số tài khoản <strong>PPPoE</strong>.<br />
+                    • <strong>Bước B:</strong> Cắm cổng LAN của Modem FPT vào cổng WAN của một Router hỗ trợ SNMP (ví dụ: <strong>MikroTik</strong>, <strong>DrayTek Vigor</strong>, <strong>Cisco</strong>, <strong>Ruijie</strong>, hoặc Router chạy <strong>OpenWrt</strong>) để quay PPPoE và cấp phát DHCP cho toàn bộ mạng LAN/Wi-Fi.<br />
+                    • <strong>Bước C:</strong> Bật SNMP trên Router phụ:
+                </div>
+                <MudSimpleTable Dense="true" Elevation="0" Class="mt-2">
+                    <thead><tr><th>Dòng Router</th><th>Vị trí bật SNMP</th></tr></thead>
+                    <tbody>
+                        <tr><td><strong>MikroTik (RouterOS)</strong></td><td class="font-mono" style="font-size:12px;">IP → SNMP → tick Enabled (Community: public) hoặc lệnh: /snmp set enabled=yes</td></tr>
+                        <tr><td><strong>DrayTek Vigor</strong></td><td class="font-mono" style="font-size:12px;">System Maintenance → SNMP → Enable SNMP Agent → đặt Get Community = public</td></tr>
+                        <tr><td><strong>OpenWrt</strong></td><td class="font-mono" style="font-size:12px;">Cài gói snmpd → /etc/config/snmpd (mở UDP 161 cho mạng LAN)</td></tr>
+                        <tr><td><strong>TP-Link Omada / Switch</strong></td><td class="font-mono" style="font-size:12px;">System → SNMP → Enable SNMP v2c → tạo Community Read-Only = public</td></tr>
+                    </tbody>
+                </MudSimpleTable>
+            </div>
+
+            <div>
+                <div style="font-weight:600;color:var(--noc-text-primary);" class="mb-1">3. Trường hợp chưa có Router phụ (đang dùng thẳng Modem FPT gia đình)</div>
+                <div class="noc-meta" style="line-height:1.65;">
+                    • Để vẫn giám sát được toàn bộ điện thoại, laptop, PC đang nối vào Modem FPT ngay lập tức mà không cần SNMP từ Modem, hãy dùng mục <strong>Thiết bị cùng mạng</strong> (<code>/lan-monitor</code>) ngay phía trên trên menu trái (tự quét toàn bộ thiết bị cùng Wi-Fi/LAN và ghi biểu đồ lịch sử Ping).<br />
+                    • Nếu muốn kiểm thử giao diện <strong>Giám sát Modem (SNMP)</strong> này ngay trên Windows: bật <em>Simple Network Management Protocol (SNMP)</em> trong <em>Optional Features</em> của Windows, cấu hình Community <code>public</code> trong <code>services.msc → SNMP Service</code> rồi thêm IP <code>127.0.0.1</code> tại đây.
+                </div>
+            </div>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => _showGuideDialog = false)">Đã hiểu</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<ModemProfileConfig> _profiles = [];
+    private List<GatewayCandidateDto> _gateways = [];
+    private List<Location> _locations = [];
+
+    private string? _selectedModemId;
+    private ModemProfileConfig? _selectedProfile;
+    private ModemPollSnapshot _snapshot = new();
+
+    private bool _disposed;
+    private bool _isPolling;
+    private int _activeTab;
+    private bool _hideVirtualInterfaces = true;
+
+    // Client filters
+    private string _clientSearch = string.Empty;
+    private string _clientStatusFilter = "all";
+    private string _clientInterfaceFilter = string.Empty;
+    private List<string> _clientInterfaceOptions = [];
+    private List<ModemClientEntry> _filteredClients = [];
+
+    // Add / Edit Modem dialog
+    private bool _showModemDialog;
+    private string? _editingModemId;
+    private string _formName = string.Empty;
+    private string _formLocation = "Cổng mạng chính";
+    private string _formIp = "192.168.1.1";
+    private int _formPort = 161;
+    private int _formPollSec = 30;
+    private string _formVersion = "2c";
+    private string _formCommunity = "public";
+    private string _formV3User = string.Empty;
+    private string _formV3AuthProto = "SHA256";
+    private string _formV3AuthPass = string.Empty;
+    private string _formV3PrivProto = "AES";
+    private string _formV3PrivPass = string.Empty;
+    private bool _isTesting;
+    private ModemSnmpTestResult? _testResult;
+
+    // Promote client dialog
+    private bool _showPromoteDialog;
+    private ModemClientEntry? _promoteTarget;
+    private string _promoteName = string.Empty;
+    private DeviceType _promoteType = DeviceType.Workstation;
+    private int _promoteLocationId;
+
+    // Guide dialog
+    private bool _showGuideDialog;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _gateways = ModemSvc.DetectDefaultGateways();
+        _locations = await LocationSvc.GetAllAsync();
+        if (_locations.Count > 0) _promoteLocationId = _locations[0].Id;
+
+        ReloadState();
+        EventBus.OnEvent += OnMonitoringEvent;
+        ThemeState.OnChanged += OnThemeChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_activeTab == 2 && _selectedProfile is not null)
+        {
+            await RenderChartsAsync();
+        }
+    }
+
+    private void ReloadState()
+    {
+        _profiles = ModemSvc.GetProfiles();
+        if (_profiles.Count == 0)
+        {
+            _selectedModemId = null;
+            _selectedProfile = null;
+            _snapshot = new ModemPollSnapshot();
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(_selectedModemId) || !_profiles.Any(p => p.Id == _selectedModemId))
+                _selectedModemId = _profiles[0].Id;
+
+            _selectedProfile = _profiles.FirstOrDefault(p => p.Id == _selectedModemId);
+            _snapshot = _selectedProfile is not null ? ModemSvc.GetSnapshot(_selectedProfile.Id) : new ModemPollSnapshot();
+        }
+
+        _clientInterfaceOptions = _snapshot.Clients
+            .Select(c => c.InterfaceName)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        ApplyClientFilter();
+    }
+
+    private void ApplyClientFilter()
+    {
+        IEnumerable<ModemClientEntry> q = _snapshot.Clients;
+
+        if (_clientStatusFilter == "online")
+            q = q.Where(c => c.IsOnline);
+        else if (_clientStatusFilter == "offline")
+            q = q.Where(c => !c.IsOnline);
+
+        if (!string.IsNullOrWhiteSpace(_clientInterfaceFilter))
+            q = q.Where(c => string.Equals(c.InterfaceName, _clientInterfaceFilter, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrWhiteSpace(_clientSearch))
+        {
+            var term = _clientSearch.Trim();
+            q = q.Where(c =>
+                c.IpAddress.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || c.MacAddress.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (c.Hostname?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+                || (c.Vendor?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+                || c.Category.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || c.InterfaceName.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (c.BridgePortLabel?.Contains(term, StringComparison.OrdinalIgnoreCase) == true));
+        }
+
+        _filteredClients = q.ToList();
+    }
+
+    private async Task OnSelectModemAsync(string id)
+    {
+        _selectedModemId = id;
+        _clientInterfaceFilter = string.Empty;
+        ReloadState();
+        if (_activeTab == 2) await RenderChartsAsync();
+    }
+
+    private async Task OnTabChangedAsync(int index)
+    {
+        _activeTab = index;
+        if (_activeTab == 2 && _selectedProfile is not null)
+        {
+            await Task.Yield();
+            await RenderChartsAsync();
+        }
+    }
+
+    private async Task PollSelectedNowAsync()
+    {
+        if (_selectedProfile is null || _isPolling) return;
+        _isPolling = true;
+        StateHasChanged();
+        try
+        {
+            _snapshot = await ModemSvc.PollModemAsync(_selectedProfile.Id);
+            ReloadState();
+            if (_snapshot.Reachable)
+                Snackbar.Add(_snapshot.StatusMessage, Severity.Success);
+            else
+                Snackbar.Add(_snapshot.StatusMessage, Severity.Warning);
+
+            if (_activeTab == 2) await RenderChartsAsync();
+        }
+        finally
+        {
+            _isPolling = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OpenAddDialog()
+    {
+        _editingModemId = null;
+        _testResult = null;
+        var defaultGw = _gateways.FirstOrDefault()?.GatewayIp ?? "192.168.1.1";
+        _formName = "Modem / Router chính";
+        _formLocation = "Cổng mạng chính";
+        _formIp = defaultGw;
+        _formPort = 161;
+        _formPollSec = 30;
+        _formVersion = "2c";
+        _formCommunity = "public";
+        _formV3User = string.Empty;
+        _formV3AuthProto = "SHA256";
+        _formV3AuthPass = string.Empty;
+        _formV3PrivProto = "AES";
+        _formV3PrivPass = string.Empty;
+        _showModemDialog = true;
+    }
+
+    private void OpenAddDialogWithGateway(GatewayCandidateDto gw)
+    {
+        OpenAddDialog();
+        _formIp = gw.GatewayIp;
+        _formName = $"Modem Gateway ({gw.InterfaceName})";
+    }
+
+    private void OpenEditDialog()
+    {
+        if (_selectedProfile is null) return;
+        var creds = ModemSvc.DecryptCredentials(_selectedProfile);
+        _editingModemId = _selectedProfile.Id;
+        _testResult = null;
+        _formName = _selectedProfile.Name;
+        _formLocation = _selectedProfile.LocationLabel;
+        _formIp = _selectedProfile.IpAddress;
+        _formPort = _selectedProfile.Port;
+        _formPollSec = _selectedProfile.PollIntervalSeconds;
+        _formVersion = _selectedProfile.Version;
+        _formCommunity = creds.Community ?? "public";
+        _formV3User = creds.Username ?? string.Empty;
+        _formV3AuthProto = string.IsNullOrWhiteSpace(creds.AuthProtocol) ? "None" : creds.AuthProtocol;
+        _formV3AuthPass = creds.AuthPassword ?? string.Empty;
+        _formV3PrivProto = string.IsNullOrWhiteSpace(creds.PrivProtocol) ? "None" : creds.PrivProtocol;
+        _formV3PrivPass = creds.PrivPassword ?? string.Empty;
+        _showModemDialog = true;
+    }
+
+    private SnmpCredentials BuildDialogCredentials() => new()
+    {
+        Version = _formVersion,
+        Port = _formPort,
+        Community = _formVersion == "3" ? string.Empty : (string.IsNullOrWhiteSpace(_formCommunity) ? "public" : _formCommunity.Trim()),
+        Username = _formVersion == "3" ? _formV3User.Trim() : null,
+        AuthProtocol = _formVersion == "3" && _formV3AuthProto != "None" ? _formV3AuthProto : null,
+        AuthPassword = _formVersion == "3" && _formV3AuthProto != "None" ? _formV3AuthPass : null,
+        PrivProtocol = _formVersion == "3" && _formV3AuthProto != "None" && _formV3PrivProto != "None" ? _formV3PrivProto : null,
+        PrivPassword = _formVersion == "3" && _formV3AuthProto != "None" && _formV3PrivProto != "None" ? _formV3PrivPass : null
+    };
+
+    private async Task TestDialogSnmpAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_formIp))
+        {
+            Snackbar.Add("Vui lòng nhập địa chỉ IP Modem/Router.", Severity.Warning);
+            return;
+        }
+        _isTesting = true;
+        _testResult = null;
+        StateHasChanged();
+        try
+        {
+            _testResult = await ModemSvc.TestConnectionAsync(_formIp.Trim(), _formPort, BuildDialogCredentials());
+        }
+        finally
+        {
+            _isTesting = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SaveModemDialogAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_formIp))
+        {
+            Snackbar.Add("Vui lòng nhập địa chỉ IP Modem/Router.", Severity.Warning);
+            return;
+        }
+
+        var cfg = new ModemProfileConfig
+        {
+            Id = _editingModemId ?? string.Empty,
+            Name = _formName,
+            IpAddress = _formIp.Trim(),
+            Port = _formPort,
+            Version = _formVersion,
+            PollIntervalSeconds = _formPollSec,
+            LocationLabel = _formLocation
+        };
+
+        var saved = ModemSvc.SaveProfile(cfg, BuildDialogCredentials());
+        _selectedModemId = saved.Id;
+        _showModemDialog = false;
+        ReloadState();
+        Snackbar.Add($"Đã lưu cấu hình Modem {saved.Name} ({saved.IpAddress}).", Severity.Success);
+
+        await PollSelectedNowAsync();
+    }
+
+    private void ToggleSelectedPause()
+    {
+        if (_selectedProfile is null) return;
+        var paused = ModemSvc.TogglePeriodicPause(_selectedProfile.Id);
+        ReloadState();
+        Snackbar.Add(paused ? "Đã tạm dừng đọc SNMP định kỳ cho Modem này." : "Đã tiếp tục đọc SNMP định kỳ.", Severity.Info);
+    }
+
+    private void DeleteSelectedModem()
+    {
+        if (_selectedProfile is null) return;
+        var name = _selectedProfile.Name;
+        ModemSvc.DeleteProfile(_selectedProfile.Id);
+        ReloadState();
+        Snackbar.Add($"Đã xóa Modem '{name}' khỏi danh sách giám sát.", Severity.Warning);
+    }
+
+    private void SyncAllClientsToLanMonitor()
+    {
+        if (_selectedProfile is null) return;
+        var count = ModemSvc.SyncClientsToLanMonitor(_selectedProfile.Id, onlineOnly: true);
+        if (count > 0)
+            Snackbar.Add($"Đã đồng bộ {count} thiết bị có IP sang trang Thiết bị cùng mạng (/lan-monitor).", Severity.Success);
+        else
+            Snackbar.Add("Không có thiết bị có địa chỉ IP nào để đồng bộ.", Severity.Info);
+    }
+
+    private void SyncSingleAndOpenPing(ModemClientEntry client)
+    {
+        if (_selectedProfile is not null && !string.IsNullOrWhiteSpace(client.IpAddress))
+        {
+            ModemSvc.SyncClientsToLanMonitor(_selectedProfile.Id, onlineOnly: false);
+        }
+        Nav.NavigateTo("/lan-monitor");
+    }
+
+    private void ClearOfflineClients()
+    {
+        if (_selectedProfile is null) return;
+        ModemSvc.ClearOfflineClients(_selectedProfile.Id);
+        ReloadState();
+        Snackbar.Add("Đã xóa các thiết bị đã ngắt kết nối khỏi bảng tạm.", Severity.Info);
+    }
+
+    private void OpenPromoteDialog(ModemClientEntry client)
+    {
+        _promoteTarget = client;
+        _promoteName = !string.IsNullOrWhiteSpace(client.Hostname)
+            ? client.Hostname
+            : (!string.IsNullOrWhiteSpace(client.Vendor) ? $"{client.Vendor} ({client.IpAddress})" : $"Thiết bị {client.IpAddress}");
+
+        _promoteType = client.Category.Contains("Router", StringComparison.OrdinalIgnoreCase) ? DeviceType.Router
+            : client.Category.Contains("Access Point", StringComparison.OrdinalIgnoreCase) ? DeviceType.AccessPoint
+            : client.Category.Contains("Switch", StringComparison.OrdinalIgnoreCase) ? DeviceType.Switch
+            : client.Category.Contains("Máy in", StringComparison.OrdinalIgnoreCase) ? DeviceType.Printer
+            : client.Category.Contains("Máy chủ", StringComparison.OrdinalIgnoreCase) ? DeviceType.Server
+            : DeviceType.Workstation;
+
+        _showPromoteDialog = true;
+    }
+
+    private async Task ConfirmPromoteAsync()
+    {
+        if (_promoteTarget is null || _promoteLocationId <= 0) return;
+
+        try
+        {
+            var auth = await AuthState.GetAuthenticationStateAsync();
+            var user = auth.User;
+            var userName = user.Identity?.Name ?? "operator";
+            var role = user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM;
+
+            var assetCode = await DeviceSvc.SuggestAssetCodeAsync(_promoteType, _promoteLocationId);
+            var templates = await OpsSvc.GetTemplatesAsync();
+            var defaultTpl = templates.FirstOrDefault()?.Id;
+
+            var device = new Device
+            {
+                AssetCode = assetCode,
+                Name = string.IsNullOrWhiteSpace(_promoteName) ? _promoteTarget.IpAddress : _promoteName.Trim(),
+                DeviceType = _promoteType,
+                LocationId = _promoteLocationId,
+                IpAddress = _promoteTarget.IpAddress,
+                MacAddress = _promoteTarget.MacAddress,
+                MonitoringMode = MonitoringMode.PingOnly,
+                TemplateId = defaultTpl,
+                AssetStatus = AssetStatus.InUse,
+                OperationalStatus = OperationalStatus.Online
+            };
+
+            var profile = new DeviceProfile
+            {
+                Manufacturer = _promoteTarget.Vendor,
+                HandoverDate = DateTime.Today,
+                TechnicalNotes = $"Đồng bộ từ SNMP Modem '{_selectedProfile?.Name}' (Cổng {_promoteTarget.InterfaceName})"
+            };
+
+            var (created, _) = await DeviceSvc.SaveDeviceAsync(device, profile, null, false, userName, role);
+            _showPromoteDialog = false;
+            Snackbar.Add($"Đã thêm '{created.Name}' ({created.AssetCode}) vào Danh mục thiết bị.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lưu vào Danh mục: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task RenderChartsAsync()
+    {
+        if (_snapshot.History.Count == 0) return;
+        try
+        {
+            var labels = _snapshot.History.Select(p => p.TimestampUtc.ToLocalTime().ToString("HH:mm:ss")).ToArray();
+            var inSeries = _snapshot.History.Select(p => p.TotalInMbps).ToArray();
+            var outSeries = _snapshot.History.Select(p => p.TotalOutMbps).ToArray();
+            var clientSeries = _snapshot.History.Select(p => (double)p.OnlineClients).ToArray();
+
+            var bwPayload = new object[]
+            {
+                new { name = "Lưu lượng Vào (Mbps)", values = inSeries, color = ThemeState.IsDarkMode ? "#2EA8E6" : "#0369A1", area = true },
+                new { name = "Lưu lượng Ra (Mbps)", values = outSeries, color = ThemeState.IsDarkMode ? "#22B07D" : "#0F7A53", area = false }
+            };
+            var clientPayload = new object[]
+            {
+                new { name = "Thiết bị đang kết nối", values = clientSeries, color = ThemeState.IsDarkMode ? "#D99429" : "#B45309", area = true }
+            };
+
+            await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart", "modem-bw-chart", labels, bwPayload, "Mbps", ThemeState.IsDarkMode);
+            await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart", "modem-clients-chart", labels, clientPayload, "thiết bị", ThemeState.IsDarkMode);
+        }
+        catch
+        {
+            // Ignore transient JS interop errors during disconnect/re-render
+        }
+    }
+
+    private void OnMonitoringEvent(MonitoringUpdateEvent evt)
+    {
+        if (_disposed || evt.EventType != "ModemSnmp") return;
+        _ = InvokeAsync(async () =>
+        {
+            ReloadState();
+            StateHasChanged();
+            if (_activeTab == 2 && _selectedProfile is not null)
+                await RenderChartsAsync();
+        });
+    }
+
+    private void OnThemeChanged()
+    {
+        if (_disposed) return;
+        _ = InvokeAsync(async () =>
+        {
+            StateHasChanged();
+            if (_activeTab == 2 && _selectedProfile is not null)
+                await RenderChartsAsync();
+        });
+    }
+
+    private static string FormatUptime(double? seconds)
+    {
+        if (!seconds.HasValue || seconds.Value < 0) return "—";
+        var ts = TimeSpan.FromSeconds(seconds.Value);
+        if (ts.TotalDays >= 1)
+            return $"{(int)ts.TotalDays}d {ts.Hours}h {ts.Minutes}m";
+        if (ts.TotalHours >= 1)
+            return $"{ts.Hours}h {ts.Minutes}m {ts.Seconds}s";
+        return $"{ts.Minutes}m {ts.Seconds}s";
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        EventBus.OnEvent -= OnMonitoringEvent;
+        ThemeState.OnChanged -= OnThemeChanged;
+    }
+}

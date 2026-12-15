@@ -11,6 +11,7 @@ coverage/
 publish/
 src/SmartCampus.Web/App_Data/agent-templates/*.exe
 src/SmartCampus.Web/App_Data/lan-hosts.json
+src/SmartCampus.Web/App_Data/modem-snmp.json
 
 ## Secrets / Local overrides
 appsettings.Local.json

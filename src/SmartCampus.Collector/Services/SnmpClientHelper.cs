@@ -59,7 +59,8 @@ public static class SnmpClientHelper
         IList<Variable> variables,
         CancellationToken ct)
     {
-        if (string.Equals(creds.Version?.Trim(), "3", StringComparison.OrdinalIgnoreCase))
+        var ver = (creds.Version ?? "2c").Trim();
+        if (string.Equals(ver, "3", StringComparison.OrdinalIgnoreCase))
         {
             var discovery = Messenger.GetNextDiscovery(SnmpType.GetRequestPdu);
             var report = await discovery.GetResponseAsync(endpoint, ct);
@@ -81,8 +82,11 @@ public static class SnmpClientHelper
             return reply.Pdu().Variables;
         }
 
+        var versionCode = string.Equals(ver, "1", StringComparison.OrdinalIgnoreCase)
+            ? VersionCode.V1
+            : VersionCode.V2;
         var community = new OctetString(string.IsNullOrWhiteSpace(creds.Community) ? "public" : creds.Community);
-        return await Messenger.GetAsync(VersionCode.V2, endpoint, community, variables, ct);
+        return await Messenger.GetAsync(versionCode, endpoint, community, variables, ct);
     }
 
     public static async Task<List<Variable>> WalkSubtreeAsync(
@@ -92,8 +96,9 @@ public static class SnmpClientHelper
         CancellationToken ct)
     {
         var results = new List<Variable>();
+        var ver = (creds.Version ?? "2c").Trim();
 
-        if (string.Equals(creds.Version?.Trim(), "3", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(ver, "3", StringComparison.OrdinalIgnoreCase))
         {
             var discovery = Messenger.GetNextDiscovery(SnmpType.GetBulkRequestPdu);
             var report = await discovery.GetResponseAsync(endpoint, ct);
@@ -115,8 +120,11 @@ public static class SnmpClientHelper
             return results;
         }
 
+        var versionCode = string.Equals(ver, "1", StringComparison.OrdinalIgnoreCase)
+            ? VersionCode.V1
+            : VersionCode.V2;
         var community = new OctetString(string.IsNullOrWhiteSpace(creds.Community) ? "public" : creds.Community);
-        await Messenger.WalkAsync(VersionCode.V2, endpoint, community, rootOid, results, WalkMode.WithinSubtree, ct);
+        await Messenger.WalkAsync(versionCode, endpoint, community, rootOid, results, WalkMode.WithinSubtree, ct);
         return results;
     }
 

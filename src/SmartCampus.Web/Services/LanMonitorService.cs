@@ -524,6 +524,62 @@ public sealed class LanMonitorService
         return removed;
     }
 
+    /// <summary>
+    /// Imports or enriches hosts discovered from a Modem/Router SNMP ARP table so they also receive Ping history tracking.
+    /// </summary>
+    public int UpsertFromModemSnmp(
+        IEnumerable<ModemClientEntry> clients,
+        string modemName,
+        string? locationLabel)
+    {
+        var count = 0;
+        var now = DateTime.UtcNow;
+        var loc = string.IsNullOrWhiteSpace(locationLabel) ? modemName : locationLabel.Trim();
+
+        lock (_sync)
+        {
+            foreach (var client in clients)
+            {
+                if (string.IsNullOrWhiteSpace(client.IpAddress)) continue;
+                var ip = client.IpAddress.Trim();
+                var entry = _hosts.GetOrAdd(ip, _ => new LanHostEntry
+                {
+                    IpAddress = ip,
+                    FirstSeenUtc = client.FirstSeenUtc == default ? now : client.FirstSeenUtc
+                });
+
+                if (!string.IsNullOrWhiteSpace(client.MacAddress))
+                    entry.MacAddress = client.MacAddress;
+                if (!string.IsNullOrWhiteSpace(client.Hostname))
+                    entry.Hostname = client.Hostname;
+                if (!string.IsNullOrWhiteSpace(client.Vendor))
+                    entry.Vendor = client.Vendor;
+
+                if (!entry.IsManualEdited)
+                {
+                    entry.DisplayName = !string.IsNullOrWhiteSpace(client.Hostname)
+                        ? client.Hostname
+                        : (!string.IsNullOrWhiteSpace(client.Vendor) ? $"{client.Vendor} ({ip})" : ip);
+                    entry.Category = string.IsNullOrWhiteSpace(client.Category) ? "Thiết bị LAN" : client.Category;
+                    entry.LocationLabel = loc;
+                    var portInfo = !string.IsNullOrWhiteSpace(client.BridgePortLabel)
+                        ? client.BridgePortLabel
+                        : client.InterfaceName;
+                    entry.Subtitle = $"SNMP {modemName} · {portInfo}";
+                }
+
+                count++;
+            }
+        }
+
+        if (count > 0)
+        {
+            SaveToDisk();
+            _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
+        }
+        return count;
+    }
+
     private static LanPingRecord RecordPingLocked(LanHostEntry entry, DateTime nowUtc, bool ok, long? rtt, int? ttl, string statusText)
     {
         entry.LastPingSuccess = ok;
