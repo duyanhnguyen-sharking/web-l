@@ -58,15 +58,35 @@ public static class AgentEndpoints
         foreach (var disk in payload.Disks)
         {
             if (string.IsNullOrWhiteSpace(disk.MountName)) continue;
+            var mount = disk.MountName.Trim();
             var pct = Math.Clamp(Math.Round(disk.UsedPercent, 2), 0, 100);
             samples.Add(new MetricSample
             {
                 DeviceId = device.Id,
-                MetricKey = $"{MetricKeys.DiskPrefix}{disk.MountName.Trim()}",
+                MetricKey = $"{MetricKeys.DiskPrefix}{mount}",
                 Value = pct,
                 Unit = "%",
                 TimestampUtc = now
             });
+            if (disk.TotalGb > 0)
+            {
+                samples.Add(new MetricSample
+                {
+                    DeviceId = device.Id,
+                    MetricKey = $"{MetricKeys.DiskFreeGbPrefix}{mount}",
+                    Value = Math.Max(0, Math.Round(disk.FreeGb, 2)),
+                    Unit = "GB",
+                    TimestampUtc = now
+                });
+                samples.Add(new MetricSample
+                {
+                    DeviceId = device.Id,
+                    MetricKey = $"{MetricKeys.DiskTotalGbPrefix}{mount}",
+                    Value = Math.Round(disk.TotalGb, 2),
+                    Unit = "GB",
+                    TimestampUtc = now
+                });
+            }
             maxDiskPercent = maxDiskPercent.HasValue ? Math.Max(maxDiskPercent.Value, pct) : pct;
         }
 

@@ -228,6 +228,16 @@ public sealed class DeviceAssetService
         if (await db.IncidentTickets.AnyAsync(t => t.DeviceId == deviceId, ct))
             return (false, "Thiết bị đã có Phiếu xử lý sự cố (BM/04). Hãy chuyển trạng thái tài sản sang 'Thanh lý' thay vì xóa.");
 
+        var deviceAlertIds = await db.Alerts.Where(a => a.DeviceId == deviceId).Select(a => a.Id).ToListAsync(ct);
+        if (deviceAlertIds.Count > 0)
+        {
+            var childAlerts = await db.Alerts
+                .Where(a => a.RootCauseAlertId != null && deviceAlertIds.Contains(a.RootCauseAlertId.Value))
+                .ToListAsync(ct);
+            foreach (var ca in childAlerts)
+                ca.RootCauseAlertId = null;
+        }
+
         var links = await db.TopologyLinks.Where(l => l.SourceDeviceId == deviceId || l.TargetDeviceId == deviceId).ToListAsync(ct);
         db.TopologyLinks.RemoveRange(links);
         db.Devices.Remove(dev);

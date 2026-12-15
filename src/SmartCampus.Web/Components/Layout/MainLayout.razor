@@ -1,9 +1,15 @@
 @inherits LayoutComponentBase
 @implements IDisposable
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.Extensions.DependencyInjection
 @inject UiThemeState ThemeState
 @inject DashboardQueryService DashboardSvc
 @inject ISimulationController SimController
 @inject IMonitoringEventBus EventBus
+@inject IServiceScopeFactory ScopeFactory
+@inject IAuditService AuditSvc
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
 @inject NavigationManager Nav
 
 <MudThemeProvider Theme="CampusTheme.Theme" IsDarkMode="@ThemeState.IsDarkMode" />
@@ -75,6 +81,9 @@
                             <MudText Typo="Typo.caption">Vai trò: @GetRoleLabel(context.User)</MudText>
                         </MudMenuItem>
                         <MudDivider />
+                        <MudMenuItem Icon="@Icons.Material.Filled.LockReset" OnClick="OpenChangePasswordDialog">
+                            Đổi mật khẩu
+                        </MudMenuItem>
                         <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))">
                             Đăng xuất
                         </MudMenuItem>
@@ -95,6 +104,41 @@
     </MudMainContent>
 </MudLayout>
 
+<!-- Dialog: Self-Service Change Password -->
+<MudDialog @bind-Visible="_showChangePwdDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.LockReset" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">Đổi mật khẩu cá nhân</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+            Mật khẩu mới tối thiểu <strong>6 ký tự</strong>, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.
+        </MudAlert>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_pwdCurrent" Label="Mật khẩu hiện tại" InputType="InputType.Password"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_pwdNew" Label="Mật khẩu mới" InputType="InputType.Password"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_pwdConfirm" Label="Xác nhận mật khẩu mới" InputType="InputType.Password"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showChangePwdDialog = false)" Disabled="_changingPwd">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_changingPwd" OnClick="SubmitChangePasswordAsync">
+            @(_changingPwd ? "Đang lưu..." : "Cập nhật mật khẩu")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private bool _drawerOpen = true;
     private int _openAlertCount;
@@ -102,6 +146,12 @@
     private bool _isLabMode;
     private int _lastSyncMs = 14;
     private bool _disposed;
+
+    private bool _showChangePwdDialog;
+    private string _pwdCurrent = string.Empty;
+    private string _pwdNew = string.Empty;
+    private string _pwdConfirm = string.Empty;
+    private bool _changingPwd;
 
     protected override async Task OnInitializedAsync()
     {
@@ -148,6 +198,72 @@
         if (user.IsInRole(AppRoles.QTM)) return "QTM";
         if (user.IsInRole(AppRoles.LanhDao)) return "Lãnh đạo";
         return "User";
+    }
+
+    private void OpenChangePasswordDialog()
+    {
+        _pwdCurrent = string.Empty;
+        _pwdNew = string.Empty;
+        _pwdConfirm = string.Empty;
+        _showChangePwdDialog = true;
+    }
+
+    private async Task SubmitChangePasswordAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_pwdCurrent) || string.IsNullOrWhiteSpace(_pwdNew))
+        {
+            Snackbar.Add("Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.", Severity.Warning);
+            return;
+        }
+        if (_pwdNew != _pwdConfirm)
+        {
+            Snackbar.Add("Mật khẩu mới và xác nhận mật khẩu không khớp.", Severity.Warning);
+            return;
+        }
+
+        _changingPwd = true;
+        try
+        {
+            var principal = (await AuthState.GetAuthenticationStateAsync()).User;
+            var userName = principal.Identity?.Name;
+            if (string.IsNullOrWhiteSpace(userName))
+            {
+                Snackbar.Add("Không xác định được phiên đăng nhập hiện tại.", Severity.Error);
+                return;
+            }
+
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await userManager.FindByNameAsync(userName) ?? await userManager.FindByEmailAsync(userName);
+            if (user is null)
+            {
+                Snackbar.Add("Không tìm thấy tài khoản trong hệ thống.", Severity.Error);
+                return;
+            }
+
+            var result = await userManager.ChangePasswordAsync(user, _pwdCurrent, _pwdNew);
+            if (!result.Succeeded)
+            {
+                var errMsg = string.Join("; ", result.Errors.Select(e => e.Description));
+                Snackbar.Add($"Đổi mật khẩu thất bại: {errMsg}", Severity.Error);
+                return;
+            }
+
+            var role = principal.IsInRole(AppRoles.Admin) ? AppRoles.Admin
+                : principal.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
+            await AuditSvc.LogAsync(user.Email ?? userName, role, "ChangePassword", "User", user.Id,
+                $"Người dùng {user.Email ?? userName} tự đổi mật khẩu thành công.");
+
+            _showChangePwdDialog = false;
+            _pwdCurrent = string.Empty;
+            _pwdNew = string.Empty;
+            _pwdConfirm = string.Empty;
+            Snackbar.Add("Đã đổi mật khẩu thành công!", Severity.Success);
+        }
+        finally
+        {
+            _changingPwd = false;
+        }
     }
 
     public void Dispose()

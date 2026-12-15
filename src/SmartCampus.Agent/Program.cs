@@ -1,7 +1,11 @@
 using SmartCampus.Agent;
 using SmartCampus.Agent.Collectors;
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory
+});
 
 builder.Services.AddWindowsService(options =>
 {

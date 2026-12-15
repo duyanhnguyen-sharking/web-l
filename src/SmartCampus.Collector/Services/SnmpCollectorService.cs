@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using Lextm.SharpSnmpLib;
-using Lextm.SharpSnmpLib.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -102,7 +101,6 @@ public sealed class SnmpCollectorService : BackgroundService
 
             if (!IPAddress.TryParse(device.IpAddress, out var ip)) return;
             var endpoint = new IPEndPoint(ip, creds.Port > 0 ? creds.Port : 161);
-            var community = new OctetString(string.IsNullOrWhiteSpace(creds.Community) ? "public" : creds.Community);
             var ifIdx = creds.UplinkInterfaceIndex ?? 1;
 
             var oidIn64 = new ObjectIdentifier($"1.3.6.1.2.1.31.1.1.1.6.{ifIdx}");
@@ -118,9 +116,9 @@ public sealed class SnmpCollectorService : BackgroundService
             };
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(4));
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
 
-            var response = await Messenger.GetAsync(VersionCode.V2, endpoint, community, vars, cts.Token);
+            var response = await SnmpClientHelper.GetAsync(endpoint, creds, vars, cts.Token);
             var now = DateTime.UtcNow;
 
             var upVar = response.FirstOrDefault(v => v.Id == OidSysUpTime);
@@ -134,7 +132,7 @@ public sealed class SnmpCollectorService : BackgroundService
                 is64 = false;
                 var oidIn32 = new ObjectIdentifier($"1.3.6.1.2.1.2.2.1.10.{ifIdx}");
                 var oidOut32 = new ObjectIdentifier($"1.3.6.1.2.1.2.2.1.16.{ifIdx}");
-                var resp32 = await Messenger.GetAsync(VersionCode.V2, endpoint, community, [new(oidIn32), new(oidOut32)], cts.Token);
+                var resp32 = await SnmpClientHelper.GetAsync(endpoint, creds, [new(oidIn32), new(oidOut32)], cts.Token);
                 inVar = resp32.FirstOrDefault(v => v.Id == oidIn32);
                 outVar = resp32.FirstOrDefault(v => v.Id == oidOut32);
             }

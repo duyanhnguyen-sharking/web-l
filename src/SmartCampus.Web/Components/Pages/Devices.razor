@@ -44,8 +44,17 @@
             <div class="d-flex justify-space-between align-center mb-2">
                 <MudText Typo="Typo.subtitle2" Style="font-weight:700;">CÂY VỊ TRÍ</MudText>
                 <AuthorizeView Policy="@AppPolicies.Operator">
-                    <MudIconButton Icon="@Icons.Material.Filled.CreateNewFolder" Size="Size.Small" Color="Color.Primary"
-                                   title="Thêm vị trí" OnClick="OpenCreateLocationDialog" />
+                    <div class="d-flex align-center">
+                        <MudIconButton Icon="@Icons.Material.Filled.CreateNewFolder" Size="Size.Small" Color="Color.Primary"
+                                       title="Thêm vị trí" OnClick="OpenCreateLocationDialog" />
+                        @if (_selectedLocationId.HasValue)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Info"
+                                           title="Sửa vị trí đang chọn" OnClick="OpenEditLocationDialog" />
+                            <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error"
+                                           title="Xóa vị trí đang chọn" OnClick="OpenDeleteLocationDialog" />
+                        }
+                    </div>
                 </AuthorizeView>
             </div>
 
@@ -206,12 +215,56 @@
 
             @if (_newDevice.MonitoringMode == MonitoringMode.PingAndSnmp)
             {
-                <MudItem xs="12" sm="6">
-                    <MudTextField @bind-Value="_newSnmpCommunity" Label="SNMP Community (Read-Only, sẽ mã hóa)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudItem xs="12"><MudDivider Class="my-1" /><MudText Typo="Typo.caption" Color="Color.Secondary">CẤU HÌNH SNMP (MÃ HÓA DATA PROTECTION API)</MudText></MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="string" @bind-Value="_newSnmp.Version" Label="Phiên bản SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                        <MudSelectItem Value="@("2c")">SNMP v2c (Community)</MudSelectItem>
+                        <MudSelectItem Value="@("3")">SNMP v3 (USM AuthPriv)</MudSelectItem>
+                    </MudSelect>
                 </MudItem>
-                <MudItem xs="12" sm="6">
+                <MudItem xs="6" sm="4">
+                    <MudNumericField @bind-Value="_newSnmp.Port" Label="Cổng UDP SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="65535" />
+                </MudItem>
+                <MudItem xs="6" sm="4">
                     <MudNumericField @bind-Value="_newSnmpIfIndex" Label="Uplink Interface Index (ifIndex)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" />
                 </MudItem>
+
+                @if (_newSnmp.Version == "3")
+                {
+                    <MudItem xs="12" sm="4">
+                        <MudTextField @bind-Value="_newSnmp.Username" Label="SNMPv3 Username" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudSelect T="string" @bind-Value="_newSnmpAuthProto" Label="Xác thực (AuthProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                            <MudSelectItem Value="@("None")">None (NoAuth)</MudSelectItem>
+                            <MudSelectItem Value="@("MD5")">MD5</MudSelectItem>
+                            <MudSelectItem Value="@("SHA1")">SHA1</MudSelectItem>
+                            <MudSelectItem Value="@("SHA256")">SHA256</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudTextField @bind-Value="_newSnmp.AuthPassword" Label="Auth Password" InputType="InputType.Password"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(_newSnmpAuthProto == "None")" />
+                    </MudItem>
+                    <MudItem xs="6" sm="6">
+                        <MudSelect T="string" @bind-Value="_newSnmpPrivProto" Label="Mã hóa (PrivProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                                   Disabled="@(_newSnmpAuthProto == "None")">
+                            <MudSelectItem Value="@("None")">None (NoPriv)</MudSelectItem>
+                            <MudSelectItem Value="@("DES")">DES</MudSelectItem>
+                            <MudSelectItem Value="@("AES")">AES-128</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="6" sm="6">
+                        <MudTextField @bind-Value="_newSnmp.PrivPassword" Label="Priv Password" InputType="InputType.Password"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(_newSnmpAuthProto == "None" || _newSnmpPrivProto == "None")" />
+                    </MudItem>
+                }
+                else
+                {
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_newSnmp.Community" Label="SNMP Community (Read-Only)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                }
             }
 
             <MudItem xs="12"><MudDivider Class="my-1" /><MudText Typo="Typo.caption" Color="Color.Secondary">THÔNG TIN LÝ LỊCH CƠ BẢN (BM/03)</MudText></MudItem>
@@ -243,21 +296,21 @@
     </DialogActions>
 </MudDialog>
 
-<!-- Dialog: Add Location -->
-<MudDialog @bind-Visible="_showCreateLocationDialog">
-    <TitleContent><MudText Typo="Typo.h6">Thêm Vị trí trong cây quản lý</MudText></TitleContent>
+<!-- Dialog: Add / Edit Location -->
+<MudDialog @bind-Visible="_showLocationDialog">
+    <TitleContent><MudText Typo="Typo.h6">@(_editLoc.Id == 0 ? "Thêm Vị trí trong cây quản lý" : $"Cập nhật Vị trí: {_editLoc.Code}")</MudText></TitleContent>
     <DialogContent>
         <MudGrid Spacing="2">
             <MudItem xs="12">
-                <MudSelect T="int?" @bind-Value="_newLoc.ParentId" Label="Vị trí cha" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
-                    @foreach (var item in _flatLocationTree)
+                <MudSelect T="int?" @bind-Value="_editLoc.ParentId" Label="Vị trí cha" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                    @foreach (var item in _flatLocationTree.Where(n => !_excludedParentIds.Contains(n.Location.Id)))
                     {
                         <MudSelectItem T="int?" Value="@item.Location.Id">@item.Location.Code — @item.Location.Name</MudSelectItem>
                     }
                 </MudSelect>
             </MudItem>
             <MudItem xs="6">
-                <MudSelect T="LocationType" @bind-Value="_newLoc.Type" Label="Cấp vị trí" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelect T="LocationType" @bind-Value="_editLoc.Type" Label="Cấp vị trí" Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (LocationType lt in Enum.GetValues<LocationType>())
                     {
                         <MudSelectItem Value="@lt">@lt</MudSelectItem>
@@ -265,16 +318,36 @@
                 </MudSelect>
             </MudItem>
             <MudItem xs="6">
-                <MudTextField @bind-Value="_newLoc.Code" Label="Mã vị trí (VD: A202)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                <MudTextField @bind-Value="_editLoc.Code" Label="Mã vị trí (VD: A202)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
             </MudItem>
             <MudItem xs="12">
-                <MudTextField @bind-Value="_newLoc.Name" Label="Tên vị trí (VD: Phòng Máy A202)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                <MudTextField @bind-Value="_editLoc.Name" Label="Tên vị trí (VD: Phòng Máy A202)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_editLoc.Description" Label="Mô tả / Ghi chú" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
         </MudGrid>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _showCreateLocationDialog = false)">Hủy</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveNewLocationAsync">Lưu vị trí</MudButton>
+        <MudButton OnClick="@(() => _showLocationDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveLocationAsync">Lưu vị trí</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Confirm Delete Location -->
+<MudDialog @bind-Visible="_showDeleteLocationDialog">
+    <TitleContent><MudText Typo="Typo.h6">Xác nhận xóa Vị trí</MudText></TitleContent>
+    <DialogContent>
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+            Hệ thống chỉ cho phép xóa vị trí khi không còn vị trí con trực thuộc và không còn thiết bị nào đang gán vào vị trí này.
+        </MudAlert>
+        <MudText Typo="Typo.body2">
+            Bạn có chắc chắn muốn xóa vị trí <strong>@_deleteLocTarget?.Code — @_deleteLocTarget?.Name</strong>?
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showDeleteLocationDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="ConfirmDeleteLocationAsync">Xóa vị trí</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -295,14 +368,19 @@
     private bool _showCreateDeviceDialog;
     private Device _newDevice = new();
     private DeviceProfile _newProfile = new();
-    private string _newSnmpCommunity = "public";
+    private SnmpCredentials _newSnmp = new();
+    private string _newSnmpAuthProto = "SHA1";
+    private string _newSnmpPrivProto = "AES";
     private int _newSnmpIfIndex = 1;
 
     private bool _showAgentKeyDialog;
     private string _generatedKey = string.Empty;
 
-    private bool _showCreateLocationDialog;
-    private Location _newLoc = new();
+    private bool _showLocationDialog;
+    private Location _editLoc = new();
+    private HashSet<int> _excludedParentIds = [];
+    private bool _showDeleteLocationDialog;
+    private Location? _deleteLocTarget;
 
     protected override async Task OnInitializedAsync()
     {
@@ -358,6 +436,10 @@
             PosY = 300
         };
         _newProfile = new DeviceProfile { PurchaseDate = DateTime.Today, HandoverDate = DateTime.Today };
+        _newSnmp = new SnmpCredentials { Version = "2c", Port = 161, Community = "public", UplinkInterfaceIndex = 1 };
+        _newSnmpAuthProto = "SHA1";
+        _newSnmpPrivProto = "AES";
+        _newSnmpIfIndex = 1;
         _newDevice.AssetCode = await DeviceSvc.SuggestAssetCodeAsync(_newDevice.DeviceType, defaultLocId);
         _showCreateDeviceDialog = true;
     }
@@ -384,9 +466,41 @@
         try
         {
             var user = (await AuthState.GetAuthenticationStateAsync()).User;
-            SnmpCredentials? snmp = _newDevice.MonitoringMode == MonitoringMode.PingAndSnmp
-                ? new SnmpCredentials { Community = _newSnmpCommunity, UplinkInterfaceIndex = _newSnmpIfIndex }
-                : null;
+            SnmpCredentials? snmp = null;
+            if (_newDevice.MonitoringMode == MonitoringMode.PingAndSnmp)
+            {
+                if (_newSnmp.Version == "3")
+                {
+                    if (string.IsNullOrWhiteSpace(_newSnmp.Username))
+                    {
+                        Snackbar.Add("SNMP v3 yêu cầu nhập Username.", Severity.Warning);
+                        return;
+                    }
+                    if (_newSnmpAuthProto != "None" && string.IsNullOrWhiteSpace(_newSnmp.AuthPassword))
+                    {
+                        Snackbar.Add("Vui lòng nhập Auth Password cho SNMP v3 hoặc chọn AuthProtocol = None.", Severity.Warning);
+                        return;
+                    }
+                    if (_newSnmpAuthProto != "None" && _newSnmpPrivProto != "None" && string.IsNullOrWhiteSpace(_newSnmp.PrivPassword))
+                    {
+                        Snackbar.Add("Vui lòng nhập Priv Password cho SNMP v3 hoặc chọn PrivProtocol = None.", Severity.Warning);
+                        return;
+                    }
+                }
+
+                snmp = new SnmpCredentials
+                {
+                    Version = _newSnmp.Version,
+                    Port = _newSnmp.Port > 0 ? _newSnmp.Port : 161,
+                    Community = string.IsNullOrWhiteSpace(_newSnmp.Community) ? "public" : _newSnmp.Community.Trim(),
+                    Username = _newSnmp.Version == "3" ? _newSnmp.Username?.Trim() : null,
+                    AuthProtocol = _newSnmp.Version == "3" && _newSnmpAuthProto != "None" ? _newSnmpAuthProto : null,
+                    AuthPassword = _newSnmp.Version == "3" && _newSnmpAuthProto != "None" ? _newSnmp.AuthPassword : null,
+                    PrivProtocol = _newSnmp.Version == "3" && _newSnmpAuthProto != "None" && _newSnmpPrivProto != "None" ? _newSnmpPrivProto : null,
+                    PrivPassword = _newSnmp.Version == "3" && _newSnmpAuthProto != "None" && _newSnmpPrivProto != "None" ? _newSnmp.PrivPassword : null,
+                    UplinkInterfaceIndex = _newSnmpIfIndex
+                };
+            }
 
             var (_, key) = await DeviceSvc.SaveDeviceAsync(_newDevice, _newProfile, snmp,
                 _newDevice.MonitoringMode == MonitoringMode.PingAndAgent,
@@ -416,21 +530,75 @@
 
     private void OpenCreateLocationDialog()
     {
-        _newLoc = new Location { ParentId = _selectedLocationId, Type = LocationType.Room };
-        _showCreateLocationDialog = true;
+        _editLoc = new Location { ParentId = _selectedLocationId, Type = LocationType.Room };
+        _excludedParentIds = [];
+        _showLocationDialog = true;
     }
 
-    private async Task SaveNewLocationAsync()
+    private async Task OpenEditLocationDialog()
     {
-        if (string.IsNullOrWhiteSpace(_newLoc.Code) || string.IsNullOrWhiteSpace(_newLoc.Name))
+        if (!_selectedLocationId.HasValue) return;
+        var loc = _locations.FirstOrDefault(l => l.Id == _selectedLocationId.Value);
+        if (loc is null) return;
+
+        _editLoc = new Location
+        {
+            Id = loc.Id,
+            Code = loc.Code,
+            Name = loc.Name,
+            Type = loc.Type,
+            ParentId = loc.ParentId,
+            Description = loc.Description,
+            SortOrder = loc.SortOrder
+        };
+        _excludedParentIds = await LocationSvc.GetSubtreeIdsAsync(loc.Id);
+        _showLocationDialog = true;
+    }
+
+    private async Task SaveLocationAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editLoc.Code) || string.IsNullOrWhiteSpace(_editLoc.Name))
         {
             Snackbar.Add("Vui lòng nhập mã và tên vị trí.", Severity.Warning);
             return;
         }
+        try
+        {
+            var isNew = _editLoc.Id == 0;
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            await LocationSvc.SaveAsync(_editLoc, user.Identity?.Name ?? "qtm", GetRole(user));
+            _showLocationDialog = false;
+            Snackbar.Add(isNew ? "Đã thêm vị trí mới." : $"Đã cập nhật vị trí {_editLoc.Code}.", Severity.Success);
+            await ReloadTreeAndDevicesAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu vị trí (kiểm tra trùng mã vị trí): {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void OpenDeleteLocationDialog()
+    {
+        if (!_selectedLocationId.HasValue) return;
+        _deleteLocTarget = _locations.FirstOrDefault(l => l.Id == _selectedLocationId.Value);
+        if (_deleteLocTarget is null) return;
+        _showDeleteLocationDialog = true;
+    }
+
+    private async Task ConfirmDeleteLocationAsync()
+    {
+        if (_deleteLocTarget is null) return;
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        await LocationSvc.SaveAsync(_newLoc, user.Identity?.Name ?? "qtm", GetRole(user));
-        _showCreateLocationDialog = false;
-        Snackbar.Add("Đã thêm vị trí mới.", Severity.Success);
+        var (ok, err) = await LocationSvc.DeleteAsync(_deleteLocTarget.Id, user.Identity?.Name ?? "qtm", GetRole(user));
+        _showDeleteLocationDialog = false;
+        if (!ok)
+        {
+            Snackbar.Add(err ?? "Không thể xóa vị trí này.", Severity.Warning);
+            return;
+        }
+        Snackbar.Add($"Đã xóa vị trí {_deleteLocTarget.Code} — {_deleteLocTarget.Name}.", Severity.Success);
+        _selectedLocationId = null;
+        _deleteLocTarget = null;
         await ReloadTreeAndDevicesAsync();
     }
 

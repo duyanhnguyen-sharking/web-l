@@ -122,18 +122,42 @@
 
     <!-- TAB 3: TEMPLATES & TRIGGER RULES -->
     <MudTabPanel Text="Template & Ngưỡng Cảnh báo" Icon="@Icons.Material.Filled.Rule">
+        <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-3">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                Quản lý mẫu giám sát (Host Template) và các luật ngưỡng cảnh báo chống nhiễu (Anti-Flapping).
+            </MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Add" OnClick="OpenNewTemplateDialog">
+                Tạo Template mới
+            </MudButton>
+        </div>
+
         @foreach (var tpl in _templates)
         {
             <MudPaper Outlined="true" Class="pa-4 mb-3">
-                <div class="d-flex justify-space-between align-center mb-2">
+                <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-2">
                     <div>
-                        <MudText Typo="Typo.subtitle1" Style="font-weight:700;">@tpl.Name</MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">@tpl.Description · Chu kỳ đo: @tpl.PollingIntervalSeconds giây</MudText>
+                        <div class="d-flex align-center gap-2">
+                            <MudText Typo="Typo.subtitle1" Style="font-weight:700;">@tpl.Name</MudText>
+                            @if (tpl.TargetDeviceType.HasValue)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@tpl.TargetDeviceType</MudChip>
+                            }
+                        </div>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@(string.IsNullOrWhiteSpace(tpl.Description) ? "Không có mô tả" : tpl.Description) · Chu kỳ đo: @tpl.PollingIntervalSeconds giây</MudText>
+                    </div>
+                    <div class="d-flex align-center gap-2">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.AddAlert" OnClick="@(() => OpenNewRuleDialog(tpl))">
+                            Thêm luật ngưỡng
+                        </MudButton>
+                        <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error"
+                                       title="Xóa Template này" OnClick="@(() => DeleteTemplateAsync(tpl))" />
                     </div>
                 </div>
                 <MudTable Items="tpl.TriggerRules" Dense="true" Hover="true">
                     <HeaderContent>
-                        <MudTh>Tên luật cảnh báo</MudTh><MudTh>Chỉ số</MudTh><MudTh>Warning</MudTh><MudTh>Critical</MudTh><MudTh>Lỗi liên tiếp</MudTh><MudTh>Phục hồi</MudTh><MudTh>Cooldown (p)</MudTh><MudTh>Bật</MudTh><MudTh></MudTh>
+                        <MudTh>Tên luật cảnh báo</MudTh><MudTh>Chỉ số</MudTh><MudTh>Warning</MudTh><MudTh>Critical</MudTh><MudTh>Lỗi liên tiếp</MudTh><MudTh>Phục hồi</MudTh><MudTh>Cooldown (p)</MudTh><MudTh>Bật</MudTh><MudTh Style="text-align:right;">Thao tác</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd>@context.Name</MudTd>
@@ -144,11 +168,16 @@
                         <MudTd><MudNumericField @bind-Value="context.RecoveryCount" Margin="Margin.Dense" Style="max-width:65px;" Min="1" /></MudTd>
                         <MudTd><MudNumericField @bind-Value="context.CooldownMinutes" Margin="Margin.Dense" Style="max-width:75px;" Min="1" /></MudTd>
                         <MudTd><MudSwitch @bind-Value="context.IsEnabled" Color="Color.Success" /></MudTd>
-                        <MudTd>
+                        <MudTd Style="text-align:right;white-space:nowrap;">
                             <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" Color="Color.Primary" title="Lưu luật này"
                                            OnClick="@(() => SaveRuleAsync(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error" title="Xóa luật này"
+                                           OnClick="@(() => DeleteRuleAsync(context))" />
                         </MudTd>
                     </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="pa-2">Chưa có luật ngưỡng nào. Nhấn "Thêm luật ngưỡng" để tạo mới.</MudText>
+                    </NoRecordsContent>
                 </MudTable>
             </MudPaper>
         }
@@ -226,6 +255,92 @@
     </DialogActions>
 </MudDialog>
 
+<!-- Dialog: Create MonitoringTemplate -->
+<MudDialog @bind-Visible="_showNewTemplateDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Tạo Template Giám sát mới</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_newTpl.Name" Label="Tên Template (VD: Firewall / UPS / Camera)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudSelect T="DeviceType?" @bind-Value="_newTpl.TargetDeviceType" Label="Loại thiết bị mục tiêu" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Clearable="true">
+                    @foreach (DeviceType dt in Enum.GetValues<DeviceType>())
+                    {
+                        <MudSelectItem T="DeviceType?" Value="@dt">@dt</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="_newTpl.PollingIntervalSeconds" Label="Chu kỳ đo (giây)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="5" Max="3600" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_newTpl.Description" Label="Mô tả" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showNewTemplateDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateTemplateAsync">Tạo Template</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Create TriggerRule -->
+<MudDialog @bind-Visible="_showNewRuleDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Thêm Luật Ngưỡng cho @_newRuleTemplateName</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_newRule.Name" Label="Tên luật cảnh báo (VD: CPU quá tải)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="string" Value="_newRule.MetricKey" ValueChanged="OnNewRuleMetricChanged" Label="Chỉ số (MetricKey)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    <MudSelectItem Value="@MetricKeys.PingLossPercent">ping_loss_percent (Mất gói / Mất kết nối %)</MudSelectItem>
+                    <MudSelectItem Value="@MetricKeys.PingRttMs">ping_rtt_ms (Độ trễ Ping ms)</MudSelectItem>
+                    <MudSelectItem Value="@MetricKeys.CpuPercent">cpu_percent (CPU %)</MudSelectItem>
+                    <MudSelectItem Value="@MetricKeys.RamPercent">ram_percent (RAM %)</MudSelectItem>
+                    <MudSelectItem Value="@MetricKeys.DiskMaxPercent">disk_max_percent (Ổ đĩa cao nhất %)</MudSelectItem>
+                    <MudSelectItem Value="@MetricKeys.NicInMbps">nic_in_mbps (NIC In Mbps)</MudSelectItem>
+                    <MudSelectItem Value="@MetricKeys.NicOutMbps">nic_out_mbps (NIC Out Mbps)</MudSelectItem>
+                    <MudSelectItem Value="@MetricKeys.LinkInMbps">link_in_mbps (Uplink In Mbps)</MudSelectItem>
+                    <MudSelectItem Value="@MetricKeys.LinkOutMbps">link_out_mbps (Uplink Out Mbps)</MudSelectItem>
+                    <MudSelectItem Value="@MetricKeys.AgentHeartbeatAgeSec">agent_heartbeat_age_sec (Tuổi heartbeat s)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="3">
+                <MudSelect T="ComparisonOperator" @bind-Value="_newRule.Operator" Label="Phép so sánh" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    @foreach (ComparisonOperator op in Enum.GetValues<ComparisonOperator>())
+                    {
+                        <MudSelectItem Value="@op">@op</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="3">
+                <MudTextField @bind-Value="_newRule.Unit" Label="Đơn vị" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="_newRule.WarningThreshold" Label="Ngưỡng Warning" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="_newRule.CriticalThreshold" Label="Ngưỡng Critical" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="4">
+                <MudNumericField @bind-Value="_newRule.ConsecutiveBreaches" Label="Lỗi liên tiếp" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" />
+            </MudItem>
+            <MudItem xs="4">
+                <MudNumericField @bind-Value="_newRule.RecoveryCount" Label="Mẫu phục hồi" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" />
+            </MudItem>
+            <MudItem xs="4">
+                <MudNumericField @bind-Value="_newRule.CooldownMinutes" Label="Cooldown (phút)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showNewRuleDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateRuleAsync">Thêm luật</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private sealed record UserRoleRow(ApplicationUser User, string Role);
 
@@ -250,6 +365,12 @@
     private string _newUserDept = "";
     private string _newUserPass = "Campus@123";
     private string _newUserRole = AppRoles.QTM;
+
+    private bool _showNewTemplateDialog;
+    private MonitoringTemplate _newTpl = new();
+    private bool _showNewRuleDialog;
+    private string _newRuleTemplateName = "";
+    private TriggerRule _newRule = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -325,11 +446,113 @@
         finally { _sendingTest = false; }
     }
 
+    private void OpenNewTemplateDialog()
+    {
+        _newTpl = new MonitoringTemplate { PollingIntervalSeconds = 20 };
+        _showNewTemplateDialog = true;
+    }
+
+    private async Task CreateTemplateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newTpl.Name))
+        {
+            Snackbar.Add("Vui lòng nhập tên Template.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await OpsSvc.SaveTemplateAsync(_newTpl, await GetActorAsync(), AppRoles.Admin);
+            _showNewTemplateDialog = false;
+            Snackbar.Add($"Đã tạo Template '{_newTpl.Name}'.", Severity.Success);
+            _templates = await OpsSvc.GetTemplatesAsync();
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi tạo Template (kiểm tra trùng tên): {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DeleteTemplateAsync(MonitoringTemplate tpl)
+    {
+        var (ok, err) = await OpsSvc.DeleteTemplateAsync(tpl.Id, await GetActorAsync(), AppRoles.Admin);
+        if (!ok)
+        {
+            Snackbar.Add(err ?? "Không thể xóa Template này.", Severity.Warning);
+            return;
+        }
+        Snackbar.Add($"Đã xóa Template '{tpl.Name}'.", Severity.Success);
+        _templates = await OpsSvc.GetTemplatesAsync();
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private void OpenNewRuleDialog(MonitoringTemplate tpl)
+    {
+        _newRuleTemplateName = tpl.Name;
+        _newRule = new TriggerRule
+        {
+            TemplateId = tpl.Id,
+            MetricKey = MetricKeys.CpuPercent,
+            Operator = ComparisonOperator.GreaterThanOrEqual,
+            WarningThreshold = 80,
+            CriticalThreshold = 95,
+            ConsecutiveBreaches = 3,
+            RecoveryCount = 2,
+            CooldownMinutes = 30,
+            Unit = "%",
+            IsEnabled = true
+        };
+        _showNewRuleDialog = true;
+    }
+
+    private void OnNewRuleMetricChanged(string key)
+    {
+        _newRule.MetricKey = key;
+        _newRule.Unit = key switch
+        {
+            MetricKeys.PingRttMs => "ms",
+            MetricKeys.LinkInMbps or MetricKeys.LinkOutMbps or MetricKeys.NicInMbps or MetricKeys.NicOutMbps => "Mbps",
+            MetricKeys.AgentHeartbeatAgeSec => "s",
+            _ => "%"
+        };
+        if (key == MetricKeys.PingLossPercent)
+        {
+            _newRule.Operator = ComparisonOperator.GreaterThanOrEqual;
+            _newRule.WarningThreshold = 20;
+            _newRule.CriticalThreshold = 100;
+        }
+    }
+
+    private async Task CreateRuleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newRule.Name) || string.IsNullOrWhiteSpace(_newRule.MetricKey))
+        {
+            Snackbar.Add("Vui lòng nhập Tên luật và Chỉ số giám sát.", Severity.Warning);
+            return;
+        }
+        await OpsSvc.SaveTriggerRuleAsync(_newRule, await GetActorAsync(), AppRoles.Admin);
+        _showNewRuleDialog = false;
+        Snackbar.Add($"Đã thêm luật ngưỡng '{_newRule.Name}'.", Severity.Success);
+        _templates = await OpsSvc.GetTemplatesAsync();
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
     private async Task SaveRuleAsync(TriggerRule rule)
     {
         await OpsSvc.SaveTriggerRuleAsync(rule, await GetActorAsync(), AppRoles.Admin);
         Snackbar.Add($"Đã lưu ngưỡng cảnh báo '{rule.Name}'.", Severity.Success);
         _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private async Task DeleteRuleAsync(TriggerRule rule)
+    {
+        var ok = await OpsSvc.DeleteTriggerRuleAsync(rule.Id, await GetActorAsync(), AppRoles.Admin);
+        if (ok)
+        {
+            Snackbar.Add($"Đã xóa luật ngưỡng '{rule.Name}'.", Severity.Info);
+            _templates = await OpsSvc.GetTemplatesAsync();
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
     }
 
     private async Task CreateUserAsync()

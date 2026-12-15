@@ -136,10 +136,9 @@ public sealed class SimulationCollectorService : BackgroundService
                 evalQueue.Add((dev.Id, MetricKeys.PingLossPercent, 0, "%"));
                 evalQueue.Add((dev.Id, MetricKeys.PingRttMs, rtt, "ms"));
 
-                // For Agent devices, skip simulating CPU/RAM/Disk if real SmartCampus.Agent posted within last 45s
+                // For ANY Agent device, skip simulating CPU/RAM/Disk if a real SmartCampus.Agent posted within last 45s
                 var hasFreshRealAgent = dev.LastAgentHeartbeatUtc.HasValue
                     && (now - dev.LastAgentHeartbeatUtc.Value).TotalSeconds < 45
-                    && dev.AssetCode == "SRV-A1-01"
                     && !forcedCpu.ContainsKey(dev.Id)
                     && dev.StatusDetail?.Contains("Agent thực", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -149,18 +148,28 @@ public sealed class SimulationCollectorService : BackgroundService
                         ? spikedCpu
                         : Math.Round((dev.DeviceType == DeviceType.Server ? 24 : 14) + _rng.NextDouble() * 34, 1);
                     var ram = Math.Round((dev.DeviceType == DeviceType.Server ? 46 : 38) + _rng.NextDouble() * 24, 1);
-                    var disk = Math.Round(48 + (dev.Id % 5) * 6 + _rng.NextDouble() * 2, 1);
+                    var diskC = Math.Round(48 + (dev.Id % 5) * 6 + _rng.NextDouble() * 2, 1);
+                    var diskD = Math.Round(32 + (dev.Id % 4) * 8 + _rng.NextDouble() * 2, 1);
+                    var diskMax = Math.Max(diskC, diskD);
+                    var totalC = dev.DeviceType == DeviceType.Server ? 500.0 : 256.0;
+                    var totalD = dev.DeviceType == DeviceType.Server ? 1500.0 : 512.0;
 
                     dev.LastAgentHeartbeatUtc = now;
                     dev.IsAgentStale = false;
 
                     samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = MetricKeys.CpuPercent, Value = cpu, Unit = "%", TimestampUtc = now });
                     samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = MetricKeys.RamPercent, Value = ram, Unit = "%", TimestampUtc = now });
-                    samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = MetricKeys.DiskMaxPercent, Value = disk, Unit = "%", TimestampUtc = now });
+                    samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = MetricKeys.DiskMaxPercent, Value = diskMax, Unit = "%", TimestampUtc = now });
+                    samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = $"{MetricKeys.DiskPrefix}C:", Value = diskC, Unit = "%", TimestampUtc = now });
+                    samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = $"{MetricKeys.DiskFreeGbPrefix}C:", Value = Math.Round(totalC * (100 - diskC) / 100.0, 1), Unit = "GB", TimestampUtc = now });
+                    samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = $"{MetricKeys.DiskTotalGbPrefix}C:", Value = totalC, Unit = "GB", TimestampUtc = now });
+                    samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = $"{MetricKeys.DiskPrefix}D:", Value = diskD, Unit = "%", TimestampUtc = now });
+                    samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = $"{MetricKeys.DiskFreeGbPrefix}D:", Value = Math.Round(totalD * (100 - diskD) / 100.0, 1), Unit = "GB", TimestampUtc = now });
+                    samplesToInsert.Add(new MetricSample { DeviceId = dev.Id, MetricKey = $"{MetricKeys.DiskTotalGbPrefix}D:", Value = totalD, Unit = "GB", TimestampUtc = now });
 
                     evalQueue.Add((dev.Id, MetricKeys.CpuPercent, cpu, "%"));
                     evalQueue.Add((dev.Id, MetricKeys.RamPercent, ram, "%"));
-                    evalQueue.Add((dev.Id, MetricKeys.DiskMaxPercent, disk, "%"));
+                    evalQueue.Add((dev.Id, MetricKeys.DiskMaxPercent, diskMax, "%"));
                 }
             }
 

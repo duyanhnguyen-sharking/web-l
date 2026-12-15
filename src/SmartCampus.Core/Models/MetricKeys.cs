@@ -8,6 +8,8 @@ public static class MetricKeys
     public const string RamPercent = "ram_percent";
     public const string DiskMaxPercent = "disk_max_percent";
     public const string DiskPrefix = "disk_percent:";
+    public const string DiskFreeGbPrefix = "disk_free_gb:";
+    public const string DiskTotalGbPrefix = "disk_total_gb:";
     public const string NicInMbps = "nic_in_mbps";
     public const string NicOutMbps = "nic_out_mbps";
     public const string SnmpUptimeSeconds = "snmp_uptime_seconds";

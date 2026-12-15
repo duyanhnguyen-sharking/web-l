@@ -54,6 +54,10 @@ else
                         Cấp mới Agent Key
                     </MudButton>
                 }
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.DeleteOutline" OnClick="@(() => _showDeleteDeviceDialog = true)">
+                    Xóa / Thanh lý
+                </MudButton>
             </AuthorizeView>
         </div>
     </div>
@@ -122,7 +126,7 @@ else
                             </span>
                         </div>
                         <MudGrid Spacing="3">
-                            <MudItem xs="12" md="7">
+                            <MudItem xs="12" md="4">
                                 <div class="noc-overline mb-1">THÔNG SỐ PHẦN CỨNG</div>
                                 <MudText Typo="Typo.body2">
                                     <strong>@_device.Profile?.Manufacturer @_device.Profile?.Model</strong>
@@ -135,7 +139,50 @@ else
                                     @(_device.Profile?.HardwareSpec ?? "Chưa cập nhật cấu hình chi tiết") · Bảo hành đến: @(_device.Profile?.WarrantyExpiryDate?.ToString("dd/MM/yyyy") ?? "—")
                                 </MudText>
                             </MudItem>
-                            <MudItem xs="12" md="5">
+                            <MudItem xs="12" md="4">
+                                <div class="noc-overline mb-2">CHI TIẾT PHÂN VÙNG Ổ ĐĨA</div>
+                                @{
+                                    var diskPartitions = _latestMetrics
+                                        .Where(kv => kv.Key.StartsWith(MetricKeys.DiskPrefix, StringComparison.OrdinalIgnoreCase))
+                                        .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                                        .ToList();
+                                }
+                                @if (diskPartitions.Count == 0)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        @(_device.MonitoringMode == MonitoringMode.PingAndAgent ? "Chưa có dữ liệu từng phân vùng ổ đĩa." : "Thiết bị không giám sát ổ đĩa.")
+                                    </MudText>
+                                }
+                                else
+                                {
+                                    <div class="d-flex flex-column gap-2">
+                                        @foreach (var dp in diskPartitions)
+                                        {
+                                            var mount = dp.Key[MetricKeys.DiskPrefix.Length..];
+                                            var usedPct = Math.Clamp(dp.Value, 0, 100);
+                                            var hasFree = _latestMetrics.TryGetValue($"{MetricKeys.DiskFreeGbPrefix}{mount}", out var freeGb);
+                                            var hasTotal = _latestMetrics.TryGetValue($"{MetricKeys.DiskTotalGbPrefix}{mount}", out var totalGb);
+                                            var barColor = usedPct >= 90 ? "#EF4444" : usedPct >= 75 ? "#F59E0B" : "#10B981";
+                                            <div>
+                                                <div class="d-flex justify-space-between align-center mb-1" style="font-size:12px;">
+                                                    <span class="font-mono" style="font-weight:600;">Ổ @mount</span>
+                                                    <span class="font-mono">
+                                                        <strong>@usedPct.ToString("0.0")%</strong>
+                                                        @if (hasFree && hasTotal && totalGb > 0)
+                                                        {
+                                                            <span style="opacity:0.75;"> · Trống @freeGb.ToString("0.0") / @totalGb.ToString("0.0") GB</span>
+                                                        }
+                                                    </span>
+                                                </div>
+                                                <div class="noc-meter-track" style="height:7px;">
+                                                    <div class="noc-meter-fill" style="@($"width:{usedPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barColor};")"></div>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </MudItem>
+                            <MudItem xs="12" md="4">
                                 <div class="noc-overline mb-2">DỊCH VỤ AGENT</div>
                                 @{
                                     var agentServices = _latestMetrics
@@ -199,6 +246,64 @@ else
                         }
                     </MudSelect>
                 </MudItem>
+
+                @if (_editDevice.MonitoringMode == MonitoringMode.PingAndSnmp)
+                {
+                    <MudItem xs="12">
+                        <MudDivider Class="my-1" />
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">CẤU HÌNH SNMP (MÃ HÓA BẢO MẬT DATA PROTECTION API)</MudText>
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudSelect T="string" @bind-Value="_editSnmp.Version" Label="Phiên bản SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="!_canEdit">
+                            <MudSelectItem Value="@("2c")">SNMP v2c (Community)</MudSelectItem>
+                            <MudSelectItem Value="@("3")">SNMP v3 (USM AuthPriv)</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudNumericField @bind-Value="_editSnmp.Port" Label="Cổng UDP SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="65535" ReadOnly="!_canEdit" />
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudNumericField @bind-Value="_editSnmpIfIndex" Label="Uplink Interface Index (ifIndex)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" ReadOnly="!_canEdit" />
+                    </MudItem>
+
+                    @if (_editSnmp.Version == "3")
+                    {
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="_editSnmp.Username" Label="SNMPv3 Username" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" />
+                        </MudItem>
+                        <MudItem xs="6" sm="4">
+                            <MudSelect T="string" @bind-Value="_editSnmpAuthProto" Label="Xác thực (AuthProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="!_canEdit">
+                                <MudSelectItem Value="@("None")">None (NoAuth)</MudSelectItem>
+                                <MudSelectItem Value="@("MD5")">MD5</MudSelectItem>
+                                <MudSelectItem Value="@("SHA1")">SHA1</MudSelectItem>
+                                <MudSelectItem Value="@("SHA256")">SHA256</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="6" sm="4">
+                            <MudTextField @bind-Value="_editSnmp.AuthPassword" Label="Auth Password" InputType="InputType.Password"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" Disabled="@(!_canEdit || _editSnmpAuthProto == "None")" />
+                        </MudItem>
+                        <MudItem xs="6" sm="6">
+                            <MudSelect T="string" @bind-Value="_editSnmpPrivProto" Label="Mã hóa (PrivProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                                       Disabled="@(!_canEdit || _editSnmpAuthProto == "None")">
+                                <MudSelectItem Value="@("None")">None (NoPriv)</MudSelectItem>
+                                <MudSelectItem Value="@("DES")">DES</MudSelectItem>
+                                <MudSelectItem Value="@("AES")">AES-128</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="6" sm="6">
+                            <MudTextField @bind-Value="_editSnmp.PrivPassword" Label="Priv Password" InputType="InputType.Password"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" Disabled="@(!_canEdit || _editSnmpAuthProto == "None" || _editSnmpPrivProto == "None")" />
+                        </MudItem>
+                    }
+                    else
+                    {
+                        <MudItem xs="12">
+                            <MudTextField @bind-Value="_editSnmp.Community" Label="SNMP Community (Read-Only)" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" />
+                        </MudItem>
+                    }
+                    <MudItem xs="12"><MudDivider Class="my-1" /></MudItem>
+                }
 
                 <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editProfile.Manufacturer" Label="Hãng sản xuất" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
                 <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editProfile.Model" Label="Model" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" /></MudItem>
@@ -335,12 +440,38 @@ else
     </DialogActions>
 </MudDialog>
 
+<!-- Dialog: Delete or Decommission Device -->
+<MudDialog @bind-Visible="_showDeleteDeviceDialog">
+    <TitleContent><MudText Typo="Typo.h6">Xóa hoặc Thanh lý Thiết bị @_device?.AssetCode</MudText></TitleContent>
+    <DialogContent>
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+            Theo quy trình <strong>QT.VP.03.04</strong>, nếu thiết bị đã phát sinh Phiếu sự cố (BM/04) hoặc cần lưu trữ hồ sơ tài sản, hãy chọn <strong>Chuyển sang Thanh lý</strong> để giữ lại lịch sử kiểm toán.
+        </MudAlert>
+        <MudText Typo="Typo.body2">
+            Thiết bị: <strong>@_device?.AssetCode — @_device?.Name</strong> (@(_device?.IpAddress ?? "N/A")).
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showDeleteDeviceDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Archive" OnClick="DecommissionDeviceAsync">
+            Chuyển sang Thanh lý
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.DeleteForever" OnClick="DeleteDevicePermanentlyAsync">
+            Xóa vĩnh viễn
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     [Parameter] public int Id { get; set; }
 
     private Device? _device;
     private Device _editDevice = new();
     private DeviceProfile _editProfile = new();
+    private SnmpCredentials _editSnmp = new();
+    private string _editSnmpAuthProto = "None";
+    private string _editSnmpPrivProto = "None";
+    private int _editSnmpIfIndex = 1;
     private List<Location> _locations = [];
     private Dictionary<string, double> _latestMetrics = new();
     private string _fullLocationPath = string.Empty;
@@ -354,6 +485,7 @@ else
 
     private bool _showKeyDialog;
     private string _rotatedKey = string.Empty;
+    private bool _showDeleteDeviceDialog;
 
     protected override async Task OnInitializedAsync()
     {
@@ -418,6 +550,16 @@ else
             OriginalValue = p.OriginalValue,
             TechnicalNotes = p.TechnicalNotes
         };
+
+        var decryptedSnmp = DeviceSvc.DecryptSnmpConfig(_device.SnmpConfigEncrypted);
+        _editSnmp = decryptedSnmp ?? new SnmpCredentials { Version = "2c", Port = 161, Community = "public", UplinkInterfaceIndex = 1 };
+        _editSnmp.Version = string.Equals(_editSnmp.Version, "3", StringComparison.OrdinalIgnoreCase) ? "3" : "2c";
+        if (_editSnmp.Port <= 0) _editSnmp.Port = 161;
+        _editSnmpIfIndex = _editSnmp.UplinkInterfaceIndex ?? 1;
+        var rawAuth = (_editSnmp.AuthProtocol ?? "").Trim().ToUpperInvariant();
+        _editSnmpAuthProto = rawAuth switch { "MD5" => "MD5", "SHA" or "SHA1" => "SHA1", "SHA256" => "SHA256", _ => "None" };
+        var rawPriv = (_editSnmp.PrivProtocol ?? "").Trim().ToUpperInvariant();
+        _editSnmpPrivProto = rawPriv switch { "DES" => "DES", "AES" or "AES128" => "AES", _ => "None" };
     }
 
     private async Task OnTabChangedAsync(int idx)
@@ -461,9 +603,70 @@ else
 
     private async Task SaveProfileAsync()
     {
-        await DeviceSvc.SaveDeviceAsync(_editDevice, _editProfile, null, false, _currentUserName, _currentRole);
-        Snackbar.Add("Đã lưu Lý lịch thiết bị BM.VP.03.04/03.", Severity.Success);
+        SnmpCredentials? snmp = null;
+        if (_editDevice.MonitoringMode == MonitoringMode.PingAndSnmp)
+        {
+            if (_editSnmp.Version == "3")
+            {
+                if (string.IsNullOrWhiteSpace(_editSnmp.Username))
+                {
+                    Snackbar.Add("SNMP v3 yêu cầu nhập Username.", Severity.Warning);
+                    return;
+                }
+                if (_editSnmpAuthProto != "None" && string.IsNullOrWhiteSpace(_editSnmp.AuthPassword))
+                {
+                    Snackbar.Add("Vui lòng nhập Auth Password cho SNMP v3 hoặc chọn AuthProtocol = None.", Severity.Warning);
+                    return;
+                }
+                if (_editSnmpAuthProto != "None" && _editSnmpPrivProto != "None" && string.IsNullOrWhiteSpace(_editSnmp.PrivPassword))
+                {
+                    Snackbar.Add("Vui lòng nhập Priv Password cho SNMP v3 hoặc chọn PrivProtocol = None.", Severity.Warning);
+                    return;
+                }
+            }
+
+            snmp = new SnmpCredentials
+            {
+                Version = _editSnmp.Version,
+                Port = _editSnmp.Port > 0 ? _editSnmp.Port : 161,
+                Community = string.IsNullOrWhiteSpace(_editSnmp.Community) ? "public" : _editSnmp.Community.Trim(),
+                Username = _editSnmp.Version == "3" ? _editSnmp.Username?.Trim() : null,
+                AuthProtocol = _editSnmp.Version == "3" && _editSnmpAuthProto != "None" ? _editSnmpAuthProto : null,
+                AuthPassword = _editSnmp.Version == "3" && _editSnmpAuthProto != "None" ? _editSnmp.AuthPassword : null,
+                PrivProtocol = _editSnmp.Version == "3" && _editSnmpAuthProto != "None" && _editSnmpPrivProto != "None" ? _editSnmpPrivProto : null,
+                PrivPassword = _editSnmp.Version == "3" && _editSnmpAuthProto != "None" && _editSnmpPrivProto != "None" ? _editSnmp.PrivPassword : null,
+                UplinkInterfaceIndex = _editSnmpIfIndex
+            };
+        }
+
+        await DeviceSvc.SaveDeviceAsync(_editDevice, _editProfile, snmp, false, _currentUserName, _currentRole);
+        Snackbar.Add("Đã lưu Lý lịch thiết bị BM.VP.03.04/03 & cấu hình giám sát.", Severity.Success);
         await LoadDeviceAsync();
+    }
+
+    private async Task DecommissionDeviceAsync()
+    {
+        if (_device is null) return;
+        _editDevice.AssetStatus = AssetStatus.Decommissioned;
+        await DeviceSvc.SaveDeviceAsync(_editDevice, _editProfile, null, false, _currentUserName, _currentRole);
+        _showDeleteDeviceDialog = false;
+        Snackbar.Add($"Đã chuyển thiết bị {_device.AssetCode} sang trạng thái Thanh lý.", Severity.Info);
+        await LoadDeviceAsync();
+    }
+
+    private async Task DeleteDevicePermanentlyAsync()
+    {
+        if (_device is null) return;
+        var assetCode = _device.AssetCode;
+        var (ok, err) = await DeviceSvc.DeleteDeviceAsync(Id, _currentUserName, _currentRole);
+        _showDeleteDeviceDialog = false;
+        if (!ok)
+        {
+            Snackbar.Add(err ?? "Không thể xóa thiết bị.", Severity.Warning);
+            return;
+        }
+        Snackbar.Add($"Đã xóa thiết bị {assetCode} khỏi hệ thống.", Severity.Success);
+        Nav.NavigateTo("/devices");
     }
 
     private async Task ToggleMaintenanceAsync()

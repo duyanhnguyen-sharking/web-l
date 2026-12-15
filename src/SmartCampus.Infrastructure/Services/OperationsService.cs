@@ -269,11 +269,62 @@ public sealed class OperationsService
             .ToListAsync(ct);
     }
 
+    public async Task<MonitoringTemplate> SaveTemplateAsync(MonitoringTemplate tpl, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        if (tpl.Id == 0)
+        {
+            tpl.Name = tpl.Name.Trim();
+            tpl.Description = tpl.Description?.Trim();
+            tpl.PollingIntervalSeconds = Math.Clamp(tpl.PollingIntervalSeconds, 5, 3600);
+            db.MonitoringTemplates.Add(tpl);
+            await db.SaveChangesAsync(ct);
+            await _audit.LogAsync(actor, role, "CreateMonitoringTemplate", "MonitoringTemplate", tpl.Id.ToString(),
+                $"Tạo mới Template giám sát '{tpl.Name}' (chu kỳ {tpl.PollingIntervalSeconds}s)", ct: ct);
+            return tpl;
+        }
+
+        var existing = await db.MonitoringTemplates.FirstAsync(t => t.Id == tpl.Id, ct);
+        existing.Name = tpl.Name.Trim();
+        existing.Description = tpl.Description?.Trim();
+        existing.TargetDeviceType = tpl.TargetDeviceType;
+        existing.PollingIntervalSeconds = Math.Clamp(tpl.PollingIntervalSeconds, 5, 3600);
+        await db.SaveChangesAsync(ct);
+        await _audit.LogAsync(actor, role, "UpdateMonitoringTemplate", "MonitoringTemplate", existing.Id.ToString(),
+            $"Cập nhật Template giám sát '{existing.Name}'", ct: ct);
+        return existing;
+    }
+
+    public async Task<(bool Ok, string? Error)> DeleteTemplateAsync(int templateId, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        if (await db.Devices.AnyAsync(d => d.TemplateId == templateId, ct))
+            return (false, "Không thể xóa Template đang được gán cho thiết bị. Hãy đổi Template của các thiết bị đó trước.");
+
+        var tpl = await db.MonitoringTemplates
+            .Include(t => t.TriggerRules)
+            .FirstOrDefaultAsync(t => t.Id == templateId, ct);
+        if (tpl is null) return (false, "Không tìm thấy Template.");
+
+        var name = tpl.Name;
+        db.TriggerRules.RemoveRange(tpl.TriggerRules);
+        db.MonitoringTemplates.Remove(tpl);
+        await db.SaveChangesAsync(ct);
+
+        await _audit.LogAsync(actor, role, "DeleteMonitoringTemplate", "MonitoringTemplate", templateId.ToString(),
+            $"Xóa Template giám sát '{name}'", ct: ct);
+        return (true, null);
+    }
+
     public async Task SaveTriggerRuleAsync(TriggerRule rule, string actor, string? role, CancellationToken ct = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        if (rule.Id == 0)
+        var isNew = rule.Id == 0;
+        if (isNew)
         {
+            rule.Name = rule.Name.Trim();
+            rule.MetricKey = rule.MetricKey.Trim();
+            rule.Unit = rule.Unit.Trim();
             db.TriggerRules.Add(rule);
         }
         else
@@ -291,8 +342,22 @@ public sealed class OperationsService
             existing.Unit = rule.Unit;
         }
         await db.SaveChangesAsync(ct);
-        await _audit.LogAsync(actor, role, "SaveTriggerRule", "TriggerRule", rule.Id.ToString(),
-            $"Cập nhật ngưỡng cảnh báo '{rule.Name}' (Warn={rule.WarningThreshold}, Crit={rule.CriticalThreshold})", ct: ct);
+        await _audit.LogAsync(actor, role, isNew ? "CreateTriggerRule" : "SaveTriggerRule", "TriggerRule", rule.Id.ToString(),
+            $"{(isNew ? "Tạo mới" : "Cập nhật")} ngưỡng cảnh báo '{rule.Name}' (Warn={rule.WarningThreshold}, Crit={rule.CriticalThreshold})", ct: ct);
+    }
+
+    public async Task<bool> DeleteTriggerRuleAsync(int ruleId, string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var rule = await db.TriggerRules.FirstOrDefaultAsync(r => r.Id == ruleId, ct);
+        if (rule is null) return false;
+
+        var name = rule.Name;
+        db.TriggerRules.Remove(rule);
+        await db.SaveChangesAsync(ct);
+        await _audit.LogAsync(actor, role, "DeleteTriggerRule", "TriggerRule", ruleId.ToString(),
+            $"Xóa luật ngưỡng cảnh báo '{name}'", ct: ct);
+        return true;
     }
 
     // ---------------- SYSTEM SETTINGS & AUDIT LOGS ----------------

@@ -75,7 +75,7 @@ dotnet test SmartCampusMonitor.sln
    - Toàn bộ nhánh phụ thuộc phía sau (`SW-A2-01`, `SW-A201-01`, `AP-A2-01`, `PC-A201-01..03`, ...) tự động chuyển **Cam nét đứt (`Suppressed`)**.
    - Trang **Cảnh báo (`/alerts`)** gom đúng **1 cảnh báo Root Cause** (và xếp đúng 1 Email tổng hợp nếu SMTP đang bật), cho phép **1-click “Lập phiếu BM/04”**.
 4. Nhấn **“Khôi phục Lab”** để xác nhận toàn bộ sơ đồ chuyển xanh (`Online`) và tự đóng cảnh báo (`Resolved`).
-5. Để chuyển sang giám sát mạng LAN thật (ICMP Ping + SNMP v2c + Agent), vào **Cài đặt (`/settings`)** → tắt công tắc **Lab/Simulation Mode**.
+5. Để chuyển sang giám sát mạng LAN thật (ICMP Ping + SNMP v2c/v3 AuthPriv + LLDP/CDP Discovery + Agent), vào **Cài đặt (`/settings`)** → tắt công tắc **Lab/Simulation Mode**.
 
 ---
 
@@ -85,8 +85,21 @@ dotnet test SmartCampusMonitor.sln
   ```powershell
   .\scripts\install-web.ps1 -ListenUrl "http://0.0.0.0:5080" -ConnectionString "Server=.\SQLEXPRESS;Database=SmartCampusMonitor;Trusted_Connection=True;TrustServerCertificate=True;"
   ```
-- **Cài đặt Agent trên từng máy chủ / máy phòng máy:**
-  ```powershell
-  .\scripts\install-agent.ps1 -ServerUrl "http://<IP-MAY-CHU>:5080" -ApiKey "<API-KEY-CAP-TU-WEB>"
-  ```
+- **Triển khai `SmartCampus.Agent` sang các máy chủ / máy trạm khác (KHÔNG cần mã nguồn hay .NET SDK trên máy đích):**
+  1. **Trên máy quản trị (đóng gói 1 lần thành file `.exe` độc lập):**
+     ```powershell
+     .\scripts\build-agent-package.ps1 -Runtime win-x64
+     # Hoặc cho máy chủ Linux:
+     .\scripts\build-agent-package.ps1 -Runtime linux-x64
+     ```
+     Gói hoàn chỉnh xuất ra tại `publish\agent-win-x64\` gồm `SmartCampus.Agent.exe`, `install-agent.ps1`, `uninstall-agent.ps1`.
+  2. **Trên trang Web NOC:** Vào **Thiết bị (`/devices`)** → thêm máy chủ với chế độ `PingAndAgent` (hoặc mở chi tiết thiết bị → **Cấp mới Agent Key**) để lấy `X-Api-Key`.
+  3. **Trên từng máy Windows đích (copy thư mục `agent-win-x64`, mở PowerShell Administrator):**
+     ```powershell
+     .\install-agent.ps1 -ServerUrl "http://<IP-MAY-CHU>:5080" -ApiKey "<API-KEY-CAP-TU-WEB>" -MonitoredServices @("MSSQLSERVER","W3SVC")
+     ```
+  4. **Gỡ cài đặt Agent trên máy đích:**
+     ```powershell
+     .\uninstall-agent.ps1
+     ```
 

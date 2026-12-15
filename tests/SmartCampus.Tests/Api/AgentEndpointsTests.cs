@@ -109,6 +109,9 @@ public class AgentEndpointsTests
         var samples = await db.MetricSamples.Where(s => s.DeviceId == deviceId).ToListAsync();
         samples.Should().Contain(s => s.MetricKey == MetricKeys.CpuPercent && Math.Abs(s.Value - 42.5) < 0.01);
         samples.Should().Contain(s => s.MetricKey == MetricKeys.DiskMaxPercent && Math.Abs(s.Value - 58.2) < 0.01);
+        samples.Should().Contain(s => s.MetricKey == "disk_percent:C:" && Math.Abs(s.Value - 58.2) < 0.01);
+        samples.Should().Contain(s => s.MetricKey == "disk_free_gb:C:" && Math.Abs(s.Value - 120) < 0.01);
+        samples.Should().Contain(s => s.MetricKey == "disk_total_gb:C:" && Math.Abs(s.Value - 250) < 0.01);
         samples.Should().Contain(s => s.MetricKey == "service_status:MSSQLSERVER" && Math.Abs(s.Value - 1) < 0.01);
 
         var updatedDev = await db.Devices.SingleAsync(d => d.Id == deviceId);
