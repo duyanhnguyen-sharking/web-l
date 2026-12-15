@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SmartCampus.Core.Entities;
@@ -423,6 +424,74 @@ public sealed class OperationsService
         }
         await db.SaveChangesAsync(ct);
         await _audit.LogAsync(actor, role, "UpdateSetting", "SystemSetting", key, $"Cập nhật {key} = {value}", ct: ct);
+    }
+
+    public async Task<string> GetOrCreateEnrollmentTokenAsync(string actor = "system", CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var s = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == SettingKeys.AgentEnrollmentToken, ct);
+        if (s is not null)
+        {
+            var decrypted = s.IsEncrypted ? _protector.Unprotect(s.Value) : s.Value;
+            if (!string.IsNullOrWhiteSpace(decrypted))
+                return decrypted;
+        }
+
+        var token = $"scm_enroll_{Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()}";
+        var encrypted = _protector.Protect(token);
+        if (s is null)
+        {
+            db.SystemSettings.Add(new SystemSetting
+            {
+                Key = SettingKeys.AgentEnrollmentToken,
+                Value = encrypted,
+                IsEncrypted = true,
+                Description = "Mã tự động đăng ký SmartCampus.Agent (mã hóa bảo mật)",
+                UpdatedBy = actor,
+                UpdatedUtc = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            s.Value = encrypted;
+            s.IsEncrypted = true;
+            s.UpdatedBy = actor;
+            s.UpdatedUtc = DateTime.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
+        return token;
+    }
+
+    public async Task<string> RotateEnrollmentTokenAsync(string actor, string? role, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var token = $"scm_enroll_{Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()}";
+        var encrypted = _protector.Protect(token);
+
+        var s = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == SettingKeys.AgentEnrollmentToken, ct);
+        if (s is null)
+        {
+            db.SystemSettings.Add(new SystemSetting
+            {
+                Key = SettingKeys.AgentEnrollmentToken,
+                Value = encrypted,
+                IsEncrypted = true,
+                Description = "Mã tự động đăng ký SmartCampus.Agent (mã hóa bảo mật)",
+                UpdatedBy = actor,
+                UpdatedUtc = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            s.Value = encrypted;
+            s.IsEncrypted = true;
+            s.UpdatedBy = actor;
+            s.UpdatedUtc = DateTime.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
+        await _audit.LogAsync(actor, role, "RotateEnrollmentToken", "SystemSetting", SettingKeys.AgentEnrollmentToken,
+            "Cấp mới mã tự động đăng ký Agent (Enrollment Token)", ct: ct);
+        return token;
     }
 
     public async Task<List<AuditLog>> GetAuditLogsAsync(int maxRows = 150, CancellationToken ct = default)

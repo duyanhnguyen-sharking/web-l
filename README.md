@@ -85,21 +85,19 @@ dotnet test SmartCampusMonitor.sln
   ```powershell
   .\scripts\install-web.ps1 -ListenUrl "http://0.0.0.0:5080" -ConnectionString "Server=.\SQLEXPRESS;Database=SmartCampusMonitor;Trusted_Connection=True;TrustServerCertificate=True;"
   ```
-- **Triển khai `SmartCampus.Agent` sang các máy chủ / máy trạm khác (KHÔNG cần mã nguồn hay .NET SDK trên máy đích):**
-  1. **Trên máy quản trị (đóng gói 1 lần thành file `.exe` độc lập):**
+- **Triển khai `SmartCampus.Agent` bằng đúng 1 file `.exe` duy nhất (1-Click Self-Install + Auto-Enrollment + Self-Update SHA-256):**
+  1. **Trên máy quản trị (tạo gói mẫu 1 lần — tự động đưa vào máy chủ Web):**
      ```powershell
      .\scripts\build-agent-package.ps1 -Runtime win-x64
-     # Hoặc cho máy chủ Linux:
-     .\scripts\build-agent-package.ps1 -Runtime linux-x64
      ```
-     Gói hoàn chỉnh xuất ra tại `publish\agent-win-x64\` gồm `SmartCampus.Agent.exe`, `install-agent.ps1`, `uninstall-agent.ps1`.
-  2. **Trên trang Web NOC:** Vào **Thiết bị (`/devices`)** → thêm máy chủ với chế độ `PingAndAgent` (hoặc mở chi tiết thiết bị → **Cấp mới Agent Key**) để lấy `X-Api-Key`.
-  3. **Trên từng máy Windows đích (copy thư mục `agent-win-x64`, mở PowerShell Administrator):**
-     ```powershell
-     .\install-agent.ps1 -ServerUrl "http://<IP-MAY-CHU>:5080" -ApiKey "<API-KEY-CAP-TU-WEB>" -MonitoredServices @("MSSQLSERVER","W3SVC")
-     ```
-  4. **Gỡ cài đặt Agent trên máy đích:**
-     ```powershell
-     .\uninstall-agent.ps1
-     ```
+     Lệnh này tự tạo file đơn độc lập tại `src\SmartCampus.Web\App_Data\agent-templates\SmartCampus.Agent.win-x64.exe` (và bản sao kèm script tại `publish\agent-win-x64\`).
+  2. **Cách A — Cài hàng loạt cho nhiều máy bằng 1 file `.exe` Tự đăng ký (Khuyến nghị):**
+     - Trên trang Web NOC → **Thiết bị (`/devices`)** → nhấn **“Tải Agent tự đăng ký (.exe)”** (chọn Vị trí mặc định, Loại thiết bị, URL máy chủ NOC).
+     - Copy đúng **1 file `SmartCampus-Agent-AutoEnroll-*.exe`** sang các máy đích và **nhấp đúp** (hoặc chạy `SmartCampus-Agent-AutoEnroll-A201.exe /silent` qua Active Directory GPO).
+     - Agent tự xin quyền UAC → tự gọi `/api/agent/enroll` đăng ký thiết bị & lấy `X-Api-Key` riêng → tự cài vào `C:\Program Files\SmartCampusAgent` → tự khởi chạy Windows Service `SmartCampusMonitorAgent`.
+  3. **Cách B — Tải 1 file `.exe` gắn sẵn khóa cho 1 máy cụ thể:**
+     - Mở chi tiết thiết bị ở `/devices/{id}` (chế độ `PingAndAgent`) → nhấn **“Tải Agent (.exe)”** → copy sang máy đích và nhấp đúp.
+  4. **Tự động cập nhật (Self-Update) & Gỡ bỏ:**
+     - Khi có phiên bản `SmartCampus.Agent` mới (`<Version>` cao hơn), chỉ cần chạy lại `.\scripts\build-agent-package.ps1` trên máy chủ Web — toàn bộ Agent đang chạy sẽ tự kiểm tra `/api/agent/version`, tải binary, xác thực khớp **SHA-256** và tự nâng cấp dịch vụ.
+     - Gỡ cài đặt trên máy đích: chạy `"C:\Program Files\SmartCampusAgent\SmartCampus.Agent.exe" --uninstall` hoặc `.\uninstall-agent.ps1`.
 

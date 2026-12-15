@@ -11,7 +11,8 @@ param(
     [ValidateSet("win-x64", "win-arm64", "linux-x64", "linux-arm64")]
     [string]$Runtime = "win-x64",
     [string]$OutputDir = "",
-    [switch]$FrameworkDependent
+    [switch]$FrameworkDependent,
+    [switch]$SkipWebStage
 )
 
 $ErrorActionPreference = "Stop"
@@ -56,6 +57,14 @@ Write-Host "2. Sao chép kịch bản cài đặt vào gói triển khai..." -Fo
 if ($Runtime -like "win-*") {
     Copy-Item -Path (Join-Path $PSScriptRoot "install-agent.ps1") -Destination $OutputDir -Force
     Copy-Item -Path (Join-Path $PSScriptRoot "uninstall-agent.ps1") -Destination $OutputDir -Force
+
+    if ($Runtime -eq "win-x64" -and -not $SkipWebStage) {
+        $webTemplateDir = Join-Path $repoRoot "src\SmartCampus.Web\App_Data\agent-templates"
+        New-Item -ItemType Directory -Path $webTemplateDir -Force | Out-Null
+        $stagedPath = Join-Path $webTemplateDir "SmartCampus.Agent.win-x64.exe"
+        Copy-Item -Path (Join-Path $OutputDir "SmartCampus.Agent.exe") -Destination $stagedPath -Force
+        Write-Host "   Đã đồng bộ gói mẫu cho Web 1-click download: $stagedPath" -ForegroundColor Green
+    }
 
     $readmeText = @"
 SMART CAMPUS MONITOR AGENT — GOI CAI DAT DOC LAP ($Runtime)

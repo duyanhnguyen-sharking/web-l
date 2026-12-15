@@ -8,5 +8,6 @@ public sealed class AgentOptions
     public string ApiKey { get; set; } = string.Empty;
     public int IntervalSeconds { get; set; } = 20;
     public List<string> MonitoredServices { get; set; } = [];
+    public bool AutoUpdateEnabled { get; set; } = true;
+    public int UpdateCheckIntervalMinutes { get; set; } = 30;
 }
-

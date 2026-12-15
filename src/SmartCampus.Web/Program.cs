@@ -11,6 +11,7 @@ using SmartCampus.Infrastructure;
 using SmartCampus.Infrastructure.Data;
 using SmartCampus.Web.Components;
 using SmartCampus.Web.Endpoints;
+using SmartCampus.Web.Services;
 using SmartCampus.Web.Theme;
 
 QuestPDF.Settings.License = LicenseType.Community;
@@ -81,6 +82,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 // Blazor Interactive Server + MudBlazor
+builder.Services.AddSingleton<AgentPackageService>();
 builder.Services.AddMudServices();
 builder.Services.AddScoped<UiThemeState>();
 builder.Services.AddRazorComponents()

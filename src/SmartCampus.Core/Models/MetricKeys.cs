@@ -46,5 +46,7 @@ public static class SettingKeys
     public const string HourlyRetentionDays = "Retention.HourlyDays";
     public const string OrganizationName = "Organization.Name";
     public const string DepartmentName = "Organization.Department";
+    public const string AgentEnrollmentToken = "Agent.EnrollmentToken";
+    public const string AgentServerPublicUrl = "Agent.ServerPublicUrl";
 }
 

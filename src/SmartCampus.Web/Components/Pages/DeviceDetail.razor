@@ -1,8 +1,10 @@
 @page "/devices/{Id:int}"
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
+@using SmartCampus.Web.Services
 @inject DeviceAssetService DeviceSvc
 @inject LocationService LocationSvc
 @inject OperationsService OpsSvc
+@inject AgentPackageService AgentPkgSvc
 @inject UiThemeState ThemeState
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
@@ -51,6 +53,10 @@ else
                 </MudButton>
                 @if (_device.MonitoringMode == MonitoringMode.PingAndAgent)
                 {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                               StartIcon="@Icons.Material.Outlined.Download" OnClick="OpenDownloadAgentDialogAsync">
+                        Tải Agent (.exe)
+                    </MudButton>
                     <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                                StartIcon="@Icons.Material.Outlined.Key" OnClick="RotateAgentKeyAsync">
                         Cấp mới Agent Key
@@ -464,6 +470,44 @@ else
     </DialogActions>
 </MudDialog>
 
+<!-- Dialog: 1-Click Download Device-Bound Agent EXE -->
+<MudDialog @bind-Visible="_showDownloadAgentDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Tải bộ cài SmartCampus.Agent cho @_device?.AssetCode</MudText></TitleContent>
+    <DialogContent>
+        @if (_agentPkgInfo is null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                Máy chủ chưa có gói mẫu <code>SmartCampus.Agent.win-x64.exe</code>. Hãy chạy lệnh <code>.\scripts\build-agent-package.ps1</code> trên máy quản trị để tạo gói trước.
+            </MudAlert>
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Khi tải, hệ thống sẽ tự cấp mới <strong>API Key riêng</strong> và nhúng sẵn vào file <code>SmartCampus-Agent-@(_device?.AssetCode).exe</code> (v@_agentPkgInfo.Version). Trên máy đích chỉ cần nhấp đúp chạy file này.
+            </MudAlert>
+        }
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_dlAgentServerUrl" Label="URL máy chủ NOC (máy đích gọi tới)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              HelperText="Nên dùng IP LAN hoặc tên miền nội bộ của máy chủ Web" />
+            </MudItem>
+            <MudItem xs="8">
+                <MudTextField @bind-Value="_dlAgentServices" Label="Dịch vụ Windows giám sát (cách nhau dấu phẩy)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="4">
+                <MudNumericField @bind-Value="_dlAgentInterval" Label="Chu kỳ (giây)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="5" Max="300" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showDownloadAgentDialog = false)">Đóng</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Download"
+                   Disabled="@(_agentPkgInfo is null)" OnClick="DownloadDeviceAgentExeAsync">
+            Tải 1 file .exe
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     [Parameter] public int Id { get; set; }
 
@@ -488,6 +532,12 @@ else
     private bool _showKeyDialog;
     private string _rotatedKey = string.Empty;
     private bool _showDeleteDeviceDialog;
+
+    private bool _showDownloadAgentDialog;
+    private AgentVersionInfo? _agentPkgInfo;
+    private string _dlAgentServerUrl = "";
+    private string _dlAgentServices = "MSSQLSERVER";
+    private int _dlAgentInterval = 20;
 
     protected override async Task OnInitializedAsync()
     {
@@ -684,6 +734,29 @@ else
     {
         _rotatedKey = await DeviceSvc.RotateAgentKeyAsync(Id, _currentUserName, _currentRole);
         _showKeyDialog = true;
+    }
+
+    private async Task OpenDownloadAgentDialogAsync()
+    {
+        _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
+        var configuredUrl = await OpsSvc.GetSettingAsync(SettingKeys.AgentServerPublicUrl, "");
+        _dlAgentServerUrl = string.IsNullOrWhiteSpace(configuredUrl) ? Nav.BaseUri.TrimEnd('/') : configuredUrl;
+        _dlAgentServices = "MSSQLSERVER";
+        _dlAgentInterval = 20;
+        _showDownloadAgentDialog = true;
+    }
+
+    private async Task DownloadDeviceAgentExeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_dlAgentServerUrl))
+        {
+            Snackbar.Add("Vui lòng nhập URL máy chủ NOC.", Severity.Warning);
+            return;
+        }
+        var url = $"/api/agent/installer/device/{Id}?serverUrl={Uri.EscapeDataString(_dlAgentServerUrl.Trim())}&intervalSeconds={Math.Clamp(_dlAgentInterval, 5, 300)}&services={Uri.EscapeDataString(_dlAgentServices.Trim())}";
+        _showDownloadAgentDialog = false;
+        await JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", url);
+        Snackbar.Add($"Đang tải bộ cài 1-file Agent cho {_device?.AssetCode}.", Severity.Info);
     }
 
     private async Task SaveMaintenanceAsync()

@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using Microsoft.Extensions.Options;
 using SmartCampus.Agent.Collectors;
+using SmartCampus.Agent.Services;
 
 namespace SmartCampus.Agent;
 
@@ -8,17 +9,20 @@ public sealed class Worker : BackgroundService
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly SystemMetricsCollector _collector;
+    private readonly AgentSelfUpdater _selfUpdater;
     private readonly IOptions<AgentOptions> _options;
     private readonly ILogger<Worker> _logger;
 
     public Worker(
         IHttpClientFactory httpClientFactory,
         SystemMetricsCollector collector,
+        AgentSelfUpdater selfUpdater,
         IOptions<AgentOptions> options,
         ILogger<Worker> logger)
     {
         _httpClientFactory = httpClientFactory;
         _collector = collector;
+        _selfUpdater = selfUpdater;
         _options = options;
         _logger = logger;
     }
@@ -27,9 +31,11 @@ public sealed class Worker : BackgroundService
     {
         var opts = _options.Value;
         var interval = TimeSpan.FromSeconds(Math.Clamp(opts.IntervalSeconds, 5, 300));
+        var updateCheckPeriod = TimeSpan.FromMinutes(Math.Clamp(opts.UpdateCheckIntervalMinutes, 5, 1440));
+        var nextUpdateCheckUtc = DateTime.UtcNow.AddMinutes(2);
 
-        _logger.LogInformation("SmartCampus.Agent khởi động — Máy chủ đích: {Url}, Chu kỳ: {Sec}s",
-            opts.ServerUrl, interval.TotalSeconds);
+        _logger.LogInformation("SmartCampus.Agent khởi động — Máy chủ đích: {Url}, Chu kỳ: {Sec}s, AutoUpdate: {AutoUpd}",
+            opts.ServerUrl, interval.TotalSeconds, opts.AutoUpdateEnabled);
 
         // Wait 1 second so initial Windows CPU counter baseline stabilizes
         await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
@@ -65,6 +71,13 @@ public sealed class Worker : BackgroundService
                     {
                         var body = await resp.Content.ReadAsStringAsync(stoppingToken);
                         _logger.LogWarning("Máy chủ từ chối metric (HTTP {Code}): {Body}", (int)resp.StatusCode, body);
+                    }
+
+                    if (opts.AutoUpdateEnabled && DateTime.UtcNow >= nextUpdateCheckUtc)
+                    {
+                        nextUpdateCheckUtc = DateTime.UtcNow.Add(updateCheckPeriod);
+                        if (await _selfUpdater.CheckAndApplyUpdateIfAvailableAsync(opts, stoppingToken))
+                            break;
                     }
                 }
             }

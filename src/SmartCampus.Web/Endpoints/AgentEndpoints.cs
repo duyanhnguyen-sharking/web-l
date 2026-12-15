@@ -1,10 +1,17 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using SmartCampus.Core.Engines;
 using SmartCampus.Core.Entities;
 using SmartCampus.Core.Enums;
 using SmartCampus.Core.Interfaces;
 using SmartCampus.Core.Models;
+using SmartCampus.Core.Security;
 using SmartCampus.Infrastructure.Data;
+using SmartCampus.Infrastructure.Services;
+using SmartCampus.Web.Services;
 
 namespace SmartCampus.Web.Endpoints;
 
@@ -19,6 +26,16 @@ public static class AgentEndpoints
 
         group.MapPost("/metrics", HandleMetricsAsync);
         group.MapPost("/heartbeat", HandleHeartbeatAsync);
+        group.MapPost("/enroll", HandleEnrollAsync);
+        group.MapGet("/version", HandleVersionAsync);
+        group.MapGet("/binary/win-x64", HandleDownloadBinaryAsync);
+
+        // Operator-authenticated 1-click customized .exe installer downloads
+        var installerGroup = app.MapGroup("/api/agent/installer")
+            .RequireAuthorization(AppPolicies.Operator);
+
+        installerGroup.MapGet("/device/{deviceId:int}", HandleDownloadDeviceInstallerAsync);
+        installerGroup.MapGet("/enroll", HandleDownloadEnrollInstallerAsync);
 
         return app;
     }
@@ -179,6 +196,344 @@ public static class AgentEndpoints
 
         return Results.Ok(new { ok = true, assetCode = device.AssetCode, serverTimeUtc = now });
     }
+
+    private static async Task<IResult> HandleEnrollAsync(
+        HttpContext httpContext,
+        AgentEnrollRequest? req,
+        IDbContextFactory<AppDbContext> dbFactory,
+        OperationsService opsSvc,
+        IApiKeyHasher apiKeyHasher,
+        IAuditService audit,
+        IMonitoringEventBus eventBus,
+        CancellationToken ct)
+    {
+        if (req is null || string.IsNullOrWhiteSpace(req.EnrollmentToken) || string.IsNullOrWhiteSpace(req.Hostname))
+            return Results.BadRequest(new { error = "Thiếu EnrollmentToken hoặc Hostname." });
+
+        var expectedToken = await opsSvc.GetOrCreateEnrollmentTokenAsync("system", ct);
+        var providedBytes = Encoding.UTF8.GetBytes(req.EnrollmentToken.Trim());
+        var expectedBytes = Encoding.UTF8.GetBytes(expectedToken);
+        if (providedBytes.Length != expectedBytes.Length || !CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes))
+            return Results.Unauthorized();
+
+        var hostname = req.Hostname.Trim();
+        var normalizedMac = string.IsNullOrWhiteSpace(req.MacAddress) ? null : req.MacAddress.Trim().ToUpperInvariant();
+        var ipAddress = string.IsNullOrWhiteSpace(req.IpAddress)
+            ? httpContext.Connection.RemoteIpAddress?.MapToIPv4().ToString()
+            : req.IpAddress.Trim();
+
+        var plainKey = apiKeyHasher.GeneratePlainKey();
+        var keyHash = apiKeyHasher.ComputeSha256(plainKey);
+        var now = DateTime.UtcNow;
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        Device? existing = null;
+        if (!string.IsNullOrWhiteSpace(normalizedMac))
+        {
+            existing = await db.Devices
+                .Include(d => d.Profile)
+                .FirstOrDefaultAsync(d => d.AssetStatus != AssetStatus.Decommissioned
+                                       && d.MacAddress != null
+                                       && d.MacAddress.ToUpper() == normalizedMac, ct);
+        }
+
+        if (existing is null)
+        {
+            existing = await db.Devices
+                .Include(d => d.Profile)
+                .FirstOrDefaultAsync(d => d.AssetStatus != AssetStatus.Decommissioned
+                                       && (d.Name == hostname || (!string.IsNullOrWhiteSpace(ipAddress) && d.IpAddress == ipAddress)), ct);
+        }
+
+        if (existing is not null)
+        {
+            existing.MonitoringMode = MonitoringMode.PingAndAgent;
+            existing.AgentKeyHash = keyHash;
+            if (!string.IsNullOrWhiteSpace(ipAddress)) existing.IpAddress = ipAddress;
+            if (!string.IsNullOrWhiteSpace(normalizedMac)) existing.MacAddress = normalizedMac;
+            existing.OperationalStatus = OperationalStatus.Online;
+            existing.StatusDetail = $"Agent tự đăng ký lại ({hostname})";
+            existing.LastAgentHeartbeatUtc = now;
+            existing.LastSeenUtc = now;
+            existing.IsAgentStale = false;
+            existing.UpdatedUtc = now;
+
+            existing.Profile ??= new DeviceProfile { DeviceId = existing.Id };
+            if (!string.IsNullOrWhiteSpace(req.OsVersion)) existing.Profile.OsOrFirmware = req.OsVersion.Trim();
+            if (!string.IsNullOrWhiteSpace(req.HardwareSpec) && string.IsNullOrWhiteSpace(existing.Profile.HardwareSpec))
+                existing.Profile.HardwareSpec = req.HardwareSpec.Trim();
+
+            await db.SaveChangesAsync(ct);
+            await audit.LogAsync("agent-enroll", "System", "ReEnrollAgent", "Device", existing.Id.ToString(),
+                $"Agent tự đăng ký lại cho thiết bị {existing.AssetCode} ({hostname}, {ipAddress})", ipAddress, ct);
+            eventBus.Publish(new MonitoringUpdateEvent("Topology", DeviceId: existing.Id));
+
+            return Results.Ok(new AgentEnrollResponse
+            {
+                DeviceId = existing.Id,
+                AssetCode = existing.AssetCode,
+                ApiKey = plainKey,
+                IsNewDevice = false
+            });
+        }
+
+        // Create a brand new device with official PL.VP.03.04/01 asset code
+        Location? targetLoc = null;
+        if (req.LocationId.HasValue)
+            targetLoc = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Id == req.LocationId.Value, ct);
+        targetLoc ??= await db.Locations.AsNoTracking()
+            .OrderByDescending(l => l.Type)
+            .ThenBy(l => l.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (targetLoc is null)
+        {
+            targetLoc = new Location { Code = "LAN", Name = "Mạng nội bộ", Type = LocationType.Room };
+            db.Locations.Add(targetLoc);
+            await db.SaveChangesAsync(ct);
+        }
+
+        var existingCodes = await db.Devices.AsNoTracking().Select(d => d.AssetCode).ToListAsync(ct);
+        var assetCode = AssetCodeGenerator.SuggestNext(req.DeviceType, targetLoc.Code, existingCodes);
+
+        var template = await db.MonitoringTemplates.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.TargetDeviceType == req.DeviceType, ct)
+            ?? await db.MonitoringTemplates.AsNoTracking().FirstOrDefaultAsync(ct);
+
+        var count = existingCodes.Count;
+        var newDevice = new Device
+        {
+            AssetCode = assetCode,
+            Name = hostname,
+            DeviceType = req.DeviceType,
+            LocationId = targetLoc.Id,
+            IpAddress = ipAddress,
+            MacAddress = normalizedMac,
+            MonitoringMode = MonitoringMode.PingAndAgent,
+            TemplateId = template?.Id,
+            AgentKeyHash = keyHash,
+            OperationalStatus = OperationalStatus.Online,
+            AssetStatus = AssetStatus.InUse,
+            StatusDetail = $"Agent tự đăng ký ({hostname})",
+            LastAgentHeartbeatUtc = now,
+            LastSeenUtc = now,
+            IsAgentStale = false,
+            PosX = 160 + (count % 5) * 180,
+            PosY = 480 + (count / 5) * 120,
+            CreatedUtc = now,
+            UpdatedUtc = now,
+            Profile = new DeviceProfile
+            {
+                OsOrFirmware = req.OsVersion?.Trim(),
+                HardwareSpec = req.HardwareSpec?.Trim(),
+                HandoverDate = DateTime.Today,
+                TechnicalNotes = "Tự động đăng ký bởi SmartCampus.Agent (1-click installer)."
+            }
+        };
+
+        db.Devices.Add(newDevice);
+        await db.SaveChangesAsync(ct);
+
+        await audit.LogAsync("agent-enroll", "System", "AutoEnrollAgent", "Device", newDevice.Id.ToString(),
+            $"Agent tự động tạo thiết bị {newDevice.AssetCode} — {hostname} ({ipAddress}) tại {targetLoc.Code}", ipAddress, ct);
+        eventBus.Publish(new MonitoringUpdateEvent("Topology", DeviceId: newDevice.Id));
+
+        return Results.Ok(new AgentEnrollResponse
+        {
+            DeviceId = newDevice.Id,
+            AssetCode = newDevice.AssetCode,
+            ApiKey = plainKey,
+            IsNewDevice = true
+        });
+    }
+
+    private static async Task<IResult> HandleVersionAsync(
+        HttpContext httpContext,
+        IDbContextFactory<AppDbContext> dbFactory,
+        IApiKeyHasher apiKeyHasher,
+        AgentPackageService packageSvc,
+        CancellationToken ct)
+    {
+        var (device, authError) = await AuthenticateAgentAsync(httpContext, dbFactory, apiKeyHasher, ct);
+        if (authError is not null || device is null)
+            return authError!;
+
+        var info = packageSvc.GetVersionInfo();
+        if (info is null)
+            return Results.NotFound(new { error = "Máy chủ chưa có gói SmartCampus.Agent.win-x64.exe." });
+
+        return Results.Ok(info);
+    }
+
+    private static async Task<IResult> HandleDownloadBinaryAsync(
+        HttpContext httpContext,
+        IDbContextFactory<AppDbContext> dbFactory,
+        IApiKeyHasher apiKeyHasher,
+        AgentPackageService packageSvc,
+        CancellationToken ct)
+    {
+        var (device, authError) = await AuthenticateAgentAsync(httpContext, dbFactory, apiKeyHasher, ct);
+        if (authError is not null || device is null)
+            return authError!;
+
+        var info = packageSvc.GetVersionInfo();
+        if (info is null)
+            return Results.NotFound(new { error = "Máy chủ chưa có gói SmartCampus.Agent.win-x64.exe." });
+
+        httpContext.Response.ContentType = "application/octet-stream";
+        httpContext.Response.Headers["X-Agent-Version"] = info.Version;
+        httpContext.Response.Headers["X-Agent-Sha256"] = info.Sha256;
+        httpContext.Response.ContentLength = info.SizeBytes;
+        httpContext.Response.Headers.ContentDisposition = "attachment; filename=\"SmartCampus.Agent.exe\"";
+
+        await packageSvc.StreamBaseExecutableAsync(httpContext.Response.Body, ct);
+        return Results.Empty;
+    }
+
+    private static async Task<IResult> HandleDownloadDeviceInstallerAsync(
+        int deviceId,
+        string? serverUrl,
+        int? intervalSeconds,
+        string? services,
+        HttpContext httpContext,
+        DeviceAssetService deviceSvc,
+        OperationsService opsSvc,
+        AgentPackageService packageSvc,
+        IAuditService audit,
+        CancellationToken ct)
+    {
+        var detail = await deviceSvc.GetDeviceDetailAsync(deviceId, ct);
+        if (detail is null)
+            return Results.NotFound(new { error = $"Không tìm thấy thiết bị #{deviceId}." });
+
+        if (packageSvc.ResolveTemplatePath() is null)
+        {
+            return Results.NotFound(new
+            {
+                error = "Chưa có file mẫu SmartCampus.Agent.win-x64.exe trên máy chủ. Hãy chạy lệnh '.\\scripts\\build-agent-package.ps1' để tạo gói Agent trước."
+            });
+        }
+
+        var actor = httpContext.User.Identity?.Name ?? "qtm";
+        var role = GetRole(httpContext.User);
+        var freshKey = await deviceSvc.RotateAgentKeyAsync(deviceId, actor, role, ct);
+        var effectiveUrl = await ResolvePublicServerUrlAsync(serverUrl, httpContext, opsSvc, ct);
+
+        var cfg = new AgentEmbeddedConfig
+        {
+            ServerUrl = effectiveUrl,
+            ApiKey = freshKey,
+            IntervalSeconds = Math.Clamp(intervalSeconds ?? 20, 5, 300),
+            MonitoredServices = ParseServiceList(services),
+            AutoUpdateEnabled = true
+        };
+
+        var safeCode = SanitizeFileToken(detail.AssetCode);
+        var fileName = $"SmartCampus-Agent-{safeCode}.exe";
+
+        await audit.LogAsync(actor, role, "DownloadDeviceAgentExe", "Device", deviceId.ToString(),
+            $"Tải bộ cài 1-file {fileName} (ServerUrl={effectiveUrl})", ct: ct);
+
+        httpContext.Response.ContentType = "application/octet-stream";
+        httpContext.Response.ContentLength = packageSvc.GetConfiguredContentLength(cfg);
+        httpContext.Response.Headers.ContentDisposition = $"attachment; filename=\"{fileName}\"";
+
+        await packageSvc.StreamConfiguredInstallerAsync(httpContext.Response.Body, cfg, ct);
+        return Results.Empty;
+    }
+
+    private static async Task<IResult> HandleDownloadEnrollInstallerAsync(
+        int? locationId,
+        DeviceType? deviceType,
+        string? serverUrl,
+        int? intervalSeconds,
+        string? services,
+        HttpContext httpContext,
+        LocationService locSvc,
+        OperationsService opsSvc,
+        AgentPackageService packageSvc,
+        IAuditService audit,
+        CancellationToken ct)
+    {
+        if (packageSvc.ResolveTemplatePath() is null)
+        {
+            return Results.NotFound(new
+            {
+                error = "Chưa có file mẫu SmartCampus.Agent.win-x64.exe trên máy chủ. Hãy chạy lệnh '.\\scripts\\build-agent-package.ps1' để tạo gói Agent trước."
+            });
+        }
+
+        var actor = httpContext.User.Identity?.Name ?? "qtm";
+        var role = GetRole(httpContext.User);
+        var token = await opsSvc.GetOrCreateEnrollmentTokenAsync(actor, ct);
+        var effectiveUrl = await ResolvePublicServerUrlAsync(serverUrl, httpContext, opsSvc, ct);
+
+        var locCode = "LAN";
+        if (locationId.HasValue)
+        {
+            var allLocs = await locSvc.GetAllAsync(ct);
+            var matched = allLocs.FirstOrDefault(l => l.Id == locationId.Value);
+            if (matched is not null) locCode = SanitizeFileToken(matched.Code);
+        }
+
+        var cfg = new AgentEmbeddedConfig
+        {
+            ServerUrl = effectiveUrl,
+            EnrollmentToken = token,
+            LocationId = locationId,
+            DeviceType = deviceType ?? DeviceType.Workstation,
+            IntervalSeconds = Math.Clamp(intervalSeconds ?? 20, 5, 300),
+            MonitoredServices = ParseServiceList(services),
+            AutoUpdateEnabled = true
+        };
+
+        var fileName = $"SmartCampus-Agent-AutoEnroll-{locCode}.exe";
+        await audit.LogAsync(actor, role, "DownloadAutoEnrollAgentExe", "SystemSetting", SettingKeys.AgentEnrollmentToken,
+            $"Tải bộ cài 1-file tự đăng ký {fileName} (Vị trí={locCode}, Loại={cfg.DeviceType}, ServerUrl={effectiveUrl})", ct: ct);
+
+        httpContext.Response.ContentType = "application/octet-stream";
+        httpContext.Response.ContentLength = packageSvc.GetConfiguredContentLength(cfg);
+        httpContext.Response.Headers.ContentDisposition = $"attachment; filename=\"{fileName}\"";
+
+        await packageSvc.StreamConfiguredInstallerAsync(httpContext.Response.Body, cfg, ct);
+        return Results.Empty;
+    }
+
+    private static async Task<string> ResolvePublicServerUrlAsync(
+        string? requestedUrl,
+        HttpContext httpContext,
+        OperationsService opsSvc,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedUrl))
+            return requestedUrl.Trim().TrimEnd('/');
+
+        var configured = await opsSvc.GetSettingAsync(SettingKeys.AgentServerPublicUrl, "", ct);
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured.Trim().TrimEnd('/');
+
+        return $"{httpContext.Request.Scheme}://{httpContext.Request.Host}".TrimEnd('/');
+    }
+
+    private static List<string> ParseServiceList(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return ["MSSQLSERVER"];
+        return raw.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(20)
+            .ToList();
+    }
+
+    private static string SanitizeFileToken(string raw)
+    {
+        var chars = raw.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_').ToArray();
+        return chars.Length > 0 ? new string(chars) : "Device";
+    }
+
+    private static string GetRole(ClaimsPrincipal u) =>
+        u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : u.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
 
     private static async Task<(Device? Device, IResult? Error)> AuthenticateAgentAsync(
         HttpContext httpContext,

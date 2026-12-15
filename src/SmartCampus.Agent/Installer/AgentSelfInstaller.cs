@@ -1,0 +1,421 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.Principal;
+using System.ServiceProcess;
+using System.Text;
+using System.Text.Json;
+using SmartCampus.Core.Engines;
+using SmartCampus.Core.Models;
+
+namespace SmartCampus.Agent.Installer;
+
+/// <summary>
+/// Turns SmartCampus.Agent.exe into a single-file self-installing Windows Service package:
+/// double-clicking (or running with /silent for GPO) elevates via UAC, auto-enrolls if needed,
+/// installs into Program Files, writes appsettings.json, registers &amp; starts SmartCampusMonitorAgent.
+/// Also handles --uninstall and --apply-update swap for SHA-256 self-updates.
+/// </summary>
+public static class AgentSelfInstaller
+{
+    public const string ServiceName = "SmartCampusMonitorAgent";
+    public const string ServiceDisplayName = "Smart Campus Monitor Agent";
+    public const string DefaultInstallDir = @"C:\Program Files\SmartCampusAgent";
+
+    [SupportedOSPlatform("windows")]
+    public static async Task<int> RunInstallAsync(string[] args, AgentEmbeddedConfig? embedded)
+    {
+        var silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase)
+                                || a.Equals("/silent", StringComparison.OrdinalIgnoreCase)
+                                || a.Equals("/S", StringComparison.OrdinalIgnoreCase));
+
+        if (!IsAdministrator())
+        {
+            if (silent)
+            {
+                Console.Error.WriteLine("Lỗi: Cài đặt ở chế độ /silent yêu cầu quyền Administrator.");
+                return 5;
+            }
+            return RelaunchElevated(args);
+        }
+
+        try
+        {
+            var serverUrl = GetArgValue(args, "--server") ?? embedded?.ServerUrl;
+            var apiKey = GetArgValue(args, "--key") ?? embedded?.ApiKey;
+            var enrollToken = GetArgValue(args, "--token") ?? embedded?.EnrollmentToken;
+            var installDir = GetArgValue(args, "--install-dir") ?? DefaultInstallDir;
+            var interval = embedded?.IntervalSeconds is > 0 ? Math.Clamp(embedded.IntervalSeconds, 5, 300) : 20;
+            var services = embedded?.MonitoredServices is { Count: > 0 }
+                ? embedded.MonitoredServices
+                : ["MSSQLSERVER"];
+            var autoUpdate = embedded?.AutoUpdateEnabled ?? true;
+
+            if (string.IsNullOrWhiteSpace(serverUrl))
+            {
+                Notify(silent, isError: true,
+                    "Thiếu cấu hình địa chỉ máy chủ NOC (ServerUrl).\n\nHãy tải file SmartCampus-Agent.exe trực tiếp từ trang quản trị Web NOC hoặc truyền tham số --server và --key / --token.");
+                return 1;
+            }
+
+            serverUrl = serverUrl.Trim().TrimEnd('/');
+            var assetCodeNote = string.Empty;
+
+            // Auto-enroll with the Web NOC if no pre-assigned API key is present
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                if (string.IsNullOrWhiteSpace(enrollToken))
+                {
+                    Notify(silent, isError: true, "Thiếu ApiKey hoặc EnrollmentToken để kết nối máy chủ NOC.");
+                    return 1;
+                }
+
+                Console.WriteLine($"[1/4] Đang tự động đăng ký máy '{Environment.MachineName}' tới {serverUrl}...");
+                var enrollResp = await EnrollMachineAsync(serverUrl, enrollToken, embedded);
+                apiKey = enrollResp.ApiKey;
+                assetCodeNote = $"\nMã thiết bị cấp phát: {enrollResp.AssetCode} ({(enrollResp.IsNewDevice ? "Tạo mới" : "Cập nhật")})";
+            }
+            else
+            {
+                Console.WriteLine($"[1/4] Sử dụng khóa thiết bị đã nhúng sẵn cho máy chủ {serverUrl}...");
+            }
+
+            var currentExe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe))
+                throw new InvalidOperationException("Không xác định được đường dẫn file thực thi hiện tại.");
+
+            Console.WriteLine($"[2/4] Chuẩn bị thư mục cài đặt '{installDir}'...");
+            StopAndDeleteServiceIfExists(ServiceName);
+            Directory.CreateDirectory(installDir);
+
+            var targetExe = Path.Combine(installDir, "SmartCampus.Agent.exe");
+            if (!string.Equals(Path.GetFullPath(currentExe), Path.GetFullPath(targetExe), StringComparison.OrdinalIgnoreCase))
+            {
+                // Strip the one-time embedded installer trailer when copying to Program Files
+                await AgentConfigTrailer.CopyBaseExecutableAsync(currentExe, targetExe);
+            }
+
+            Console.WriteLine("[3/4] Ghi tệp cấu hình appsettings.json...");
+            var cfgObj = new
+            {
+                Logging = new
+                {
+                    LogLevel = new { Default = "Information" }
+                },
+                SmartCampusAgent = new
+                {
+                    ServerUrl = serverUrl,
+                    ApiKey = apiKey.Trim(),
+                    IntervalSeconds = interval,
+                    MonitoredServices = services,
+                    AutoUpdateEnabled = autoUpdate,
+                    UpdateCheckIntervalMinutes = 30
+                }
+            };
+            var json = JsonSerializer.Serialize(cfgObj, new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(Path.Combine(installDir, "appsettings.json"), json, new UTF8Encoding(false));
+
+            Console.WriteLine($"[4/4] Đăng ký và khởi chạy Windows Service '{ServiceName}'...");
+            var binPath = $"\"{targetExe}\" --run-service";
+            RunSc($"create {ServiceName} binPath= \"{binPath.Replace("\"", "\\\"")}\" start= auto DisplayName= \"{ServiceDisplayName}\"");
+            RunSc($"description {ServiceName} \"Thu thập CPU, RAM, từng phân vùng ổ đĩa, NIC và trạng thái dịch vụ gửi về Smart Campus Monitor.\"");
+            RunSc($"failure {ServiceName} reset= 86400 actions= restart/5000/restart/15000/restart/60000");
+
+            using (var sc = new ServiceController(ServiceName))
+            {
+                sc.Start();
+                sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(15));
+            }
+
+            Notify(silent, isError: false,
+                $"Cài đặt SmartCampus.Agent thành công!\n\nDịch vụ: {ServiceDisplayName} (Đang chạy)\nMáy chủ NOC: {serverUrl}{assetCodeNote}\nThư mục: {installDir}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Notify(silent, isError: true, $"Cài đặt SmartCampus.Agent thất bại:\n{ex.Message}");
+            return 1;
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static int RunUninstall(string[] args)
+    {
+        var silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase)
+                                || a.Equals("/silent", StringComparison.OrdinalIgnoreCase));
+        if (!IsAdministrator())
+            return silent ? 5 : RelaunchElevated(args);
+
+        try
+        {
+            StopAndDeleteServiceIfExists(ServiceName);
+            Notify(silent, isError: false, $"Đã gỡ bỏ Windows Service '{ServiceName}'.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Notify(silent, isError: true, $"Gỡ bỏ dịch vụ thất bại:\n{ex.Message}");
+            return 1;
+        }
+    }
+
+    /// <summary>
+    /// Executed by a downloaded verified update binary: stops the running service,
+    /// replaces the installed executable atomically, and starts the service back up.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static async Task<int> RunApplyUpdateAsync(string targetExePath, string serviceName)
+    {
+        try
+        {
+            var currentExe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe))
+                return 2;
+
+            // Give the parent service process a moment to flush logs
+            await Task.Delay(1200);
+
+            using (var sc = new ServiceController(serviceName))
+            {
+                if (sc.Status != ServiceControllerStatus.Stopped && sc.Status != ServiceControllerStatus.StopPending)
+                    sc.Stop();
+                sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(25));
+            }
+
+            Exception? lastErr = null;
+            for (int attempt = 1; attempt <= 10; attempt++)
+            {
+                try
+                {
+                    await AgentConfigTrailer.CopyBaseExecutableAsync(currentExe, targetExePath);
+                    lastErr = null;
+                    break;
+                }
+                catch (IOException ex)
+                {
+                    lastErr = ex;
+                    await Task.Delay(500);
+                }
+            }
+
+            if (lastErr is not null)
+                throw lastErr;
+
+            using (var sc = new ServiceController(serviceName))
+            {
+                sc.Start();
+                sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(20));
+            }
+
+            return 0;
+        }
+        catch
+        {
+            // Try to bring the old service back online if update failed
+            try
+            {
+                using var sc = new ServiceController(serviceName);
+                if (sc.Status == ServiceControllerStatus.Stopped)
+                    sc.Start();
+            }
+            catch { /* ignore */ }
+            return 1;
+        }
+    }
+
+    private static async Task<AgentEnrollResponse> EnrollMachineAsync(
+        string serverUrl,
+        string enrollmentToken,
+        AgentEmbeddedConfig? embedded)
+    {
+        var (ip, mac) = DetectPrimaryNetworkInfo();
+        var req = new AgentEnrollRequest
+        {
+            EnrollmentToken = enrollmentToken,
+            Hostname = Environment.MachineName,
+            IpAddress = ip,
+            MacAddress = mac,
+            OsVersion = RuntimeInformation.OSDescription,
+            HardwareSpec = BuildHardwareSummary(),
+            LocationId = embedded?.LocationId,
+            DeviceType = embedded?.DeviceType ?? Core.Enums.DeviceType.Workstation
+        };
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        using var resp = await http.PostAsJsonAsync($"{serverUrl}/api/agent/enroll", req);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var body = await resp.Content.ReadAsStringAsync();
+            throw new InvalidOperationException($"Máy chủ từ chối tự đăng ký (HTTP {(int)resp.StatusCode}): {body}");
+        }
+
+        var result = await resp.Content.ReadFromJsonAsync<AgentEnrollResponse>();
+        if (result is null || string.IsNullOrWhiteSpace(result.ApiKey))
+            throw new InvalidOperationException("Phản hồi đăng ký từ máy chủ không chứa ApiKey hợp lệ.");
+
+        return result;
+    }
+
+    private static (string? Ip, string? Mac) DetectPrimaryNetworkInfo()
+    {
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up
+                         && n.NetworkInterfaceType is not NetworkInterfaceType.Loopback and not NetworkInterfaceType.Tunnel))
+            {
+                var ipProps = nic.GetIPProperties();
+                var ipv4 = ipProps.UnicastAddresses
+                    .FirstOrDefault(u => u.Address.AddressFamily == AddressFamily.InterNetwork
+                                      && !System.Net.IPAddress.IsLoopback(u.Address)
+                                      && !u.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                    ?.Address.ToString();
+
+                if (string.IsNullOrWhiteSpace(ipv4)) continue;
+
+                var macBytes = nic.GetPhysicalAddress().GetAddressBytes();
+                var mac = macBytes.Length == 6
+                    ? string.Join(":", macBytes.Select(b => b.ToString("X2")))
+                    : null;
+                return (ipv4, mac);
+            }
+        }
+        catch { /* ignore */ }
+        return (null, null);
+    }
+
+    private static string BuildHardwareSummary()
+    {
+        var cpuCount = Environment.ProcessorCount;
+        var totalGb = 0.0;
+        if (OperatingSystem.IsWindows())
+        {
+            var ms = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            if (GlobalMemoryStatusEx(ref ms) && ms.ullTotalPhys > 0)
+                totalGb = Math.Round(ms.ullTotalPhys / (1024.0 * 1024.0 * 1024.0), 1);
+        }
+        return totalGb > 0
+            ? $"{cpuCount} luồng CPU, {totalGb:0.#} GB RAM, {RuntimeInformation.OSArchitecture}"
+            : $"{cpuCount} luồng CPU, {RuntimeInformation.OSArchitecture}";
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void StopAndDeleteServiceIfExists(string serviceName)
+    {
+        var existing = ServiceController.GetServices()
+            .FirstOrDefault(s => s.ServiceName.Equals(serviceName, StringComparison.OrdinalIgnoreCase));
+        if (existing is null) return;
+
+        using (existing)
+        {
+            if (existing.Status != ServiceControllerStatus.Stopped && existing.Status != ServiceControllerStatus.StopPending)
+            {
+                existing.Stop();
+            }
+            try { existing.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(15)); }
+            catch { /* continue to sc delete */ }
+        }
+
+        RunSc($"delete {serviceName}", ignoreError: true);
+        Thread.Sleep(1500);
+    }
+
+    private static void RunSc(string arguments, bool ignoreError = false)
+    {
+        var psi = new ProcessStartInfo("sc.exe", arguments)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Không khởi chạy được sc.exe.");
+        var stdout = p.StandardOutput.ReadToEnd();
+        var stderr = p.StandardError.ReadToEnd();
+        p.WaitForExit(15_000);
+        if (!ignoreError && p.ExitCode != 0)
+            throw new InvalidOperationException($"Lệnh sc.exe thất bại (mã {p.ExitCode}): {stdout} {stderr}".Trim());
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool IsAdministrator()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var principal = new WindowsPrincipal(identity);
+        return principal.IsInRole(WindowsBuiltInRole.Administrator);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static int RelaunchElevated(string[] args)
+    {
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exe)) return 1;
+
+        var psi = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = true,
+            Verb = "runas",
+            Arguments = string.Join(" ", args.Select(QuoteArg))
+        };
+        try
+        {
+            using var p = Process.Start(psi);
+            p?.WaitForExit();
+            return p?.ExitCode ?? 0;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // User declined UAC prompt
+            return 1223;
+        }
+    }
+
+    private static string QuoteArg(string a) => a.Contains(' ') ? $"\"{a}\"" : a;
+
+    private static string? GetArgValue(string[] args, string flag)
+    {
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i].Equals(flag, StringComparison.OrdinalIgnoreCase))
+                return args[i + 1];
+        }
+        return null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void Notify(bool silent, bool isError, string message)
+    {
+        if (isError) Console.Error.WriteLine(message);
+        else Console.WriteLine(message);
+
+        if (!silent)
+        {
+            uint flags = isError ? 0x00000010u : 0x00000040u; // MB_ICONERROR : MB_ICONINFORMATION
+            MessageBoxW(IntPtr.Zero, message, "Smart Campus Monitor Agent", flags);
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+}

@@ -1,8 +1,11 @@
 @page "/devices"
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
+@using SmartCampus.Web.Services
 @inject LocationService LocationSvc
 @inject DeviceAssetService DeviceSvc
 @inject OperationsService OpsSvc
+@inject AgentPackageService AgentPkgSvc
+@inject NavigationManager Nav
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthState
@@ -29,6 +32,10 @@
             Xuất PDF
         </MudButton>
         <AuthorizeView Policy="@AppPolicies.Operator">
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                       StartIcon="@Icons.Material.Outlined.Download" OnClick="OpenEnrollAgentDialogAsync">
+                Tải Agent tự đăng ký (.exe)
+            </MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                        StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenCreateDeviceDialogAsync">
                 Thêm thiết bị
@@ -360,6 +367,59 @@
     </DialogActions>
 </MudDialog>
 
+<!-- Dialog: Download 1-Click Auto-Enroll Agent EXE -->
+<MudDialog @bind-Visible="_showEnrollAgentDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Tải bộ cài SmartCampus.Agent tự đăng ký (1 file .exe)</MudText></TitleContent>
+    <DialogContent>
+        @if (_agentPkgInfo is null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                Máy chủ chưa có gói mẫu <code>SmartCampus.Agent.win-x64.exe</code>. Hãy chạy lệnh <code>.\scripts\build-agent-package.ps1</code> trên máy quản trị để tạo gói trước.
+            </MudAlert>
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Gói sẵn sàng: <strong class="font-mono">v@_agentPkgInfo.Version</strong> (@((_agentPkgInfo.SizeBytes / 1048576.0).ToString("0.0")) MB). Chỉ cần copy file <code>.exe</code> sang nhiều máy đích và nhấp đúp (hoặc chạy <code>/silent</code> qua GPO) — thiết bị sẽ tự đăng ký vào hệ thống.
+            </MudAlert>
+        }
+
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_enrollServerUrl" Label="URL máy chủ NOC (máy đích gọi tới)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              HelperText="Nên dùng địa chỉ IP LAN hoặc tên miền nội bộ của máy chủ Web (không dùng localhost khi cài ở máy khác)" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int?" @bind-Value="_enrollLocationId" Label="Vị trí mặc định khi đăng ký" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Clearable="true">
+                    @foreach (var item in _flatLocationTree)
+                    {
+                        <MudSelectItem T="int?" Value="@item.Location.Id">@item.Location.Code — @item.Location.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="DeviceType" @bind-Value="_enrollDeviceType" Label="Phân loại thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    <MudSelectItem Value="@DeviceType.Workstation">Workstation (Máy trạm / Phòng Lab)</MudSelectItem>
+                    <MudSelectItem Value="@DeviceType.Server">Server (Máy chủ)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="8">
+                <MudTextField @bind-Value="_enrollServices" Label="Dịch vụ Windows giám sát (cách nhau dấu phẩy)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="4">
+                <MudNumericField @bind-Value="_enrollInterval" Label="Chu kỳ (giây)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="5" Max="300" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showEnrollAgentDialog = false)">Đóng</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Download"
+                   Disabled="@(_agentPkgInfo is null)" OnClick="DownloadAutoEnrollAgentAsync">
+            Tải 1 file .exe
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private sealed record FlatLocationNode(Location Location, int Depth, int DeviceCount);
 
@@ -390,6 +450,14 @@
     private HashSet<int> _excludedParentIds = [];
     private bool _showDeleteLocationDialog;
     private Location? _deleteLocTarget;
+
+    private bool _showEnrollAgentDialog;
+    private AgentVersionInfo? _agentPkgInfo;
+    private string _enrollServerUrl = "";
+    private int? _enrollLocationId;
+    private DeviceType _enrollDeviceType = DeviceType.Workstation;
+    private string _enrollServices = "MSSQLSERVER";
+    private int _enrollInterval = 20;
 
     protected override async Task OnInitializedAsync()
     {
@@ -609,6 +677,41 @@
         _selectedLocationId = null;
         _deleteLocTarget = null;
         await ReloadTreeAndDevicesAsync();
+    }
+
+    private async Task OpenEnrollAgentDialogAsync()
+    {
+        _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
+        var configuredUrl = await OpsSvc.GetSettingAsync(SettingKeys.AgentServerPublicUrl, "");
+        _enrollServerUrl = string.IsNullOrWhiteSpace(configuredUrl) ? Nav.BaseUri.TrimEnd('/') : configuredUrl;
+        _enrollLocationId = _selectedLocationId;
+        _enrollDeviceType = DeviceType.Workstation;
+        _enrollServices = "MSSQLSERVER";
+        _enrollInterval = 20;
+        _showEnrollAgentDialog = true;
+    }
+
+    private async Task DownloadAutoEnrollAgentAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_enrollServerUrl))
+        {
+            Snackbar.Add("Vui lòng nhập URL máy chủ NOC.", Severity.Warning);
+            return;
+        }
+        var qs = new List<string>
+        {
+            $"deviceType={_enrollDeviceType}",
+            $"intervalSeconds={Math.Clamp(_enrollInterval, 5, 300)}",
+            $"serverUrl={Uri.EscapeDataString(_enrollServerUrl.Trim())}",
+            $"services={Uri.EscapeDataString(_enrollServices.Trim())}"
+        };
+        if (_enrollLocationId.HasValue)
+            qs.Add($"locationId={_enrollLocationId.Value}");
+
+        var url = "/api/agent/installer/enroll?" + string.Join("&", qs);
+        _showEnrollAgentDialog = false;
+        await JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", url);
+        Snackbar.Add("Đang tải bộ cài SmartCampus.Agent tự đăng ký (.exe).", Severity.Info);
     }
 
     private Task ExportBm01(string format)

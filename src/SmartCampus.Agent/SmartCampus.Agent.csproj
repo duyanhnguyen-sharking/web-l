@@ -4,6 +4,9 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
     <UserSecretsId>dotnet-SmartCampus.Agent-46458a38-31f4-4230-ad4f-b0df0743bec1</UserSecretsId>
   </PropertyGroup>
 

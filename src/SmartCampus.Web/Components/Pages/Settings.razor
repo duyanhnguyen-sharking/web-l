@@ -2,12 +2,15 @@
 @attribute [Authorize(Policy = AppPolicies.Administrator)]
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.EntityFrameworkCore
+@using SmartCampus.Web.Services
 @inject OperationsService OpsSvc
+@inject AgentPackageService AgentPkgSvc
 @inject ISimulationController SimController
 @inject IEmailSender EmailSender
 @inject IRetentionRunner RetentionRunner
 @inject UserManager<ApplicationUser> UserManager
 @inject IAuditService AuditSvc
+@inject IJSRuntime JS
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider AuthState
 
@@ -85,6 +88,51 @@
                             }
                         </tbody>
                     </MudSimpleTable>
+                </MudPaper>
+            </MudItem>
+            <!-- Agent 1-Click Deployment & Self-Update Card -->
+            <MudItem xs="12">
+                <MudPaper Elevation="0" Class="pa-4 noc-card">
+                    <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                        <div>
+                            <div class="noc-section-title">Triển khai &amp; tự cập nhật SmartCampus.Agent (1 file .exe)</div>
+                            <div class="noc-meta mt-1">Quản lý gói mẫu Windows x64, địa chỉ máy chủ NOC mặc định và mã tự động đăng ký máy trạm</div>
+                        </div>
+                        @if (_agentPkgInfo is not null)
+                        {
+                            <span class="noc-tag status-pill-online font-mono">
+                                v@_agentPkgInfo.Version · @((_agentPkgInfo.SizeBytes / 1048576.0).ToString("0.0")) MB · SHA @_agentPkgInfo.Sha256[..10]
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="noc-tag status-pill-warning font-mono">Chưa có gói .exe mẫu</span>
+                        }
+                    </div>
+
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" md="6">
+                            <MudTextField @bind-Value="_agentPublicUrl" Label="URL máy chủ NOC mặc định cho Agent"
+                                          HelperText="VD: http://10.10.1.10:5080 (tự động nhúng vào file .exe khi tải 1-click)"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudTextField Value="_enrollmentToken" ReadOnly="true" InputType="@(_showEnrollToken ? InputType.Text : InputType.Password)"
+                                          Label="Mã tự động đăng ký (Enrollment Token)"
+                                          Adornment="Adornment.End"
+                                          AdornmentIcon="@(_showEnrollToken ? Icons.Material.Outlined.VisibilityOff : Icons.Material.Outlined.Visibility)"
+                                          OnAdornmentClick="@(() => _showEnrollToken = !_showEnrollToken)"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                    </MudGrid>
+
+                    <div class="d-flex flex-wrap gap-2 mt-3">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="SaveAgentDeploymentSettingsAsync">Lưu URL máy chủ Agent</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                                   StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyEnrollTokenAsync">Sao chép mã</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Outlined.Refresh" OnClick="RotateEnrollTokenAsync">Cấp lại Enrollment Token</MudButton>
+                    </div>
                 </MudPaper>
             </MudItem>
         </MudGrid>
@@ -350,6 +398,10 @@
     private string _hourlyDays = "365";
     private string _orgName = "";
     private string _deptName = "";
+    private string _agentPublicUrl = "";
+    private string _enrollmentToken = "";
+    private bool _showEnrollToken;
+    private AgentVersionInfo? _agentPkgInfo;
 
     private SmtpConfig _smtp = new();
     private string _testEmailTo = "qtm@campus.local";
@@ -380,6 +432,9 @@
         _hourlyDays = await OpsSvc.GetSettingAsync(SettingKeys.HourlyRetentionDays, "365");
         _orgName = await OpsSvc.GetSettingAsync(SettingKeys.OrganizationName);
         _deptName = await OpsSvc.GetSettingAsync(SettingKeys.DepartmentName);
+        _agentPublicUrl = await OpsSvc.GetSettingAsync(SettingKeys.AgentServerPublicUrl, "");
+        _enrollmentToken = await OpsSvc.GetOrCreateEnrollmentTokenAsync("admin");
+        _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
         _smtp = await OpsSvc.GetSmtpConfigAsync();
         _testEmailTo = _smtp.AlertRecipients.Split(',')[0].Trim();
         _templates = await OpsSvc.GetTemplatesAsync();
@@ -418,6 +473,28 @@
         await OpsSvc.SaveSettingAsync(SettingKeys.OrganizationName, _orgName, actor, AppRoles.Admin);
         await OpsSvc.SaveSettingAsync(SettingKeys.DepartmentName, _deptName, actor, AppRoles.Admin);
         Snackbar.Add("Đã lưu cấu hình hệ thống.", Severity.Success);
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private async Task SaveAgentDeploymentSettingsAsync()
+    {
+        var actor = await GetActorAsync();
+        await OpsSvc.SaveSettingAsync(SettingKeys.AgentServerPublicUrl, _agentPublicUrl.Trim().TrimEnd('/'), actor, AppRoles.Admin);
+        _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
+        Snackbar.Add("Đã lưu URL máy chủ NOC mặc định cho Agent.", Severity.Success);
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private async Task CopyEnrollTokenAsync()
+    {
+        await JS.InvokeVoidAsync("SmartCampusHelpers.copyToClipboard", _enrollmentToken);
+        Snackbar.Add("Đã sao chép Enrollment Token.", Severity.Info);
+    }
+
+    private async Task RotateEnrollTokenAsync()
+    {
+        _enrollmentToken = await OpsSvc.RotateEnrollmentTokenAsync(await GetActorAsync(), AppRoles.Admin);
+        Snackbar.Add("Đã cấp lại Enrollment Token mới. Các file .exe tự đăng ký cũ sẽ cần tải lại.", Severity.Warning);
         _auditLogs = await OpsSvc.GetAuditLogsAsync();
     }
 

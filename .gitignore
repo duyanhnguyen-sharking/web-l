@@ -9,6 +9,7 @@ obj/
 TestResults/
 coverage/
 publish/
+src/SmartCampus.Web/App_Data/agent-templates/*.exe
 
 ## Secrets / Local overrides
 appsettings.Local.json
