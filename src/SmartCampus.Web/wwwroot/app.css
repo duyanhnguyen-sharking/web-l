@@ -330,7 +330,55 @@ textarea:focus-visible,
     background-size: 24px 24px;
 }
 
-#topology-canvas {
+.topology-canvas-shell-embedded {
+    position: relative;
+    width: 100%;
+    height: 560px;
+    min-height: 460px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--noc-border);
+    background-color: var(--noc-surface);
+    background-image: radial-gradient(var(--noc-dot-grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+}
+
+.noc-view-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--noc-border);
+    overflow-x: auto;
+}
+
+.noc-view-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 13px 16px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--noc-text-secondary);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 140ms var(--noc-ease), border-color 140ms var(--noc-ease);
+}
+
+.noc-view-tab:hover {
+    color: var(--noc-text-primary);
+}
+
+.noc-view-tab.active {
+    color: var(--noc-accent);
+    border-bottom-color: var(--noc-accent);
+}
+
+#topology-canvas,
+#home-topology-canvas {
     width: 100%;
     height: 100%;
 }

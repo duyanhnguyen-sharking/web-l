@@ -14,19 +14,19 @@ window.SmartCampusTopology = (function () {
     };
 
     function getDeviceSvgDataUri(deviceType, color) {
-        const stroke = encodeURIComponent(color);
         const icons = {
-            Firewall: `<path d="M12 3l7 3v5c0 4.9-3 8.8-7 10-4-1.2-7-5.1-7-10V6l7-3z" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M9 12h6M12 9v6" stroke="${stroke}" stroke-width="1.8"/>`,
-            Router: `<rect x="3" y="11" width="18" height="8" rx="2" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M7 11V6M17 11V6M7 15h2M11 15h2M15 15h2" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>`,
-            Switch: `<rect x="2" y="7" width="20" height="10" rx="2" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M6 12h2M10 12h2M14 12h2M18 12h0.5" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round"/>`,
-            AccessPoint: `<circle cx="12" cy="17" r="2" fill="${stroke}"/><path d="M8.5 14a5 5 0 0 1 7 0M5.5 11a9 9 0 0 1 13 0" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>`,
-            Server: `<rect x="4" y="3" width="16" height="7" rx="1.5" fill="none" stroke="${stroke}" stroke-width="2"/><rect x="4" y="14" width="16" height="7" rx="1.5" fill="none" stroke="${stroke}" stroke-width="2"/><circle cx="8" cy="6.5" r="1" fill="${stroke}"/><circle cx="8" cy="17.5" r="1" fill="${stroke}"/>`,
-            Workstation: `<rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M8 20h8M12 16v4" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>`,
-            UPS: `<rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="${stroke}" stroke-width="2"/><path d="M13 7l-3 5h4l-3 5" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>`,
-            Printer: `<path d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" fill="none" stroke="${stroke}" stroke-width="2"/><rect x="6" y="14" width="12" height="6" fill="none" stroke="${stroke}" stroke-width="2"/>`
+            Firewall: `<path d="M12 3l7 3v5c0 4.9-3 8.8-7 10-4-1.2-7-5.1-7-10V6l7-3z" fill="none" stroke="${color}" stroke-width="2"/><path d="M9 12h6M12 9v6" stroke="${color}" stroke-width="1.8"/>`,
+            Router: `<rect x="3" y="11" width="18" height="8" rx="2" fill="none" stroke="${color}" stroke-width="2"/><path d="M7 11V6M17 11V6M7 15h2M11 15h2M15 15h2" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`,
+            Switch: `<rect x="2" y="7" width="20" height="10" rx="2" fill="none" stroke="${color}" stroke-width="2"/><path d="M6 12h2M10 12h2M14 12h2M18 12h0.5" stroke="${color}" stroke-width="2.2" stroke-linecap="round"/>`,
+            AccessPoint: `<circle cx="12" cy="17" r="2" fill="${color}"/><path d="M8.5 14a5 5 0 0 1 7 0M5.5 11a9 9 0 0 1 13 0" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`,
+            Server: `<rect x="4" y="3" width="16" height="7" rx="1.5" fill="none" stroke="${color}" stroke-width="2"/><rect x="4" y="14" width="16" height="7" rx="1.5" fill="none" stroke="${color}" stroke-width="2"/><circle cx="8" cy="6.5" r="1" fill="${color}"/><circle cx="8" cy="17.5" r="1" fill="${color}"/>`,
+            Workstation: `<rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="${color}" stroke-width="2"/><path d="M8 20h8M12 16v4" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`,
+            UPS: `<rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="${color}" stroke-width="2"/><path d="M13 7l-3 5h4l-3 5" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`,
+            Printer: `<path d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" fill="none" stroke="${color}" stroke-width="2"/><rect x="6" y="14" width="12" height="6" fill="none" stroke="${color}" stroke-width="2"/>`
         };
         const path = icons[deviceType] || icons.Switch;
-        return `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="44" height="44">${path}</svg>`;
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="44" height="44">${path}</svg>`;
+        return 'data:image/svg+xml;base64,' + window.btoa(svg);
     }
 
     function buildElements(graphData, isDark) {
@@ -213,7 +213,8 @@ window.SmartCampusTopology = (function () {
     function init(containerId, graphData, dotNetRef, isDark, canEdit) {
         dispose(containerId);
         const container = document.getElementById(containerId);
-        if (!container || typeof cytoscape === 'undefined') return;
+        if (!container || typeof cytoscape === 'undefined') return false;
+        if (container.clientWidth === 0 || container.clientHeight === 0) return false;
 
         const cy = cytoscape({
             container: container,
@@ -257,8 +258,29 @@ window.SmartCampusTopology = (function () {
             else critNodes.removeClass('pulse-on');
         }, 700);
 
-        cy.fit(undefined, 48);
-        instances[containerId] = { cy, pulseTimer, isDark, canEdit };
+        // Auto-resize Cytoscape whenever container changes width/height (inspector panel, sidebar, tabs)
+        let resizeRaf = 0;
+        const ro = typeof ResizeObserver !== 'undefined'
+            ? new ResizeObserver(() => {
+                if (resizeRaf) cancelAnimationFrame(resizeRaf);
+                resizeRaf = requestAnimationFrame(() => {
+                    if (!cy.destroyed()) {
+                        cy.resize();
+                    }
+                });
+            })
+            : null;
+        if (ro) ro.observe(container);
+
+        cy.fit(undefined, 40);
+        requestAnimationFrame(() => {
+            if (!cy.destroyed()) {
+                cy.resize();
+                cy.fit(undefined, 40);
+            }
+        });
+        instances[containerId] = { cy, pulseTimer, ro, isDark, canEdit };
+        return true;
     }
 
     function updateDelta(containerId, graphData, isDark) {
@@ -369,6 +391,7 @@ window.SmartCampusTopology = (function () {
         const inst = instances[containerId];
         if (inst) {
             clearInterval(inst.pulseTimer);
+            if (inst.ro) inst.ro.disconnect();
             if (inst.cy && !inst.cy.destroyed()) inst.cy.destroy();
             delete instances[containerId];
         }

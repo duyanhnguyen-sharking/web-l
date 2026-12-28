@@ -1,7 +1,9 @@
 @page "/"
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
-@implements IDisposable
+@implements IAsyncDisposable
 @inject DashboardQueryService DashboardSvc
+@inject TopologyService TopologySvc
+@inject LocationService LocationSvc
 @inject OperationsService OpsSvc
 @inject DeviceAssetService DeviceSvc
 @inject ISimulationController SimController
@@ -37,9 +39,13 @@
                 </MudButton>
             </AuthorizeView>
         }
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                   StartIcon="@Icons.Material.Outlined.Tv" Href="/noc">
+            Chế độ trực TV
+        </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                    StartIcon="@Icons.Material.Outlined.Hub" Href="/topology">
-            Mở sơ đồ mạng
+            Sơ đồ toàn màn hình
         </MudButton>
         <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="noc-outline-btn"
                        OnClick="RefreshAllAsync" title="Làm mới dữ liệu" />
@@ -103,135 +109,305 @@
     </MudItem>
 </MudGrid>
 
-<!-- Primary Analytics Grid: 8:4 Hero Chart + Ranked List, followed by 6:6 Resource Utilization -->
-<MudGrid Spacing="3" Class="mb-6">
-    <!-- Hero Moment: Campus Latency Chart (8 cols, 280px height) -->
-    <MudItem xs="12" lg="8">
-        <MudPaper Elevation="0" Class="pa-5 noc-card" Style="height:100%;">
-            <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
-                <div>
-                    <div class="noc-section-title">Độ trễ Ping toàn khu vực (ms)</div>
-                    <div class="noc-meta mt-1">Lấy mẫu định kỳ trên toàn bộ thiết bị đang giám sát</div>
+<!-- Direct-Mounted 2-Tab Primary Workspace: Tab 1 = Interactive Graph Topology (Default), Tab 2 = 4 Performance Metric Panels -->
+<MudPaper Elevation="0" Class="noc-card mb-6" Style="overflow:hidden;">
+    <div class="d-flex flex-wrap justify-space-between align-center noc-view-tabs">
+        <div class="d-flex align-center gap-1">
+            <button type="button" class="@($"noc-view-tab {(_activeTab == 0 ? "active" : "")}")"
+                    @onclick="@(() => OnActiveTabChangedAsync(0))">
+                <MudIcon Icon="@Icons.Material.Outlined.Hub" Size="Size.Small" />
+                <span>Sơ đồ hạ tầng mạng</span>
+                <span class="noc-tag font-mono" style="font-size:11px;padding:1px 6px;">@_graph.Nodes.Count nút</span>
+            </button>
+            <button type="button" class="@($"noc-view-tab {(_activeTab == 1 ? "active" : "")}")"
+                    @onclick="@(() => OnActiveTabChangedAsync(1))">
+                <MudIcon Icon="@Icons.Material.Outlined.QueryStats" Size="Size.Small" />
+                <span>Thông số đo &amp; Hiệu năng</span>
+            </button>
+        </div>
+
+        @if (_activeTab == 0)
+        {
+            <div class="d-flex flex-wrap align-center gap-2 py-2">
+                <MudSelect T="int?" Value="_filterLocationId" ValueChanged="OnLocationFilterChangedAsync" Label="Lọc vị trí"
+                           Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Style="min-width:190px;" Clearable="true">
+                    @foreach (var loc in _locations)
+                    {
+                        <MudSelectItem T="int?" Value="@loc.Id">@GetLocIndent(loc.Type)@loc.Name</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
+                    <MudIconButton Icon="@Icons.Material.Outlined.ZoomIn" OnClick="@(() => ZoomTopologyAsync(1.2))" title="Phóng to" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.ZoomOut" OnClick="@(() => ZoomTopologyAsync(0.8))" title="Thu nhỏ" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.CenterFocusStrong" OnClick="FitTopologyAsync" title="Vừa khung nhìn" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.AutoGraph" OnClick="AutoLayoutTopologyAsync" title="Tự sắp xếp phân cấp" />
+                </MudButtonGroup>
+            </div>
+        }
+    </div>
+
+    @if (_activeTab == 0)
+    {
+        <!-- TAB 1: LIVE INTERACTIVE NETWORK TOPOLOGY GRAPH -->
+        <div class="pa-4">
+            <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                <div class="d-flex flex-wrap gap-4 align-center noc-meta">
+                    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-online);display:inline-block;"></span> Online</span>
+                    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-warning);display:inline-block;"></span> Cảnh báo</span>
+                    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-critical);display:inline-block;"></span> Sự cố gốc</span>
+                    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;border:1.5px dashed var(--noc-suppressed);display:inline-block;"></span> Bị cô lập (BFS)</span>
+                    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-info);display:inline-block;"></span> Bảo trì</span>
+                    <span class="d-flex align-center gap-2 ml-1"><span style="width:16px;height:3px;background:var(--noc-online);display:inline-block;border-radius:2px;"></span> Cáp quang</span>
+                    <span class="d-flex align-center gap-2"><span style="width:16px;height:2px;background:var(--noc-accent);display:inline-block;border-radius:2px;"></span> Ethernet</span>
                 </div>
-                <div class="d-flex align-center gap-4 noc-meta">
-                    <span class="d-flex align-center gap-2">
-                        <span style="width:12px;height:2px;background:var(--noc-accent);display:inline-block;"></span>
-                        Trung bình
-                    </span>
-                    <span class="d-flex align-center gap-2">
-                        <span style="width:12px;border-top:1.5px dashed var(--noc-warning);display:inline-block;"></span>
-                        Đỉnh
-                    </span>
-                </div>
-            </div>
-            <div id="chart-campus-latency" style="width:100%;height:280px;"></div>
-        </MudPaper>
-    </MudItem>
-
-    <!-- Ranked List: Top Link Bandwidth (single leading accent + neutral ramp) -->
-    <MudItem xs="12" lg="4">
-        <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
-            <div class="d-flex justify-space-between align-start mb-4">
-                <div>
-                    <div class="noc-section-title">Top băng thông liên kết</div>
-                    <div class="noc-meta mt-1">Lưu lượng Uplink hiện tại</div>
-                </div>
-                <span class="noc-tag font-mono">1 Gbps</span>
+                <span class="noc-meta">Nhấp vào thiết bị hoặc liên kết để xem trạng thái · Kéo thả để bố trí</span>
             </div>
 
-            <div class="d-flex flex-column gap-4 my-auto">
-                @{
-                    var bwMax = Math.Max(500.0, _topBw.Select(x => x.Value).DefaultIfEmpty(100).Max());
-                }
-                @for (int i = 0; i < Math.Min(5, _topBw.Count); i++)
-                {
-                    var item = _topBw[i];
-                    var pct = Math.Clamp(item.Value / bwMax * 100.0, 4, 100);
-                    var barCol = i == 0 ? "var(--noc-accent)" : "var(--noc-text-muted)";
-                    <div>
-                        <div class="d-flex justify-space-between align-center mb-1">
-                            <span class="font-mono" style="font-size:13px;font-weight:500;color:var(--noc-text-primary);">@item.AssetCode</span>
-                            <span class="font-mono" style="font-size:12px;color:var(--noc-text-secondary);">@item.Value.ToString("0.0") Mbps</span>
-                        </div>
-                        <div class="noc-meter-track">
-                            <div class="noc-meter-fill" style="@($"width:{pct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barCol};")"></div>
-                        </div>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" lg="@(_selectedNode is not null || _selectedEdge is not null ? 9 : 12)">
+                    <div class="topology-canvas-shell-embedded">
+                        <!-- Isolated div: Blazor never renders child nodes inside #home-topology-canvas -->
+                        <div id="home-topology-canvas"></div>
                     </div>
-                }
-                @if (_topBw.Count == 0)
-                {
-                    <div class="noc-meta">Chưa có dữ liệu lưu lượng liên kết</div>
-                }
-            </div>
-        </MudPaper>
-    </MudItem>
+                </MudItem>
 
-    <!-- Resource Utilization: CPU (6 cols) -->
-    <MudItem xs="12" lg="6">
-        <MudPaper Elevation="0" Class="pa-5 noc-card">
-            <div class="d-flex justify-space-between align-baseline mb-4">
-                <div class="noc-section-title">Top sử dụng CPU</div>
-                <span class="noc-meta font-mono">Ngưỡng cảnh báo 80%</span>
-            </div>
+                @if (_selectedNode is not null)
+                {
+                    <MudItem xs="12" lg="3">
+                        <MudPaper Elevation="0" Class="pa-4" Style="height:100%;background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-radius:10px;">
+                            <div class="d-flex justify-space-between align-start">
+                                <div>
+                                    <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(_selectedNode.Status)">
+                                        @_selectedNode.Status
+                                    </MudChip>
+                                    <MudText Typo="Typo.h6" Class="mt-2 font-mono" Style="font-weight:500;">@_selectedNode.AssetCode</MudText>
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">@_selectedNode.Name</MudText>
+                                </div>
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Đóng bảng trạng thái"
+                                               OnClick="@(() => _selectedNode = null)" />
+                            </div>
 
-            <div class="d-flex flex-column gap-4">
-                @foreach (var item in _topCpu.Take(4))
-                {
-                    var barCol = item.Value >= 85 ? "var(--noc-critical)" : item.Value >= 70 ? "var(--noc-warning)" : "var(--noc-accent)";
-                    <div>
-                        <div class="d-flex justify-space-between align-center mb-1">
-                            <span style="font-size:13px;">
-                                <span class="font-mono" style="font-weight:500;color:var(--noc-text-primary);">@item.AssetCode</span>
-                                <span style="color:var(--noc-text-secondary);"> · @item.DeviceName</span>
-                            </span>
-                            <span class="font-mono" style="font-size:13px;font-weight:500;color:var(--noc-text-primary);">@item.Value.ToString("0.0")%</span>
-                        </div>
-                        <div class="noc-meter-track">
-                            <div class="noc-meter-fill" style="@($"width:{Math.Clamp(item.Value, 2, 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barCol};")"></div>
-                        </div>
-                    </div>
-                }
-                @if (_topCpu.Count == 0)
-                {
-                    <div class="noc-meta">Chưa có dữ liệu CPU từ Agent</div>
-                }
-            </div>
-        </MudPaper>
-    </MudItem>
+                            <MudDivider Class="my-3" />
 
-    <!-- Resource Utilization: RAM (6 cols) -->
-    <MudItem xs="12" lg="6">
-        <MudPaper Elevation="0" Class="pa-5 noc-card">
-            <div class="d-flex justify-space-between align-baseline mb-4">
-                <div class="noc-section-title">Top sử dụng RAM</div>
-                <span class="noc-meta font-mono">Ngưỡng cảnh báo 85%</span>
-            </div>
+                            <div class="d-flex flex-column gap-2" style="font-size:13px;">
+                                <div><strong>Loại:</strong> @_selectedNode.DeviceType</div>
+                                <div><strong>IP:</strong> <span class="font-mono">@_selectedNode.IpAddress</span></div>
+                                <div><strong>Vị trí:</strong> @_selectedNode.LocationName</div>
+                                <div><strong>Trạng thái:</strong> @_selectedNode.StatusDetail</div>
+                            </div>
 
-            <div class="d-flex flex-column gap-4">
-                @foreach (var item in _topRam.Take(4))
-                {
-                    var barCol = item.Value >= 85 ? "var(--noc-critical)" : item.Value >= 75 ? "var(--noc-warning)" : "var(--noc-accent)";
-                    <div>
-                        <div class="d-flex justify-space-between align-center mb-1">
-                            <span style="font-size:13px;">
-                                <span class="font-mono" style="font-weight:500;color:var(--noc-text-primary);">@item.AssetCode</span>
-                                <span style="color:var(--noc-text-secondary);"> · @item.DeviceName</span>
-                            </span>
-                            <span class="font-mono" style="font-size:13px;font-weight:500;color:var(--noc-text-primary);">@item.Value.ToString("0.0")%</span>
-                        </div>
-                        <div class="noc-meter-track">
-                            <div class="noc-meter-fill" style="@($"width:{Math.Clamp(item.Value, 2, 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barCol};")"></div>
-                        </div>
-                    </div>
+                            <MudGrid Spacing="2" Class="my-3">
+                                <MudItem xs="4">
+                                    <MudPaper Outlined="true" Class="pa-2 text-center">
+                                        <MudText Typo="Typo.caption">Ping</MudText>
+                                        <MudText Typo="Typo.subtitle2" Class="font-mono">@(_selectedNode.LatestPingMs.HasValue ? $"{_selectedNode.LatestPingMs}ms" : "—")</MudText>
+                                    </MudPaper>
+                                </MudItem>
+                                <MudItem xs="4">
+                                    <MudPaper Outlined="true" Class="pa-2 text-center">
+                                        <MudText Typo="Typo.caption">CPU</MudText>
+                                        <MudText Typo="Typo.subtitle2" Class="font-mono">@(_selectedNode.LatestCpuPercent.HasValue ? $"{_selectedNode.LatestCpuPercent}%" : "—")</MudText>
+                                    </MudPaper>
+                                </MudItem>
+                                <MudItem xs="4">
+                                    <MudPaper Outlined="true" Class="pa-2 text-center">
+                                        <MudText Typo="Typo.caption">RAM</MudText>
+                                        <MudText Typo="Typo.subtitle2" Class="font-mono">@(_selectedNode.LatestRamPercent.HasValue ? $"{_selectedNode.LatestRamPercent}%" : "—")</MudText>
+                                    </MudPaper>
+                                </MudItem>
+                            </MudGrid>
+
+                            <div class="d-flex flex-column gap-2 mt-3">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" FullWidth="true"
+                                           Href="@($"/devices/{_selectedNode.Id}")" StartIcon="@Icons.Material.Outlined.Description">
+                                    Mở Lý lịch &amp; Hiệu năng
+                                </MudButton>
+
+                                <AuthorizeView Policy="@AppPolicies.Operator">
+                                    @{
+                                        var isMaint = _selectedNode.Status == "Maintenance";
+                                    }
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Info" Size="Size.Small" FullWidth="true"
+                                               OnClick="@(() => ToggleMaintenanceAsync(_selectedNode.Id, !isMaint))">
+                                        @(isMaint ? "Tắt chế độ Bảo trì" : "Bật chế độ Bảo trì")
+                                    </MudButton>
+
+                                    @if (_isLabMode)
+                                    {
+                                        var isForcedDown = SimController.GetForcedDownDeviceIds().Contains(_selectedNode.Id);
+                                        <MudButton Variant="Variant.Filled" Color="@(isForcedDown ? Color.Success : Color.Error)" Size="Size.Small" FullWidth="true"
+                                                   StartIcon="@(isForcedDown ? Icons.Material.Outlined.Power : Icons.Material.Outlined.PowerOff)"
+                                                   OnClick="@(() => ToggleSimOutageAsync(_selectedNode.Id, !isForcedDown))">
+                                            @(isForcedDown ? "Khôi phục kết nối (Lab)" : "Mô phỏng mất kết nối (Lab)")
+                                        </MudButton>
+                                    }
+                                </AuthorizeView>
+                            </div>
+                        </MudPaper>
+                    </MudItem>
                 }
-                @if (_topRam.Count == 0)
+                else if (_selectedEdge is not null)
                 {
-                    <div class="noc-meta">Chưa có dữ liệu RAM từ Agent</div>
+                    <MudItem xs="12" lg="3">
+                        <MudPaper Elevation="0" Class="pa-4" Style="height:100%;background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-radius:10px;">
+                            <div class="d-flex justify-space-between align-center">
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:500;">Trạng thái liên kết</MudText>
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Đóng bảng liên kết"
+                                               OnClick="@(() => _selectedEdge = null)" />
+                            </div>
+                            <MudDivider Class="my-2" />
+                            <div class="d-flex flex-column gap-2" style="font-size:13px;">
+                                <div><strong>Loại cáp:</strong> @_selectedEdge.LinkType (@_selectedEdge.BandwidthMbps Mbps)</div>
+                                <div><strong>Cổng:</strong> <span class="font-mono">@_selectedEdge.SourcePort ↔ @_selectedEdge.TargetPort</span></div>
+                                <div><strong>Lưu lượng:</strong> <span class="font-mono">@_selectedEdge.Label</span></div>
+                                <div><strong>Trạng thái:</strong> @_selectedEdge.Status</div>
+                            </div>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" FullWidth="true" Class="mt-4"
+                                       Href="/topology" StartIcon="@Icons.Material.Outlined.Edit">
+                                Chỉnh sửa trên Sơ đồ đầy đủ
+                            </MudButton>
+                        </MudPaper>
+                    </MudItem>
                 }
-            </div>
-        </MudPaper>
-    </MudItem>
-</MudGrid>
+            </MudGrid>
+        </div>
+    }
+    else
+    {
+        <!-- TAB 2: 4 PERFORMANCE METRIC PANELS (PING, BANDWIDTH, CPU, RAM) -->
+        <div class="pa-4">
+            <MudGrid Spacing="3">
+                <!-- Campus Latency Chart (8 cols, 280px height) -->
+                <MudItem xs="12" lg="8">
+                    <MudPaper Elevation="0" Class="pa-5 noc-card" Style="height:100%;">
+                        <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
+                            <div>
+                                <div class="noc-section-title">Độ trễ Ping toàn khu vực (ms)</div>
+                                <div class="noc-meta mt-1">Lấy mẫu định kỳ trên toàn bộ thiết bị đang giám sát</div>
+                            </div>
+                            <div class="d-flex align-center gap-4 noc-meta">
+                                <span class="d-flex align-center gap-2">
+                                    <span style="width:12px;height:2px;background:var(--noc-accent);display:inline-block;"></span>
+                                    Trung bình
+                                </span>
+                                <span class="d-flex align-center gap-2">
+                                    <span style="width:12px;border-top:1.5px dashed var(--noc-warning);display:inline-block;"></span>
+                                    Đỉnh
+                                </span>
+                            </div>
+                        </div>
+                        <div id="chart-campus-latency" style="width:100%;height:280px;"></div>
+                    </MudPaper>
+                </MudItem>
+
+                <!-- Ranked List: Top Link Bandwidth -->
+                <MudItem xs="12" lg="4">
+                    <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between" Style="height:100%;">
+                        <div class="d-flex justify-space-between align-start mb-4">
+                            <div>
+                                <div class="noc-section-title">Top băng thông liên kết</div>
+                                <div class="noc-meta mt-1">Lưu lượng Uplink hiện tại</div>
+                            </div>
+                            <span class="noc-tag font-mono">1 Gbps</span>
+                        </div>
+
+                        <div class="d-flex flex-column gap-4 my-auto">
+                            @{
+                                var bwMax = Math.Max(500.0, _topBw.Select(x => x.Value).DefaultIfEmpty(100).Max());
+                            }
+                            @for (int i = 0; i < Math.Min(5, _topBw.Count); i++)
+                            {
+                                var item = _topBw[i];
+                                var pct = Math.Clamp(item.Value / bwMax * 100.0, 4, 100);
+                                var barCol = i == 0 ? "var(--noc-accent)" : "var(--noc-text-muted)";
+                                <div>
+                                    <div class="d-flex justify-space-between align-center mb-1">
+                                        <span class="font-mono" style="font-size:13px;font-weight:500;color:var(--noc-text-primary);">@item.AssetCode</span>
+                                        <span class="font-mono" style="font-size:12px;color:var(--noc-text-secondary);">@item.Value.ToString("0.0") Mbps</span>
+                                    </div>
+                                    <div class="noc-meter-track">
+                                        <div class="noc-meter-fill" style="@($"width:{pct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barCol};")"></div>
+                                    </div>
+                                </div>
+                            }
+                            @if (_topBw.Count == 0)
+                            {
+                                <div class="noc-meta">Chưa có dữ liệu lưu lượng liên kết</div>
+                            }
+                        </div>
+                    </MudPaper>
+                </MudItem>
+
+                <!-- Resource Utilization: CPU (6 cols) -->
+                <MudItem xs="12" lg="6">
+                    <MudPaper Elevation="0" Class="pa-5 noc-card">
+                        <div class="d-flex justify-space-between align-baseline mb-4">
+                            <div class="noc-section-title">Top sử dụng CPU</div>
+                            <span class="noc-meta font-mono">Ngưỡng cảnh báo 80%</span>
+                        </div>
+
+                        <div class="d-flex flex-column gap-4">
+                            @foreach (var item in _topCpu.Take(4))
+                            {
+                                var barCol = item.Value >= 85 ? "var(--noc-critical)" : item.Value >= 70 ? "var(--noc-warning)" : "var(--noc-accent)";
+                                <div>
+                                    <div class="d-flex justify-space-between align-center mb-1">
+                                        <span style="font-size:13px;">
+                                            <span class="font-mono" style="font-weight:500;color:var(--noc-text-primary);">@item.AssetCode</span>
+                                            <span style="color:var(--noc-text-secondary);"> · @item.DeviceName</span>
+                                        </span>
+                                        <span class="font-mono" style="font-size:13px;font-weight:500;color:var(--noc-text-primary);">@item.Value.ToString("0.0")%</span>
+                                    </div>
+                                    <div class="noc-meter-track">
+                                        <div class="noc-meter-fill" style="@($"width:{Math.Clamp(item.Value, 2, 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barCol};")"></div>
+                                    </div>
+                                </div>
+                            }
+                            @if (_topCpu.Count == 0)
+                            {
+                                <div class="noc-meta">Chưa có dữ liệu CPU từ Agent</div>
+                            }
+                        </div>
+                    </MudPaper>
+                </MudItem>
+
+                <!-- Resource Utilization: RAM (6 cols) -->
+                <MudItem xs="12" lg="6">
+                    <MudPaper Elevation="0" Class="pa-5 noc-card">
+                        <div class="d-flex justify-space-between align-baseline mb-4">
+                            <div class="noc-section-title">Top sử dụng RAM</div>
+                            <span class="noc-meta font-mono">Ngưỡng cảnh báo 85%</span>
+                        </div>
+
+                        <div class="d-flex flex-column gap-4">
+                            @foreach (var item in _topRam.Take(4))
+                            {
+                                var barCol = item.Value >= 85 ? "var(--noc-critical)" : item.Value >= 75 ? "var(--noc-warning)" : "var(--noc-accent)";
+                                <div>
+                                    <div class="d-flex justify-space-between align-center mb-1">
+                                        <span style="font-size:13px;">
+                                            <span class="font-mono" style="font-weight:500;color:var(--noc-text-primary);">@item.AssetCode</span>
+                                            <span style="color:var(--noc-text-secondary);"> · @item.DeviceName</span>
+                                        </span>
+                                        <span class="font-mono" style="font-size:13px;font-weight:500;color:var(--noc-text-primary);">@item.Value.ToString("0.0")%</span>
+                                    </div>
+                                    <div class="noc-meter-track">
+                                        <div class="noc-meter-fill" style="@($"width:{Math.Clamp(item.Value, 2, 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}%;background:{barCol};")"></div>
+                                    </div>
+                                </div>
+                            }
+                            @if (_topRam.Count == 0)
+                            {
+                                <div class="noc-meta">Chưa có dữ liệu RAM từ Agent</div>
+                            }
+                        </div>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </div>
+    }
+</MudPaper>
 
 <!-- Active Alerts Table -->
 <MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
@@ -325,12 +501,28 @@
 </MudPaper>
 
 @code {
+    private const string HomeTopologyCanvasId = "home-topology-canvas";
+
     private DashboardSummaryDto _summary = new(0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0);
     private List<Alert> _activeAlerts = [];
     private List<LatencyPointDto> _latencyHistory = [];
     private List<TopMetricItemDto> _topCpu = [];
     private List<TopMetricItemDto> _topRam = [];
     private List<TopMetricItemDto> _topBw = [];
+
+    // Embedded Interactive Topology state
+    private TopologyGraphDto _graph = new([], []);
+    private List<Location> _locations = [];
+    private int? _filterLocationId;
+    private TopologyNodeDto? _selectedNode;
+    private TopologyEdgeDto? _selectedEdge;
+    private bool _canEdit;
+    private bool _dataLoaded;
+    private bool _topologyReady;
+    private bool _needsChartRender;
+    private int _activeTab;
+    private DotNetObjectReference<Home>? _dotNetRef;
+
     private bool _isLabMode;
     private DateTime _lastUpdated = DateTime.Now;
     private bool _disposed;
@@ -338,15 +530,27 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _canEdit = user.IsInRole(AppRoles.Admin) || user.IsInRole(AppRoles.QTM);
+        _locations = await LocationSvc.GetAllAsync();
+
         ThemeState.OnChanged += OnThemeChanged;
         EventBus.OnEvent += OnMonitoringEvent;
         await LoadDataAsync();
+        _dataLoaded = true;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        if (_disposed || !_dataLoaded) return;
+
+        if (_activeTab == 0 && !_topologyReady)
         {
+            await InitTopologyAsync();
+        }
+        else if (_activeTab == 1 && _needsChartRender)
+        {
+            _needsChartRender = false;
             await RenderChartsAsync();
         }
     }
@@ -359,20 +563,114 @@
         _topCpu = await DashboardSvc.GetTopDevicesByMetricAsync(MetricKeys.CpuPercent, "%");
         _topRam = await DashboardSvc.GetTopDevicesByMetricAsync(MetricKeys.RamPercent, "%");
         _topBw = await DashboardSvc.GetTopBandwidthLinksAsync();
+        _graph = await TopologySvc.GetGraphAsync(_filterLocationId);
         _isLabMode = await SimController.IsEnabledAsync();
+
+        if (_selectedNode is not null)
+            _selectedNode = _graph.Nodes.FirstOrDefault(n => n.Id == _selectedNode.Id);
+        if (_selectedEdge is not null)
+            _selectedEdge = _graph.Edges.FirstOrDefault(e => e.Id == _selectedEdge.Id);
+
         _lastUpdated = DateTime.Now;
     }
 
+    private async Task InitTopologyAsync()
+    {
+        if (_disposed) return;
+        try
+        {
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            var ok = await JS.InvokeAsync<bool>("SmartCampusTopology.init", HomeTopologyCanvasId, _graph, _dotNetRef, ThemeState.IsDarkMode, _canEdit);
+            _topologyReady = ok;
+        }
+        catch { /* JS not ready or disconnected */ }
+    }
+
+    private async Task UpdateTopologyDeltaAsync(bool fitAfter = false)
+    {
+        if (_disposed || !_topologyReady || _activeTab != 0) return;
+        try
+        {
+            await JS.InvokeVoidAsync("SmartCampusTopology.updateDelta", HomeTopologyCanvasId, _graph, ThemeState.IsDarkMode);
+            if (fitAfter)
+                await JS.InvokeVoidAsync("SmartCampusTopology.fit", HomeTopologyCanvasId);
+        }
+        catch { /* ignore circuit teardown */ }
+    }
+
+    private async Task OnActiveTabChangedAsync(int newIndex)
+    {
+        if (newIndex == _activeTab) return;
+
+        // Cleanly dispose visual instance on the tab being hidden
+        if (_activeTab == 0 && _topologyReady)
+        {
+            _topologyReady = false;
+            try { await JS.InvokeVoidAsync("SmartCampusTopology.dispose", HomeTopologyCanvasId); }
+            catch { /* ignore */ }
+        }
+        else if (_activeTab == 1)
+        {
+            try { await JS.InvokeVoidAsync("SmartCampusCharts.dispose", "chart-campus-latency"); }
+            catch { /* ignore */ }
+        }
+
+        _activeTab = newIndex;
+        if (_activeTab == 1)
+            _needsChartRender = true;
+    }
+
+    [JSInvokable]
+    public void OnNodeSelected(int deviceId)
+    {
+        _selectedEdge = null;
+        _selectedNode = _graph.Nodes.FirstOrDefault(n => n.Id == deviceId);
+        InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public void OnEdgeSelected(int linkId)
+    {
+        _selectedNode = null;
+        _selectedEdge = _graph.Edges.FirstOrDefault(e => e.Id == linkId);
+        InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnNodePositionChanged(int deviceId, double x, double y)
+    {
+        if (!_canEdit) return;
+        await TopologySvc.SaveNodePositionAsync(deviceId, x, y);
+    }
+
+    private async Task OnLocationFilterChangedAsync(int? locationId)
+    {
+        _filterLocationId = locationId;
+        _selectedNode = null;
+        _selectedEdge = null;
+        _graph = await TopologySvc.GetGraphAsync(_filterLocationId);
+        await UpdateTopologyDeltaAsync(fitAfter: true);
+        StateHasChanged();
+    }
+
+    private Task ZoomTopologyAsync(double factor) => JS.InvokeVoidAsync("SmartCampusTopology.zoom", HomeTopologyCanvasId, factor).AsTask();
+    private Task FitTopologyAsync() => JS.InvokeVoidAsync("SmartCampusTopology.fit", HomeTopologyCanvasId).AsTask();
+    private Task AutoLayoutTopologyAsync() => JS.InvokeVoidAsync("SmartCampusTopology.autoLayout", HomeTopologyCanvasId).AsTask();
+
     private async Task RefreshAllAsync()
     {
+        if (_disposed) return;
         await LoadDataAsync();
         StateHasChanged();
-        await RenderChartsAsync();
+        if (_activeTab == 0)
+            await UpdateTopologyDeltaAsync();
+        else if (_activeTab == 1)
+            await RenderChartsAsync();
     }
 
     private async Task RenderChartsAsync()
     {
-        if (_disposed) return;
+        if (_disposed || _activeTab != 1) return;
         try
         {
             await JS.InvokeVoidAsync("SmartCampusCharts.renderLatencyChart",
@@ -385,7 +683,13 @@
         catch { /* JS not ready or disconnected */ }
     }
 
-    private void OnThemeChanged() => _ = InvokeAsync(RenderChartsAsync);
+    private void OnThemeChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_activeTab == 0)
+            await UpdateTopologyDeltaAsync();
+        else if (_activeTab == 1)
+            await RenderChartsAsync();
+    });
 
     private void OnMonitoringEvent(MonitoringUpdateEvent evt)
     {
@@ -397,13 +701,28 @@
         _ = InvokeAsync(RefreshAllAsync);
     }
 
+    private async Task ToggleMaintenanceAsync(int deviceId, bool enable)
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        await DeviceSvc.ToggleMaintenanceModeAsync(deviceId, enable, user.Identity?.Name ?? "qtm", GetRole(user));
+        Snackbar.Add(enable ? "Đã bật chế độ Bảo trì (tạm dừng cảnh báo)." : "Đã tắt chế độ Bảo trì.", Severity.Info);
+        await RefreshAllAsync();
+    }
+
+    private async Task ToggleSimOutageAsync(int deviceId, bool isDown)
+    {
+        await SimController.InjectDeviceOutageAsync(deviceId, isDown);
+        Snackbar.Add(isDown ? "Đã mô phỏng mất kết nối — sơ đồ đang cập nhật khoanh vùng BFS." : "Đã khôi phục kết nối mô phỏng.",
+            isDown ? Severity.Warning : Severity.Success);
+    }
+
     private async Task SimulateCoreOutageAsync()
     {
         var devices = await DeviceSvc.GetDevicesAsync();
         var core = devices.FirstOrDefault(d => d.AssetCode == "SW-A1-01") ?? devices.FirstOrDefault(d => d.DeviceType == DeviceType.Switch);
         if (core is null) return;
         await SimController.InjectDeviceOutageAsync(core.Id, true);
-        Snackbar.Add($"Đã mô phỏng mất kết nối {core.AssetCode} ({core.Name}). Mở Sơ đồ mạng để xem khoanh vùng BFS.", Severity.Warning);
+        Snackbar.Add($"Đã mô phỏng mất kết nối {core.AssetCode} ({core.Name}) — xem trực tiếp khoanh vùng BFS trên sơ đồ mạng.", Severity.Warning);
     }
 
     private async Task ResetSimulationAsync()
@@ -428,16 +747,42 @@
         Nav.NavigateTo("/incidents");
     }
 
+    private static Color GetStatusColor(string status) => status switch
+    {
+        "Online" => Color.Success,
+        "Warning" or "Suppressed" => Color.Warning,
+        "Critical" => Color.Error,
+        "Maintenance" => Color.Info,
+        _ => Color.Default
+    };
+
+    private static string GetLocIndent(LocationType type) => type switch
+    {
+        LocationType.School => "",
+        LocationType.Building => "  ",
+        LocationType.Floor => "    ",
+        LocationType.Room => "      ",
+        _ => ""
+    };
+
     private static string GetHealthColor(double pct) =>
         pct >= 90 ? "var(--noc-online-text)" : pct >= 70 ? "var(--noc-warning-text)" : "var(--noc-critical-text)";
 
     private static string GetRole(ClaimsPrincipal u) =>
         u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : u.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         _disposed = true;
         ThemeState.OnChanged -= OnThemeChanged;
         EventBus.OnEvent -= OnMonitoringEvent;
+        try
+        {
+            if (_topologyReady)
+                await JS.InvokeVoidAsync("SmartCampusTopology.dispose", HomeTopologyCanvasId);
+            await JS.InvokeVoidAsync("SmartCampusCharts.dispose", "chart-campus-latency");
+        }
+        catch { /* circuit already closed */ }
+        _dotNetRef?.Dispose();
     }
 }
