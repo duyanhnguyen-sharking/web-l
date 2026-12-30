@@ -1,6 +1,7 @@
 @page "/Account/Login"
 @layout SmartCampus.Web.Components.Layout.EmptyLayout
 @attribute [AllowAnonymous]
+@inject IWebHostEnvironment Env
 
 <PageTitle>Đăng nhập — Smart Campus Monitor</PageTitle>
 
@@ -16,74 +17,111 @@
                         <div class="login-org-sub">Hệ thống giám sát mạng &amp; tài sản CNTT</div>
                     </div>
                 </div>
-                <h1 class="login-title">Đăng nhập hệ thống</h1>
+                <h1 class="login-title">@(Is2FaStep ? "Xác thực hai lớp (2FA)" : "Đăng nhập hệ thống")</h1>
             </div>
 
             @if (!string.IsNullOrEmpty(Error))
             {
                 <div class="login-error" role="alert">
-                    Email hoặc mật khẩu không đúng, hoặc tài khoản đang bị khóa.
+                    @GetErrorMessage(Error)
                 </div>
             }
 
-            <form method="post" action="/account/login-submit" class="login-form">
-                <input type="hidden" name="returnUrl" value="@ReturnUrl" />
-
-                <div class="login-field">
-                    <label for="login-email">Email đăng nhập</label>
-                    <div class="login-input-wrap">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                            <rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" />
-                        </svg>
-                        <input id="login-email" name="email" type="email" required autocomplete="username" value="admin@campus.local" placeholder="admin@campus.local" />
-                    </div>
-                </div>
-
-                <div class="login-field">
-                    <label for="login-password">Mật khẩu</label>
-                    <div class="login-input-wrap">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                            <rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                        </svg>
-                        <input id="login-password" name="password" type="password" required autocomplete="current-password" value="Admin@123" placeholder="Nhập mật khẩu" />
-                        <button type="button" class="login-eye-btn" onclick="togglePass()" aria-label="Hiện hoặc ẩn mật khẩu">
+            @if (Is2FaStep)
+            {
+                <form method="post" action="/account/verify-2fa" class="login-form">
+                    <div class="login-field">
+                        <label for="login-2fa-code">Mã xác thực 6 chữ số (Google/Microsoft Authenticator hoặc Mã khôi phục)</label>
+                        <div class="login-input-wrap">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
                             </svg>
-                        </button>
+                            <input id="login-2fa-code" name="code" type="text" required autocomplete="one-time-code"
+                                   inputmode="text" maxlength="16" autofocus
+                                   placeholder="Nhập mã 6 số hoặc XXXX-XXXX" />
+                        </div>
                     </div>
-                </div>
 
-                <button type="submit" class="login-submit">
-                    <span>Đăng nhập</span>
-                </button>
-            </form>
+                    <button type="submit" class="login-submit">
+                        <span>Xác nhận đăng nhập</span>
+                    </button>
 
-            <div class="login-divider"></div>
+                    <div style="text-align:center;margin-top:4px;">
+                        <a href="/Account/Login" style="font-size:12px;color:var(--noc-text-muted);text-decoration:none;">
+                            ← Quay lại màn hình đăng nhập
+                        </a>
+                    </div>
+                </form>
+            }
+            else
+            {
+                <form method="post" action="/account/login-submit" class="login-form">
+                    <input type="hidden" name="returnUrl" value="@ReturnUrl" />
 
-            <div>
-                <p class="login-quick-label">Chọn nhanh tài khoản kiểm thử</p>
-                <div class="login-roles">
-                    <button type="button" class="role-card role-card-active" onclick="fillLogin('admin@campus.local','Admin@123',this)">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
-                        </svg>
-                        <span>Admin</span>
+                    <div class="login-field">
+                        <label for="login-email">Email đăng nhập</label>
+                        <div class="login-input-wrap">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                                <rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" />
+                            </svg>
+                            <input id="login-email" name="email" type="email" required autocomplete="username"
+                                   value="@(Env.IsDevelopment() ? "admin@campus.local" : "")"
+                                   placeholder="admin@campus.local" />
+                        </div>
+                    </div>
+
+                    <div class="login-field">
+                        <label for="login-password">Mật khẩu</label>
+                        <div class="login-input-wrap">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                                <rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
+                            <input id="login-password" name="password" type="password" required autocomplete="current-password"
+                                   value="@(Env.IsDevelopment() ? "Admin@123" : "")"
+                                   placeholder="Nhập mật khẩu" />
+                            <button type="button" id="login-eye-btn" class="login-eye-btn" onclick="togglePass(this)"
+                                    aria-label="Hiện hoặc ẩn mật khẩu" aria-pressed="false">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="login-submit">
+                        <span>Đăng nhập</span>
                     </button>
-                    <button type="button" class="role-card" onclick="fillLogin('qtm@campus.local','Qtm@123',this)">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                            <rect x="2" y="12" width="20" height="8" rx="2" /><path d="M6 12V7M18 12V7M6 16h.01M10 16h.01" />
-                        </svg>
-                        <span>Quản trị mạng</span>
-                    </button>
-                    <button type="button" class="role-card" onclick="fillLogin('lanhdao@campus.local','LanhDao@123',this)">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                            <circle cx="12" cy="8" r="4" /><path d="M20 21a8 8 0 1 0-16 0" />
-                        </svg>
-                        <span>Lãnh đạo</span>
-                    </button>
-                </div>
-            </div>
+                </form>
+
+                @if (Env.IsDevelopment())
+                {
+                    <div class="login-divider"></div>
+
+                    <div>
+                        <p class="login-quick-label">Chọn nhanh tài khoản kiểm thử (Development)</p>
+                        <div class="login-roles">
+                            <button type="button" class="role-card role-card-active" onclick="fillLogin('admin@campus.local','Admin@123',this)">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+                                </svg>
+                                <span>Admin</span>
+                            </button>
+                            <button type="button" class="role-card" onclick="fillLogin('qtm@campus.local','Qtm@123',this)">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                                    <rect x="2" y="12" width="20" height="8" rx="2" /><path d="M6 12V7M18 12V7M6 16h.01M10 16h.01" />
+                                </svg>
+                                <span>Quản trị mạng</span>
+                            </button>
+                            <button type="button" class="role-card" onclick="fillLogin('lanhdao@campus.local','LanhDao@123',this)">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                                    <circle cx="12" cy="8" r="4" /><path d="M20 21a8 8 0 1 0-16 0" />
+                                </svg>
+                                <span>Lãnh đạo</span>
+                            </button>
+                        </div>
+                    </div>
+                }
+            }
         </div>
     </main>
 </div>
@@ -187,10 +225,13 @@
         background: var(--noc-chrome);
         color: var(--noc-text-primary);
         font-size: 14px;
-        transition: border-color 140ms var(--noc-ease);
+        transition: border-color 140ms var(--noc-ease), box-shadow 140ms var(--noc-ease);
     }
-    .login-input-wrap input:focus {
+    .login-input-wrap input:focus,
+    .login-input-wrap input:focus-visible {
+        outline: none;
         border-color: var(--noc-accent);
+        box-shadow: 0 0 0 3px var(--noc-accent-bg);
     }
     .login-input-wrap input:is(:autofill, :-webkit-autofill) {
         box-shadow:
@@ -288,19 +329,40 @@
 </style>
 
 <script>
-    function fillLogin(email, pass, btn) {
-        document.getElementById('login-email').value = email;
-        document.getElementById('login-password').value = pass;
-        document.querySelectorAll('.role-card').forEach(el => el.classList.remove('role-card-active'));
-        if (btn) btn.classList.add('role-card-active');
-    }
-    function togglePass() {
+    function togglePass(btn) {
         const inp = document.getElementById('login-password');
-        inp.type = inp.type === 'password' ? 'text' : 'password';
+        if (!inp) return;
+        const showing = inp.type === 'password';
+        inp.type = showing ? 'text' : 'password';
+        if (btn) btn.setAttribute('aria-pressed', showing ? 'true' : 'false');
     }
 </script>
+@if (Env.IsDevelopment())
+{
+    <script>
+        function fillLogin(email, pass, btn) {
+            const e = document.getElementById('login-email');
+            const p = document.getElementById('login-password');
+            if (e) e.value = email;
+            if (p) p.value = pass;
+            document.querySelectorAll('.role-card').forEach(el => el.classList.remove('role-card-active'));
+            if (btn) btn.classList.add('role-card-active');
+        }
+    </script>
+}
 
 @code {
     [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "step")] public string? Step { get; set; }
     [SupplyParameterFromQuery(Name = "ReturnUrl")] public string? ReturnUrl { get; set; }
+
+    private bool Is2FaStep => string.Equals(Step, "2fa", StringComparison.OrdinalIgnoreCase);
+
+    private static string GetErrorMessage(string code) => code switch
+    {
+        "locked" => "Tài khoản đang bị tạm khóa do nhập sai nhiều lần. Vui lòng thử lại sau ít phút.",
+        "2fa_invalid" => "Mã xác thực 2 lớp (TOTP) hoặc mã khôi phục không chính xác.",
+        "2fa_expired" => "Phiên xác thực 2 lớp đã hết hạn. Vui lòng đăng nhập lại từ đầu.",
+        _ => "Email hoặc mật khẩu không đúng, hoặc tài khoản đang bị khóa tạm thời."
+    };
 }

@@ -31,15 +31,15 @@
         </MudSelect>
 
         <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
-            <MudIconButton Icon="@Icons.Material.Outlined.ZoomIn" OnClick="@(() => ZoomAsync(1.2))" title="Phóng to" />
-            <MudIconButton Icon="@Icons.Material.Outlined.ZoomOut" OnClick="@(() => ZoomAsync(0.8))" title="Thu nhỏ" />
-            <MudIconButton Icon="@Icons.Material.Outlined.CenterFocusStrong" OnClick="FitCanvasAsync" title="Vừa khung nhìn" />
-            <MudIconButton Icon="@Icons.Material.Outlined.AutoGraph" OnClick="AutoLayoutAsync" title="Tự sắp xếp phân cấp" />
+            <MudIconButton Icon="@Icons.Material.Outlined.ZoomIn" OnClick="@(() => ZoomAsync(1.2))" title="Phóng to" aria-label="Phóng to sơ đồ mạng" />
+            <MudIconButton Icon="@Icons.Material.Outlined.ZoomOut" OnClick="@(() => ZoomAsync(0.8))" title="Thu nhỏ" aria-label="Thu nhỏ sơ đồ mạng" />
+            <MudIconButton Icon="@Icons.Material.Outlined.CenterFocusStrong" OnClick="FitCanvasAsync" title="Vừa khung nhìn" aria-label="Căn vừa khung nhìn sơ đồ mạng" />
+            <MudIconButton Icon="@Icons.Material.Outlined.AutoGraph" OnClick="AutoLayoutAsync" title="Tự sắp xếp phân cấp" aria-label="Tự sắp xếp phân cấp sơ đồ mạng" />
         </MudButtonGroup>
 
         <AuthorizeView Policy="@AppPolicies.Operator">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-                       StartIcon="@Icons.Material.Outlined.AddLink" OnClick="@(() => _showAddLinkDialog = true)">
+                       StartIcon="@Icons.Material.Outlined.AddLink" OnClick="OpenAddLinkDialog">
                 Nối liên kết
             </MudButton>
             @if (_isLabMode)
@@ -60,6 +60,8 @@
     <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-critical);display:inline-block;"></span> Sự cố gốc</span>
     <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;border:1.5px dashed var(--noc-suppressed);display:inline-block;"></span> Bị cô lập (BFS)</span>
     <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-info);display:inline-block;"></span> Bảo trì</span>
+    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:#94A3B8;display:inline-block;"></span> Quá hạn (Stale)</span>
+    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:#64748B;display:inline-block;"></span> Chưa rõ</span>
     <span class="d-flex align-center gap-2 ml-2"><span style="width:16px;height:3px;background:var(--noc-online);display:inline-block;border-radius:2px;"></span> Cáp quang</span>
     <span class="d-flex align-center gap-2"><span style="width:16px;height:2px;background:var(--noc-accent);display:inline-block;border-radius:2px;"></span> Ethernet</span>
 </div>
@@ -84,7 +86,7 @@
                         <MudText Typo="Typo.h6" Class="mt-2 font-mono" Style="font-weight:500;">@_selectedNode.AssetCode</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">@_selectedNode.Name</MudText>
                     </div>
-                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _selectedNode = null)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Đóng chi tiết thiết bị" aria-label="Đóng chi tiết thiết bị" OnClick="@(() => _selectedNode = null)" />
                 </div>
 
                 <MudDivider Class="my-3" />
@@ -152,7 +154,7 @@
             <MudPaper Elevation="0" Class="pa-4 noc-card">
                 <div class="d-flex justify-space-between align-center">
                     <MudText Typo="Typo.subtitle1" Style="font-weight:500;">Chi tiết liên kết</MudText>
-                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _selectedEdge = null)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Đóng chi tiết liên kết" aria-label="Đóng chi tiết liên kết" OnClick="@(() => _selectedEdge = null)" />
                 </div>
                 <MudDivider Class="my-2" />
                 <div class="d-flex flex-column gap-2" style="font-size:13px;">
@@ -219,6 +221,8 @@
 </MudDialog>
 
 @code {
+    public sealed record NodePositionUpdate(int DeviceId, double X, double Y);
+
     private TopologyGraphDto _graph = new([], []);
     private List<Location> _locations = [];
     private int? _filterLocationId;
@@ -227,8 +231,10 @@
     private bool _isLabMode;
     private bool _canEdit;
     private bool _canvasReady;
-    private bool _disposed;
+    private volatile bool _disposed;
     private DotNetObjectReference<Topology>? _dotNetRef;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private int _refreshPending;
 
     private bool _showAddLinkDialog;
     private int _newLinkSourceId;
@@ -245,11 +251,7 @@
         _locations = await LocationSvc.GetAllAsync();
         _isLabMode = await SimController.IsEnabledAsync();
         _graph = await TopologySvc.GetGraphAsync(_filterLocationId);
-        if (_graph.Nodes.Count >= 2)
-        {
-            _newLinkSourceId = _graph.Nodes[0].Id;
-            _newLinkTargetId = _graph.Nodes[1].Id;
-        }
+        SyncAddLinkDefaults();
 
         ThemeState.OnChanged += OnThemeChanged;
         EventBus.OnEvent += OnMonitoringEvent;
@@ -257,35 +259,81 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        if (_disposed || _canvasReady) return;
+        try
         {
-            _dotNetRef = DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("SmartCampusTopology.init", "topology-canvas", _graph, _dotNetRef, ThemeState.IsDarkMode, _canEdit);
-            _canvasReady = true;
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            var ok = await JS.InvokeAsync<bool>("SmartCampusTopology.init", "topology-canvas", _graph, _dotNetRef, ThemeState.IsDarkMode, _canEdit);
+            if (!_disposed)
+            {
+                _canvasReady = ok;
+            }
         }
+        catch { /* JS not ready or disconnected */ }
+    }
+
+    private void SyncAddLinkDefaults()
+    {
+        var ids = _graph.Nodes.Select(n => n.Id).ToHashSet();
+        if (!ids.Contains(_newLinkSourceId))
+            _newLinkSourceId = _graph.Nodes.FirstOrDefault()?.Id ?? 0;
+        if (!ids.Contains(_newLinkTargetId) || _newLinkTargetId == _newLinkSourceId)
+            _newLinkTargetId = _graph.Nodes.FirstOrDefault(n => n.Id != _newLinkSourceId)?.Id ?? 0;
+    }
+
+    private void OpenAddLinkDialog()
+    {
+        if (_graph.Nodes.Count < 2)
+        {
+            Snackbar.Add("Cần ít nhất 2 thiết bị trong khung nhìn hiện tại để tạo liên kết.", Severity.Warning);
+            return;
+        }
+        SyncAddLinkDefaults();
+        _showAddLinkDialog = true;
     }
 
     [JSInvokable]
     public void OnNodeSelected(int deviceId)
     {
+        if (_disposed) return;
         _selectedEdge = null;
         _selectedNode = _graph.Nodes.FirstOrDefault(n => n.Id == deviceId);
-        InvokeAsync(StateHasChanged);
+        _ = SafeInvokeAsync(() => { StateHasChanged(); return Task.CompletedTask; });
     }
 
     [JSInvokable]
     public void OnEdgeSelected(int linkId)
     {
+        if (_disposed) return;
         _selectedNode = null;
         _selectedEdge = _graph.Edges.FirstOrDefault(e => e.Id == linkId);
-        InvokeAsync(StateHasChanged);
+        _ = SafeInvokeAsync(() => { StateHasChanged(); return Task.CompletedTask; });
     }
 
     [JSInvokable]
     public async Task OnNodePositionChanged(int deviceId, double x, double y)
     {
-        if (!_canEdit) return;
-        await TopologySvc.SaveNodePositionAsync(deviceId, x, y);
+        if (_disposed || !_canEdit) return;
+        try
+        {
+            await TopologySvc.SaveNodePositionAsync(deviceId, x, y);
+        }
+        catch { /* ignore transient save error */ }
+    }
+
+    [JSInvokable]
+    public async Task OnNodesPositionsChanged(List<NodePositionUpdate> positions)
+    {
+        if (_disposed || !_canEdit || positions is null || positions.Count == 0) return;
+        try
+        {
+            foreach (var p in positions)
+            {
+                if (_disposed) return;
+                await TopologySvc.SaveNodePositionAsync(p.DeviceId, p.X, p.Y);
+            }
+        }
+        catch { /* ignore transient save error */ }
     }
 
     private async Task OnLocationFilterChanged(int? locationId)
@@ -298,83 +346,192 @@
 
     private async Task RefreshCanvasDeltaAsync(bool fitAfter = false)
     {
-        if (_disposed || !_canvasReady) return;
+        if (_disposed) return;
+        bool entered = false;
         try
         {
-            _graph = await TopologySvc.GetGraphAsync(_filterLocationId);
-            _isLabMode = await SimController.IsEnabledAsync();
+            entered = await _refreshGate.WaitAsync(0);
+            if (!entered)
+            {
+                Interlocked.Exchange(ref _refreshPending, 1);
+                return;
+            }
 
-            if (_selectedNode is not null)
-                _selectedNode = _graph.Nodes.FirstOrDefault(n => n.Id == _selectedNode.Id);
-            if (_selectedEdge is not null)
-                _selectedEdge = _graph.Edges.FirstOrDefault(e => e.Id == _selectedEdge.Id);
+            do
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                if (_disposed) return;
 
-            await JS.InvokeVoidAsync("SmartCampusTopology.updateDelta", "topology-canvas", _graph, ThemeState.IsDarkMode);
-            if (fitAfter)
-                await JS.InvokeVoidAsync("SmartCampusTopology.fit", "topology-canvas");
-            StateHasChanged();
+                _graph = await TopologySvc.GetGraphAsync(_filterLocationId);
+                _isLabMode = await SimController.IsEnabledAsync();
+                SyncAddLinkDefaults();
+
+                if (_selectedNode is not null)
+                    _selectedNode = _graph.Nodes.FirstOrDefault(n => n.Id == _selectedNode.Id);
+                if (_selectedEdge is not null)
+                    _selectedEdge = _graph.Edges.FirstOrDefault(e => e.Id == _selectedEdge.Id);
+
+                if (_disposed) return;
+
+                if (_canvasReady)
+                {
+                    await JS.InvokeVoidAsync("SmartCampusTopology.updateDelta", "topology-canvas", _graph, ThemeState.IsDarkMode);
+                    if (fitAfter)
+                        await JS.InvokeVoidAsync("SmartCampusTopology.fit", "topology-canvas");
+                }
+                fitAfter = false;
+                StateHasChanged();
+            }
+            while (!_disposed && Interlocked.Exchange(ref _refreshPending, 0) == 1);
         }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
         catch { /* ignore circuit teardown */ }
+        finally
+        {
+            if (entered)
+            {
+                try { _refreshGate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
     }
 
-    private void OnThemeChanged() => _ = InvokeAsync(() => RefreshCanvasDeltaAsync());
+    private void OnThemeChanged() => _ = SafeInvokeAsync(() => RefreshCanvasDeltaAsync());
 
     private void OnMonitoringEvent(MonitoringUpdateEvent evt)
     {
         if (_disposed || !_canvasReady) return;
         if (evt.EventType is "Topology" or "Alert" or "DeviceStatus" or "Simulation")
         {
-            _ = InvokeAsync(() => RefreshCanvasDeltaAsync());
+            _ = SafeInvokeAsync(() => RefreshCanvasDeltaAsync());
         }
     }
 
-    private Task ZoomAsync(double factor) => JS.InvokeVoidAsync("SmartCampusTopology.zoom", "topology-canvas", factor).AsTask();
-    private Task FitCanvasAsync() => JS.InvokeVoidAsync("SmartCampusTopology.fit", "topology-canvas").AsTask();
-    private Task AutoLayoutAsync() => JS.InvokeVoidAsync("SmartCampusTopology.autoLayout", "topology-canvas").AsTask();
+    private async Task SafeInvokeAsync(Func<Task> action)
+    {
+        if (_disposed) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await action();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore circuit teardown */ }
+    }
+
+    private async Task ZoomAsync(double factor)
+    {
+        if (_disposed) return;
+        try { await JS.InvokeVoidAsync("SmartCampusTopology.zoom", "topology-canvas", factor); }
+        catch { /* ignore circuit teardown */ }
+    }
+
+    private async Task FitCanvasAsync()
+    {
+        if (_disposed) return;
+        try { await JS.InvokeVoidAsync("SmartCampusTopology.fit", "topology-canvas"); }
+        catch { /* ignore circuit teardown */ }
+    }
+
+    private async Task AutoLayoutAsync()
+    {
+        if (_disposed) return;
+        try { await JS.InvokeVoidAsync("SmartCampusTopology.autoLayout", "topology-canvas"); }
+        catch { /* ignore circuit teardown */ }
+    }
 
     private async Task CreateLinkAsync()
     {
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        var (ok, err) = await TopologySvc.AddLinkAsync(_newLinkSourceId, _newLinkTargetId, _newLinkSrcPort, _newLinkDstPort,
-            _newLinkType, _newLinkBandwidth, user.Identity?.Name ?? "qtm", GetRole(user));
-        if (!ok)
+        if (_newLinkSourceId <= 0 || _newLinkTargetId <= 0)
         {
-            Snackbar.Add(err ?? "Không tạo được liên kết.", Severity.Error);
+            Snackbar.Add("Vui lòng chọn đầy đủ thiết bị nguồn và đích.", Severity.Warning);
             return;
         }
-        _showAddLinkDialog = false;
-        Snackbar.Add("Đã thêm liên kết Topology.", Severity.Success);
-        await RefreshCanvasDeltaAsync();
+        if (_newLinkSourceId == _newLinkTargetId)
+        {
+            Snackbar.Add("Thiết bị nguồn và thiết bị đích không được trùng nhau.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var (ok, err) = await TopologySvc.AddLinkAsync(_newLinkSourceId, _newLinkTargetId, _newLinkSrcPort, _newLinkDstPort,
+                _newLinkType, _newLinkBandwidth, user.Identity?.Name ?? "qtm", GetRole(user));
+            if (!ok)
+            {
+                Snackbar.Add(err ?? "Không tạo được liên kết.", Severity.Error);
+                return;
+            }
+            _showAddLinkDialog = false;
+            Snackbar.Add("Đã thêm liên kết Topology.", Severity.Success);
+            await RefreshCanvasDeltaAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi tạo liên kết: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task DeleteSelectedLinkAsync(int linkId)
     {
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        await TopologySvc.DeleteLinkAsync(linkId, user.Identity?.Name ?? "qtm", GetRole(user));
-        _selectedEdge = null;
-        Snackbar.Add("Đã xóa liên kết.", Severity.Info);
-        await RefreshCanvasDeltaAsync();
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            await TopologySvc.DeleteLinkAsync(linkId, user.Identity?.Name ?? "qtm", GetRole(user));
+            _selectedEdge = null;
+            Snackbar.Add("Đã xóa liên kết.", Severity.Info);
+            await RefreshCanvasDeltaAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể xóa liên kết: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task ToggleMaintenanceAsync(int deviceId, bool enable)
     {
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        await DeviceSvc.ToggleMaintenanceModeAsync(deviceId, enable, user.Identity?.Name ?? "qtm", GetRole(user));
-        Snackbar.Add(enable ? "Đã bật chế độ Bảo trì (tạm dừng cảnh báo)." : "Đã tắt chế độ Bảo trì.", Severity.Info);
-        await RefreshCanvasDeltaAsync();
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            await DeviceSvc.ToggleMaintenanceModeAsync(deviceId, enable, user.Identity?.Name ?? "qtm", GetRole(user));
+            Snackbar.Add(enable ? "Đã bật chế độ Bảo trì (tạm dừng cảnh báo)." : "Đã tắt chế độ Bảo trì.", Severity.Info);
+            await RefreshCanvasDeltaAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể đổi chế độ bảo trì: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task ToggleSimOutageAsync(int deviceId, bool isDown)
     {
-        await SimController.InjectDeviceOutageAsync(deviceId, isDown);
-        Snackbar.Add(isDown ? "Đã mô phỏng mất kết nối — BFS đang khoanh vùng." : "Đã khôi phục kết nối mô phỏng.",
-            isDown ? Severity.Warning : Severity.Success);
+        try
+        {
+            await SimController.InjectDeviceOutageAsync(deviceId, isDown);
+            Snackbar.Add(isDown ? "Đã mô phỏng mất kết nối — BFS đang khoanh vùng." : "Đã khôi phục kết nối mô phỏng.",
+                isDown ? Severity.Warning : Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi thao tác giả lập: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task ResetLabFaultsAsync()
     {
-        await SimController.ResetAllFaultsAsync();
-        Snackbar.Add("Đã khôi phục toàn bộ nút mô phỏng.", Severity.Success);
+        try
+        {
+            await SimController.ResetAllFaultsAsync();
+            Snackbar.Add("Đã khôi phục toàn bộ nút mô phỏng.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể khôi phục Lab: {ex.Message}", Severity.Error);
+        }
     }
 
     private static Color GetStatusColor(string status) => status switch
@@ -405,10 +562,10 @@
         EventBus.OnEvent -= OnMonitoringEvent;
         try
         {
-            if (_canvasReady)
-                await JS.InvokeVoidAsync("SmartCampusTopology.dispose", "topology-canvas");
+            await JS.InvokeVoidAsync("SmartCampusTopology.dispose", "topology-canvas");
         }
         catch { /* circuit already closed */ }
         _dotNetRef?.Dispose();
+        _refreshGate.Dispose();
     }
 }

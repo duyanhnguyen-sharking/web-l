@@ -296,16 +296,32 @@ public static class DbSeeder
             var samples = new List<MetricSample>();
             foreach (var d in allDevices)
             {
+                d.LastAttemptUtc = now;
+                d.LastValidMeasurementUtc = now;
+                d.LastSuccessUtc = now;
+                d.LastPingAttemptUtc = now;
+                d.LastPingValidUtc = now;
+                d.LastPingSuccessUtc = now;
+                d.LastSeenUtc = now;
+                if (d.MonitoringMode == MonitoringMode.PingAndAgent)
+                    d.LastAgentHeartbeatUtc = now;
+
                 for (int i = 12; i >= 1; i--)
                 {
                     var ts = now.AddMinutes(-i * 5);
-                    samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.PingRttMs, Value = Math.Round(1.2 + rng.NextDouble() * 8.5, 2), Unit = "ms", TimestampUtc = ts });
-                    samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.PingLossPercent, Value = 0, Unit = "%", TimestampUtc = ts });
+                    samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.PingRttMs, Value = Math.Round(1.2 + rng.NextDouble() * 8.5, 2), Unit = "ms", TimestampUtc = ts, EnvironmentKind = MonitoringEnvironment.Lab, SourceKind = MetricSource.Seed, Quality = MetricQuality.Good });
+                    samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.PingLossPercent, Value = 0, Unit = "%", TimestampUtc = ts, EnvironmentKind = MonitoringEnvironment.Lab, SourceKind = MetricSource.Seed, Quality = MetricQuality.Good });
                     if (d.MonitoringMode == MonitoringMode.PingAndAgent)
                     {
-                        samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.CpuPercent, Value = Math.Round(18 + rng.NextDouble() * 38, 1), Unit = "%", TimestampUtc = ts });
-                        samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.RamPercent, Value = Math.Round(35 + rng.NextDouble() * 32, 1), Unit = "%", TimestampUtc = ts });
-                        samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.DiskMaxPercent, Value = Math.Round(42 + rng.NextDouble() * 20, 1), Unit = "%", TimestampUtc = ts });
+                        samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.CpuPercent, Value = Math.Round(18 + rng.NextDouble() * 38, 1), Unit = "%", TimestampUtc = ts, EnvironmentKind = MonitoringEnvironment.Lab, SourceKind = MetricSource.Seed, Quality = MetricQuality.Good });
+                        samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.RamPercent, Value = Math.Round(35 + rng.NextDouble() * 32, 1), Unit = "%", TimestampUtc = ts, EnvironmentKind = MonitoringEnvironment.Lab, SourceKind = MetricSource.Seed, Quality = MetricQuality.Good });
+                        samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.DiskMaxPercent, Value = Math.Round(42 + rng.NextDouble() * 20, 1), Unit = "%", TimestampUtc = ts, EnvironmentKind = MonitoringEnvironment.Lab, SourceKind = MetricSource.Seed, Quality = MetricQuality.Good });
+                    }
+                    if (d.DeviceType == DeviceType.AccessPoint)
+                    {
+                        samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.ApConnectedClients, Value = 14 + rng.Next(0, 26), Unit = "clients", TimestampUtc = ts, EnvironmentKind = MonitoringEnvironment.Lab, SourceKind = MetricSource.Seed, Quality = MetricQuality.Good });
+                        samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.ApSignalDbm, Value = -54 - rng.Next(0, 16), Unit = "dBm", TimestampUtc = ts, EnvironmentKind = MonitoringEnvironment.Lab, SourceKind = MetricSource.Seed, Quality = MetricQuality.Good });
+                        samples.Add(new MetricSample { DeviceId = d.Id, MetricKey = MetricKeys.ApChannelUtilPercent, Value = Math.Round(24 + rng.NextDouble() * 44, 1), Unit = "%", TimestampUtc = ts, EnvironmentKind = MonitoringEnvironment.Lab, SourceKind = MetricSource.Seed, Quality = MetricQuality.Good });
                     }
                 }
             }
@@ -321,6 +337,180 @@ public static class DbSeeder
                 Details = "Khởi tạo dữ liệu mẫu Tòa nhà A (12 thiết bị mạng/CNTT và 3 Template giám sát)."
             });
 
+            await db.SaveChangesAsync(ct);
+        }
+
+        // 7. Seed Phase 1-3 enterprise tables idempotently (works on both fresh and upgraded DBs!)
+        await SeedEnterpriseExtensionsAsync(db, ct);
+    }
+
+    private static async Task SeedEnterpriseExtensionsAsync(AppDbContext db, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+
+        if (!await db.ServiceCheckTargets.AnyAsync(ct))
+        {
+            var targets = new List<ServiceCheckTarget>
+            {
+                new()
+                {
+                    Name = "Cổng Đào tạo Tín chỉ",
+                    CheckType = ServiceCheckType.Https,
+                    TargetHostOrUrl = "https://daotao.campus.local",
+                    Category = "Website Đào tạo",
+                    ExpectedStatusCode = 200,
+                    ExpectedKeyword = "Đào tạo",
+                    IntervalSeconds = 60,
+                    LastStatus = OperationalStatus.Online,
+                    LastLatencyMs = 42.5,
+                    LastStatusCode = 200,
+                    LastCheckedUtc = now,
+                    LastSuccessUtc = now,
+                    Uptime24hPercent = 99.8,
+                    SslDaysRemaining = 145
+                },
+                new()
+                {
+                    Name = "Hệ thống Học trực tuyến (LMS)",
+                    CheckType = ServiceCheckType.Https,
+                    TargetHostOrUrl = "https://lms.campus.local",
+                    Category = "Website Đào tạo",
+                    ExpectedStatusCode = 200,
+                    ExpectedKeyword = "LMS",
+                    IntervalSeconds = 60,
+                    LastStatus = OperationalStatus.Online,
+                    LastLatencyMs = 68.2,
+                    LastStatusCode = 200,
+                    LastCheckedUtc = now,
+                    LastSuccessUtc = now,
+                    Uptime24hPercent = 99.5,
+                    SslDaysRemaining = 92
+                },
+                new()
+                {
+                    Name = "Cổng Thông tin Điện tử Học viện",
+                    CheckType = ServiceCheckType.Https,
+                    TargetHostOrUrl = "https://portal.campus.local",
+                    Category = "Cổng Thông tin",
+                    ExpectedStatusCode = 200,
+                    IntervalSeconds = 60,
+                    LastStatus = OperationalStatus.Online,
+                    LastLatencyMs = 54.0,
+                    LastStatusCode = 200,
+                    LastCheckedUtc = now,
+                    LastSuccessUtc = now,
+                    Uptime24hPercent = 100.0,
+                    SslDaysRemaining = 210
+                },
+                new()
+                {
+                    Name = "DNS Nội bộ (Primary Resolver)",
+                    CheckType = ServiceCheckType.Dns,
+                    TargetHostOrUrl = "daotao.campus.local",
+                    Category = "DNS Nội bộ",
+                    ExpectedDnsIp = "10.10.1.10",
+                    IntervalSeconds = 30,
+                    LastStatus = OperationalStatus.Online,
+                    LastLatencyMs = 4.8,
+                    LastResolvedIp = "10.10.1.10",
+                    LastCheckedUtc = now,
+                    LastSuccessUtc = now,
+                    Uptime24hPercent = 100.0
+                }
+            };
+            db.ServiceCheckTargets.AddRange(targets);
+            await db.SaveChangesAsync(ct);
+
+            var rng = new Random(101);
+            foreach (var t in targets)
+            {
+                for (int i = 10; i >= 1; i--)
+                {
+                    var baseLat = t.CheckType == ServiceCheckType.Dns ? 3.5 : 40.0;
+                    db.ServiceCheckResults.Add(new ServiceCheckResult
+                    {
+                        TargetId = t.Id,
+                        EnvironmentKind = MonitoringEnvironment.Lab,
+                        TimestampUtc = now.AddMinutes(-i * 6),
+                        Success = true,
+                        LatencyMs = Math.Round(baseLat + rng.NextDouble() * (t.CheckType == ServiceCheckType.Dns ? 6.0 : 45.0), 1),
+                        StatusCode = t.CheckType == ServiceCheckType.Dns ? null : 200,
+                        ResolvedIp = t.CheckType == ServiceCheckType.Dns ? "10.10.1.10" : null
+                    });
+                }
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (!await db.VlanSegments.AnyAsync(ct))
+        {
+            var locServer = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Code == "A101-SRV", ct);
+            var locLab = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Code == "A201-LAB", ct);
+            var locBldg = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Code == "TOA-A", ct);
+            var locSchool = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Code == "TRG-01", ct);
+
+            var vlanMgmt = new VlanSegment { VlanId = 10, Name = "VLAN-MGMT-CORE", SubnetCidr = "10.10.1.0/24", GatewayIp = "10.10.1.1", Department = "Trung tâm CNTT & Hạ tầng", LocationId = locServer?.Id, BandwidthCapMbps = 10000, IsIsolated = false, Purpose = "Quản trị thiết bị mạng lõi & máy chủ" };
+            var vlanLab = new VlanSegment { VlanId = 20, Name = "VLAN-LAB-CNTT", SubnetCidr = "10.10.2.0/24", GatewayIp = "10.10.2.1", Department = "Khoa Công nghệ Thông tin", LocationId = locLab?.Id, BandwidthCapMbps = 1000, IsIsolated = false, Purpose = "Phòng máy thực hành A201" };
+            var vlanStaff = new VlanSegment { VlanId = 30, Name = "VLAN-WIFI-GV", SubnetCidr = "10.10.3.0/24", GatewayIp = "10.10.3.1", Department = "Khối Giảng viên & Phòng ban", LocationId = locBldg?.Id, BandwidthCapMbps = 1000, IsIsolated = false, Purpose = "Wi-Fi nội bộ giảng viên & cán bộ" };
+            var vlanStudent = new VlanSegment { VlanId = 40, Name = "VLAN-WIFI-SV", SubnetCidr = "10.10.4.0/23", GatewayIp = "10.10.4.1", Department = "Học viên & Sinh viên", LocationId = locSchool?.Id, BandwidthCapMbps = 500, IsIsolated = true, Purpose = "Wi-Fi học viên (cô lập truy cập VLAN quản trị)" };
+            db.VlanSegments.AddRange(vlanMgmt, vlanLab, vlanStaff, vlanStudent);
+            await db.SaveChangesAsync(ct);
+
+            var devicesWithoutVlan = await db.Devices.Where(d => d.VlanSegmentId == null).ToListAsync(ct);
+            foreach (var d in devicesWithoutVlan)
+            {
+                if (d.DeviceType == DeviceType.AccessPoint) d.VlanSegmentId = vlanStaff.Id;
+                else if (d.IpAddress?.StartsWith("10.10.2.", StringComparison.Ordinal) == true) d.VlanSegmentId = vlanLab.Id;
+                else d.VlanSegmentId = vlanMgmt.Id;
+            }
+            if (devicesWithoutVlan.Count > 0) await db.SaveChangesAsync(ct);
+        }
+
+        if (!await db.OnCallShifts.AnyAsync(ct))
+        {
+            db.OnCallShifts.AddRange(
+                new OnCallShift
+                {
+                    StaffName = "Trần Minh Mạng",
+                    StaffEmail = "qtm@campus.local",
+                    PhoneOrTelegram = "@minhmang_noc · 0912.345.678",
+                    RoleTitle = "Kỹ sư Quản trị mạng chính",
+                    ShiftType = ShiftType.Morning,
+                    DaysOfWeek = "T2,T3,T4,T5,T6",
+                    StartTime = "07:00",
+                    EndTime = "12:00",
+                    AssignedArea = "Tòa nhà A & Phòng Server A101",
+                    IsActive = true,
+                    Notes = "Phụ trách trực ca sáng — Core Switch, Firewall và máy chủ"
+                },
+                new OnCallShift
+                {
+                    StaffName = "Nguyễn Văn Quản Trị",
+                    StaffEmail = "admin@campus.local",
+                    PhoneOrTelegram = "@admin_noc · 0988.111.222",
+                    RoleTitle = "Trưởng ca Trực NOC",
+                    ShiftType = ShiftType.Afternoon,
+                    DaysOfWeek = "T2,T3,T4,T5,T6,T7",
+                    StartTime = "12:00",
+                    EndTime = "18:00",
+                    AssignedArea = "Toàn trường",
+                    IsActive = true,
+                    Notes = "Phụ trách trực ca chiều — Lab thực hành, Wi-Fi và sự cố khẩn"
+                },
+                new OnCallShift
+                {
+                    StaffName = "Lê Hoàng Kỹ Thuật",
+                    StaffEmail = "qtm@campus.local",
+                    PhoneOrTelegram = "@hoangkt_noc · 0909.888.999",
+                    RoleTitle = "Kỹ thuật viên trực đêm",
+                    ShiftType = ShiftType.Night,
+                    DaysOfWeek = "Hàng ngày",
+                    StartTime = "18:00",
+                    EndTime = "07:00",
+                    AssignedArea = "Phòng Server & Cổng Đào tạo",
+                    IsActive = true,
+                    Notes = "Trực cảnh báo ngoài giờ, sao lưu CSDL & hỗ trợ Telegram"
+                });
             await db.SaveChangesAsync(ct);
         }
     }

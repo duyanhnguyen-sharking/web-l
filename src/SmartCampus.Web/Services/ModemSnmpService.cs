@@ -2,8 +2,10 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using SmartCampus.Collector.Services;
+using SmartCampus.Core.Enums;
 using SmartCampus.Core.Interfaces;
 using SmartCampus.Core.Models;
 
@@ -12,11 +14,16 @@ namespace SmartCampus.Web.Services;
 /// <summary>
 /// Manages SNMP-monitored Modems / Routers / Gateways, polls interfaces + ARP/Bridge client tables,
 /// computes per-interface real-time bandwidth (Mbps), maintains traffic/client trend history,
-/// and encrypts SNMP credentials on disk using ISecretProtector.
+/// and encrypts SNMP credentials atomically on disk using ISecretProtector.
 /// </summary>
-public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
+public sealed class ModemSnmpService : ISnmpExternalTargetsProvider, IDisposable
 {
     private const int MaxHistoryPoints = 60;
+    private const int MaxOfflineClientsPerModem = 500;
+    private const int MaxDnsCacheEntries = 2048;
+    private static readonly TimeSpan OfflineClientRetention = TimeSpan.FromHours(24);
+    private static readonly TimeSpan PositiveDnsTtl = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan NegativeDnsTtl = TimeSpan.FromMinutes(2);
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -28,16 +35,20 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
     private readonly ISnmpBandwidthCalculator _bwCalculator;
     private readonly IMonitoringEventBus _eventBus;
     private readonly LanMonitorService _lanMonitor;
+    private readonly IMonitoringModeController? _modeController;
     private readonly ILogger<ModemSnmpService> _logger;
     private readonly string _storePath;
 
     private readonly object _sync = new();
+    private readonly object _fileIoLock = new();
     private readonly List<ModemProfileConfig> _profiles = [];
     private readonly ConcurrentDictionary<string, ModemPollSnapshot> _snapshots = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Dictionary<int, (ulong InOctets, ulong OutOctets, DateTime TimestampUtc, bool Is64Bit)>> _prevCounters = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DateTime> _lastAttemptUtc = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, string?> _dnsCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (string? Hostname, DateTime ExpiresUtc)> _dnsCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _modemLocks = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool IsBlockedByLabMode => _modeController is not null && !_modeController.CanRunRealNetworkTasks();
 
     public ModemSnmpService(
         IWebHostEnvironment env,
@@ -45,15 +56,27 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
         ISnmpBandwidthCalculator bwCalculator,
         IMonitoringEventBus eventBus,
         LanMonitorService lanMonitor,
-        ILogger<ModemSnmpService> logger)
+        ILogger<ModemSnmpService> logger,
+        IMonitoringModeController? modeController = null,
+        IConfiguration? configuration = null)
     {
         _protector = protector;
         _bwCalculator = bwCalculator;
         _eventBus = eventBus;
         _lanMonitor = lanMonitor;
         _logger = logger;
-        _storePath = Path.Combine(env.ContentRootPath, "App_Data", "modem-snmp.json");
+        _modeController = modeController;
+        var dataDir = configuration?["SmartCampus:DataDirectory"];
+        var baseDir = string.IsNullOrWhiteSpace(dataDir) ? Path.Combine(env.ContentRootPath, "App_Data") : Path.Combine(env.ContentRootPath, dataDir);
+        _storePath = Path.Combine(baseDir, "modem-snmp.json");
         LoadFromDisk();
+    }
+
+    public void Dispose()
+    {
+        foreach (var gate in _modemLocks.Values)
+            gate.Dispose();
+        _modemLocks.Clear();
     }
 
     public List<GatewayCandidateDto> DetectDefaultGateways()
@@ -119,6 +142,7 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
 
     public ModemProfileConfig? GetProfile(string modemId)
     {
+        if (string.IsNullOrWhiteSpace(modemId)) return null;
         lock (_sync)
         {
             var found = _profiles.FirstOrDefault(p => p.Id.Equals(modemId, StringComparison.OrdinalIgnoreCase));
@@ -160,7 +184,7 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
 
     public ModemPollSnapshot GetSnapshot(string modemId)
     {
-        if (_snapshots.TryGetValue(modemId, out var snap))
+        if (!string.IsNullOrWhiteSpace(modemId) && _snapshots.TryGetValue(modemId, out var snap))
         {
             lock (_sync)
             {
@@ -173,7 +197,14 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
 
     public ModemProfileConfig SaveProfile(ModemProfileConfig input, SnmpCredentials credentials)
     {
-        var ip = input.IpAddress.Trim();
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(credentials);
+
+        var rawIp = input.IpAddress?.Trim() ?? string.Empty;
+        if (!IPAddress.TryParse(rawIp, out var parsedIp))
+            throw new ArgumentException("Địa chỉ IP Modem/Router không hợp lệ.", nameof(input));
+
+        var ip = parsedIp.ToString();
         var port = input.Port is > 0 and <= 65535 ? input.Port : 161;
         var ver = input.Version is "1" or "2c" or "3" ? input.Version : "2c";
         var pollSec = Math.Clamp(input.PollIntervalSeconds, 10, 3600);
@@ -211,7 +242,8 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
             }
             else
             {
-                var ipChanged = !string.Equals(existing.IpAddress, ip, StringComparison.OrdinalIgnoreCase);
+                var targetChanged = !string.Equals(existing.IpAddress, ip, StringComparison.OrdinalIgnoreCase)
+                    || existing.Port != port;
                 existing.Name = string.IsNullOrWhiteSpace(input.Name) ? $"Modem {ip}" : input.Name.Trim();
                 existing.IpAddress = ip;
                 existing.Port = port;
@@ -222,7 +254,7 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
                 existing.LocationLabel = string.IsNullOrWhiteSpace(input.LocationLabel) ? "Cổng mạng chính" : input.LocationLabel.Trim();
                 saved = existing;
 
-                if (ipChanged)
+                if (targetChanged)
                 {
                     _prevCounters.TryRemove(existing.Id, out _);
                     _snapshots.TryRemove(existing.Id, out _);
@@ -237,17 +269,23 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
 
     public bool DeleteProfile(string modemId)
     {
+        if (string.IsNullOrWhiteSpace(modemId)) return false;
+
         bool removed;
         lock (_sync)
         {
             removed = _profiles.RemoveAll(p => p.Id.Equals(modemId, StringComparison.OrdinalIgnoreCase)) > 0;
+            if (removed)
+            {
+                _snapshots.TryRemove(modemId, out _);
+                _prevCounters.TryRemove(modemId, out _);
+                _lastAttemptUtc.TryRemove(modemId, out _);
+                _modemLocks.TryRemove(modemId, out _);
+            }
         }
 
         if (removed)
         {
-            _snapshots.TryRemove(modemId, out _);
-            _prevCounters.TryRemove(modemId, out _);
-            _lastAttemptUtc.TryRemove(modemId, out _);
             SaveToDisk();
             _eventBus.Publish(new MonitoringUpdateEvent("ModemSnmp"));
         }
@@ -257,24 +295,32 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
 
     public bool TogglePeriodicPause(string modemId)
     {
+        if (string.IsNullOrWhiteSpace(modemId)) return false;
+
         var paused = false;
+        var found = false;
         lock (_sync)
         {
-            var found = _profiles.FirstOrDefault(p => p.Id.Equals(modemId, StringComparison.OrdinalIgnoreCase));
-            if (found is not null)
+            var profile = _profiles.FirstOrDefault(p => p.Id.Equals(modemId, StringComparison.OrdinalIgnoreCase));
+            if (profile is not null)
             {
-                found.IsPeriodicPaused = !found.IsPeriodicPaused;
-                paused = found.IsPeriodicPaused;
+                profile.IsPeriodicPaused = !profile.IsPeriodicPaused;
+                paused = profile.IsPeriodicPaused;
+                found = true;
             }
         }
-        SaveToDisk();
-        _eventBus.Publish(new MonitoringUpdateEvent("ModemSnmp"));
+
+        if (found)
+        {
+            SaveToDisk();
+            _eventBus.Publish(new MonitoringUpdateEvent("ModemSnmp"));
+        }
         return paused;
     }
 
     public void ClearOfflineClients(string modemId)
     {
-        if (_snapshots.TryGetValue(modemId, out var snap))
+        if (!string.IsNullOrWhiteSpace(modemId) && _snapshots.TryGetValue(modemId, out var snap))
         {
             lock (_sync)
             {
@@ -290,6 +336,22 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
         SnmpCredentials credentials,
         CancellationToken ct = default)
     {
+        if (_modeController is not null)
+        {
+            var snap = await _modeController.EnsureInitializedAsync(ct);
+            if (snap.Environment != MonitoringEnvironment.Live)
+            {
+                return new ModemSnmpTestResult(
+                    false,
+                    0,
+                    "Đang bật Lab Mode — hệ thống đã khóa truy vấn SNMP mạng thật.",
+                    null,
+                    0,
+                    0,
+                    "Vào Cài đặt (/settings) → Tab 1 tắt Lab Mode để chuyển sang Live Mode trước khi quét Modem thật.");
+            }
+        }
+
         var walk = await ModemSnmpWalker.PollModemAsync(ipAddress, port, credentials, ct);
         return new ModemSnmpTestResult(
             walk.Reachable,
@@ -303,6 +365,21 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
 
     public async Task<ModemPollSnapshot> PollModemAsync(string modemId, CancellationToken ct = default)
     {
+        if (_modeController is not null)
+        {
+            var snap = await _modeController.EnsureInitializedAsync(ct);
+            if (snap.Environment != MonitoringEnvironment.Live)
+            {
+                return new ModemPollSnapshot
+                {
+                    ModemId = modemId,
+                    Reachable = false,
+                    StatusMessage = "Đang bật Lab Mode — tạm dừng truy vấn SNMP mạng thật.",
+                    DiagnosticHint = "Tắt Lab Mode tại Cài đặt (/settings) để kích hoạt đọc SNMP trực tiếp từ Modem/Router."
+                };
+            }
+        }
+
         var profile = GetProfile(modemId);
         if (profile is null)
             return new ModemPollSnapshot { ModemId = modemId, Reachable = false, StatusMessage = "Không tìm thấy cấu hình Modem." };
@@ -311,6 +388,11 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
         await gate.WaitAsync(ct);
         try
         {
+            // Re-check after acquiring gate in case profile was deleted while waiting
+            profile = GetProfile(modemId);
+            if (profile is null)
+                return new ModemPollSnapshot { ModemId = modemId, Reachable = false, StatusMessage = "Cấu hình Modem đã bị xóa." };
+
             _lastAttemptUtc[modemId] = DateTime.UtcNow;
             var creds = DecryptCredentials(profile);
             var walk = await ModemSnmpWalker.PollModemAsync(profile.IpAddress, profile.Port, creds, ct);
@@ -322,100 +404,10 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
                 await EnrichHostnamesAsync(walk.Clients, ct);
             }
 
-            ModemPollSnapshot updated;
-            lock (_sync)
+            ModemPollSnapshot? updated = ApplyWalkResult(modemId, walk, now);
+            if (updated is null)
             {
-                var snap = _snapshots.GetOrAdd(modemId, _ => new ModemPollSnapshot { ModemId = modemId });
-                snap.Reachable = walk.Reachable;
-                snap.ResponseMs = walk.ElapsedMs;
-                snap.LastPollUtc = now;
-                snap.StatusMessage = walk.StatusMessage;
-                snap.DiagnosticHint = walk.DiagnosticHint;
-
-                if (walk.Reachable)
-                {
-                    snap.SystemInfo = walk.SystemInfo;
-
-                    // Calculate real-time bandwidth delta (Mbps) for each interface
-                    var prevMap = _prevCounters.GetOrAdd(modemId, _ => new Dictionary<int, (ulong, ulong, DateTime, bool)>());
-                    var nextMap = new Dictionary<int, (ulong, ulong, DateTime, bool)>();
-
-                    foreach (var iface in walk.Interfaces)
-                    {
-                        if (iface.InOctets.HasValue && iface.OutOctets.HasValue)
-                        {
-                            if (prevMap.TryGetValue(iface.IfIndex, out var prev))
-                            {
-                                var elapsed = now - prev.TimestampUtc;
-                                iface.InMbps = _bwCalculator.CalculateMbps(prev.InOctets, iface.InOctets.Value, elapsed, iface.Is64BitCounter);
-                                iface.OutMbps = _bwCalculator.CalculateMbps(prev.OutOctets, iface.OutOctets.Value, elapsed, iface.Is64BitCounter);
-                            }
-                            nextMap[iface.IfIndex] = (iface.InOctets.Value, iface.OutOctets.Value, now, iface.Is64BitCounter);
-                        }
-                    }
-                    _prevCounters[modemId] = nextMap;
-                    snap.Interfaces = walk.Interfaces;
-
-                    // Merge client list so previously connected clients remain visible as Offline
-                    var prevClientsByMac = snap.Clients
-                        .GroupBy(c => BuildClientIdentityKey(c), StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-
-                    var merged = new List<ModemClientEntry>();
-                    var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                    foreach (var fresh in walk.Clients)
-                    {
-                        var key = BuildClientIdentityKey(fresh);
-                        seenKeys.Add(key);
-                        if (prevClientsByMac.TryGetValue(key, out var old))
-                        {
-                            fresh.FirstSeenUtc = old.FirstSeenUtc;
-                            if (string.IsNullOrWhiteSpace(fresh.Hostname) && !string.IsNullOrWhiteSpace(old.Hostname))
-                                fresh.Hostname = old.Hostname;
-                        }
-                        fresh.IsOnline = true;
-                        fresh.LastSeenUtc = now;
-                        merged.Add(fresh);
-                    }
-
-                    foreach (var (key, old) in prevClientsByMac)
-                    {
-                        if (seenKeys.Contains(key)) continue;
-                        old.IsOnline = false;
-                        merged.Add(old);
-                    }
-
-                    snap.Clients = merged
-                        .OrderByDescending(c => c.IsOnline)
-                        .ThenBy(c => string.IsNullOrWhiteSpace(c.IpAddress) ? 1 : 0)
-                        .ThenBy(c => c.IpAddress, StringComparer.OrdinalIgnoreCase)
-                        .ThenBy(c => c.MacAddress, StringComparer.OrdinalIgnoreCase)
-                        .ToList();
-
-                    // Record bandwidth + online clients history sample (prefer WAN interfaces to avoid double counting)
-                    var wanIfs = walk.Interfaces.Where(i => i.PortCategory == "WAN" && i.OperStatus == "Up").ToList();
-                    var bwSource = wanIfs.Count > 0
-                        ? wanIfs
-                        : walk.Interfaces.Where(i => !i.IsVirtualOrLoopback && i.PortCategory != "Bridge/VLAN" && i.OperStatus == "Up").ToList();
-
-                    var totalIn = Math.Round(bwSource.Sum(i => i.InMbps ?? 0), 2);
-                    var totalOut = Math.Round(bwSource.Sum(i => i.OutMbps ?? 0), 2);
-                    var onlineClients = walk.Clients.Count;
-
-                    snap.History.Add(new ModemBandwidthPoint(
-                        now,
-                        totalIn,
-                        totalOut,
-                        onlineClients,
-                        walk.SystemInfo?.CpuPercent,
-                        walk.SystemInfo?.MemoryPercent));
-
-                    if (snap.History.Count > MaxHistoryPoints)
-                        snap.History.RemoveRange(0, snap.History.Count - MaxHistoryPoints);
-                }
-
-                updated = CloneSnapshot(snap);
+                return new ModemPollSnapshot { ModemId = modemId, Reachable = false, StatusMessage = "Cấu hình Modem đã bị xóa." };
             }
 
             _eventBus.Publish(new MonitoringUpdateEvent("ModemSnmp"));
@@ -427,35 +419,156 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
         }
     }
 
+    public ModemPollSnapshot? ApplyWalkResult(string modemId, ModemSnmpWalkResult walk, DateTime now)
+    {
+        lock (_sync)
+        {
+            // Prevent zombie snapshot resurrection if DeleteProfile ran while SNMP walk was in flight
+            if (!_profiles.Any(p => p.Id.Equals(modemId, StringComparison.OrdinalIgnoreCase)))
+                return null;
+
+            var snap = _snapshots.GetOrAdd(modemId, _ => new ModemPollSnapshot { ModemId = modemId });
+            snap.Reachable = walk.Reachable;
+            snap.ResponseMs = walk.ElapsedMs;
+            snap.LastPollUtc = now;
+            snap.StatusMessage = walk.StatusMessage;
+            snap.DiagnosticHint = walk.DiagnosticHint;
+
+            if (walk.Reachable)
+            {
+                snap.SystemInfo = walk.SystemInfo;
+
+                // Calculate real-time bandwidth delta (Mbps) for each interface (require matching counter width!)
+                var prevMap = _prevCounters.GetOrAdd(modemId, _ => new Dictionary<int, (ulong, ulong, DateTime, bool)>());
+                var nextMap = new Dictionary<int, (ulong, ulong, DateTime, bool)>();
+
+                foreach (var iface in walk.Interfaces)
+                {
+                    if (iface.InOctets.HasValue && iface.OutOctets.HasValue)
+                    {
+                        if (prevMap.TryGetValue(iface.IfIndex, out var prev) && prev.Is64Bit == iface.Is64BitCounter)
+                        {
+                            var elapsed = now - prev.TimestampUtc;
+                            iface.InMbps = _bwCalculator.CalculateMbps(prev.InOctets, iface.InOctets.Value, elapsed, iface.Is64BitCounter);
+                            iface.OutMbps = _bwCalculator.CalculateMbps(prev.OutOctets, iface.OutOctets.Value, elapsed, iface.Is64BitCounter);
+                        }
+                        nextMap[iface.IfIndex] = (iface.InOctets.Value, iface.OutOctets.Value, now, iface.Is64BitCounter);
+                    }
+                }
+                _prevCounters[modemId] = nextMap;
+                snap.Interfaces = walk.Interfaces;
+
+                // Merge client list so previously connected clients remain visible as Offline (bounded retention)
+                var prevClientsByKey = snap.Clients
+                    .GroupBy(c => BuildClientIdentityKey(c), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                var mergedOnline = new List<ModemClientEntry>();
+                var mergedOffline = new List<ModemClientEntry>();
+                var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var fresh in walk.Clients)
+                {
+                    var key = BuildClientIdentityKey(fresh);
+                    seenKeys.Add(key);
+                    if (prevClientsByKey.TryGetValue(key, out var old))
+                    {
+                        fresh.FirstSeenUtc = old.FirstSeenUtc;
+                        if (string.IsNullOrWhiteSpace(fresh.Hostname) && !string.IsNullOrWhiteSpace(old.Hostname))
+                            fresh.Hostname = old.Hostname;
+                    }
+                    fresh.IsOnline = true;
+                    fresh.LastSeenUtc = now;
+                    mergedOnline.Add(fresh);
+                }
+
+                foreach (var (key, old) in prevClientsByKey)
+                {
+                    if (seenKeys.Contains(key)) continue;
+                    if (now - old.LastSeenUtc > OfflineClientRetention) continue;
+                    old.IsOnline = false;
+                    mergedOffline.Add(old);
+                }
+
+                var cappedOffline = mergedOffline
+                    .OrderByDescending(c => c.LastSeenUtc)
+                    .Take(MaxOfflineClientsPerModem);
+
+                snap.Clients = mergedOnline
+                    .Concat(cappedOffline)
+                    .OrderByDescending(c => c.IsOnline)
+                    .ThenBy(c => string.IsNullOrWhiteSpace(c.IpAddress) ? 1 : 0)
+                    .ThenBy(c => c.IpAddress, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(c => c.MacAddress, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                // Record bandwidth + online clients history sample (prefer WAN interfaces to avoid double counting)
+                var wanIfs = walk.Interfaces.Where(i => i.PortCategory == "WAN" && i.OperStatus == "Up").ToList();
+                var bwSource = wanIfs.Count > 0
+                    ? wanIfs
+                    : walk.Interfaces.Where(i => !i.IsVirtualOrLoopback && i.PortCategory != "Bridge/VLAN" && i.OperStatus == "Up").ToList();
+
+                var totalIn = Math.Round(bwSource.Sum(i => i.InMbps ?? 0), 2);
+                var totalOut = Math.Round(bwSource.Sum(i => i.OutMbps ?? 0), 2);
+                var onlineClients = walk.Clients.Count;
+
+                snap.History.Add(new ModemBandwidthPoint(
+                    now,
+                    totalIn,
+                    totalOut,
+                    onlineClients,
+                    walk.SystemInfo?.CpuPercent,
+                    walk.SystemInfo?.MemoryPercent));
+
+                if (snap.History.Count > MaxHistoryPoints)
+                    snap.History.RemoveRange(0, snap.History.Count - MaxHistoryPoints);
+            }
+
+            return CloneSnapshot(snap);
+        }
+    }
+
     public async Task PollDueModemsAsync(CancellationToken ct)
     {
+        if (_modeController is not null)
+        {
+            var snap = await _modeController.EnsureInitializedAsync(ct);
+            if (snap.Environment != MonitoringEnvironment.Live)
+                return;
+        }
+
         var profiles = GetProfiles();
         var now = DateTime.UtcNow;
 
-        foreach (var p in profiles)
+        var dueProfiles = profiles
+            .Where(p => !p.IsPeriodicPaused
+                && (!_lastAttemptUtc.TryGetValue(p.Id, out var last)
+                    || (now - last).TotalSeconds >= Math.Max(10, p.PollIntervalSeconds)))
+            .ToList();
+
+        if (dueProfiles.Count == 0) return;
+
+        using var sem = new SemaphoreSlim(4, 4);
+        await Task.WhenAll(dueProfiles.Select(async p =>
         {
-            if (ct.IsCancellationRequested) break;
-            if (p.IsPeriodicPaused) continue;
-
-            if (_lastAttemptUtc.TryGetValue(p.Id, out var last)
-                && (now - last).TotalSeconds < Math.Max(10, p.PollIntervalSeconds))
-            {
-                continue;
-            }
-
+            await sem.WaitAsync(ct);
             try
             {
                 await PollModemAsync(p.Id, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                break;
+                // graceful shutdown
             }
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "Lỗi poll SNMP định kỳ cho Modem {Name} ({Ip})", p.Name, p.IpAddress);
             }
-        }
+            finally
+            {
+                sem.Release();
+            }
+        }));
     }
 
     public int SyncClientsToLanMonitor(string modemId, bool onlineOnly = true)
@@ -473,49 +586,68 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
 
     private async Task EnrichHostnamesAsync(List<ModemClientEntry> clients, CancellationToken ct)
     {
+        var now = DateTime.UtcNow;
+        PruneDnsCacheIfNeeded(now);
+
         var ipsToResolve = clients
             .Where(c => !string.IsNullOrWhiteSpace(c.IpAddress))
             .Select(c => c.IpAddress)
             .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(ip => !_dnsCache.TryGetValue(ip, out var cached) || cached.ExpiresUtc <= now)
             .ToList();
 
-        using var sem = new SemaphoreSlim(12);
-        await Task.WhenAll(ipsToResolve.Select(async ip =>
+        if (ipsToResolve.Count > 0)
         {
-            if (_dnsCache.ContainsKey(ip)) return;
-            await sem.WaitAsync(ct);
-            try
+            using var sem = new SemaphoreSlim(12, 12);
+            await Task.WhenAll(ipsToResolve.Select(async ip =>
             {
-                var task = Dns.GetHostEntryAsync(ip);
-                var completed = await Task.WhenAny(task, Task.Delay(350, ct));
-                if (completed == task)
+                await sem.WaitAsync(ct);
+                try
                 {
-                    var host = (await task).HostName;
-                    _dnsCache[ip] = string.Equals(host, ip, StringComparison.OrdinalIgnoreCase) ? null : host;
+                    using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    dnsCts.CancelAfter(350);
+                    var entry = await Dns.GetHostEntryAsync(ip, dnsCts.Token);
+                    var host = string.Equals(entry.HostName, ip, StringComparison.OrdinalIgnoreCase) ? null : entry.HostName;
+                    _dnsCache[ip] = (host, DateTime.UtcNow.Add(host is not null ? PositiveDnsTtl : NegativeDnsTtl));
                 }
-                else
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    _dnsCache[ip] = null;
+                    throw;
                 }
-            }
-            catch
-            {
-                _dnsCache[ip] = null;
-            }
-            finally
-            {
-                sem.Release();
-            }
-        }));
+                catch
+                {
+                    _dnsCache[ip] = (null, DateTime.UtcNow.Add(NegativeDnsTtl));
+                }
+                finally
+                {
+                    sem.Release();
+                }
+            }));
+        }
 
         foreach (var c in clients)
         {
             if (!string.IsNullOrWhiteSpace(c.IpAddress)
-                && _dnsCache.TryGetValue(c.IpAddress, out var host)
-                && !string.IsNullOrWhiteSpace(host))
+                && _dnsCache.TryGetValue(c.IpAddress, out var cached)
+                && !string.IsNullOrWhiteSpace(cached.Hostname))
             {
-                c.Hostname = host;
+                c.Hostname = cached.Hostname;
             }
+        }
+    }
+
+    private void PruneDnsCacheIfNeeded(DateTime now)
+    {
+        if (_dnsCache.Count <= MaxDnsCacheEntries) return;
+        foreach (var (ip, entry) in _dnsCache)
+        {
+            if (entry.ExpiresUtc <= now)
+                _dnsCache.TryRemove(ip, out _);
+        }
+        if (_dnsCache.Count > MaxDnsCacheEntries)
+        {
+            foreach (var ip in _dnsCache.Keys.Take(_dnsCache.Count - MaxDnsCacheEntries / 2))
+                _dnsCache.TryRemove(ip, out _);
         }
     }
 
@@ -524,40 +656,58 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
 
     private void LoadFromDisk()
     {
-        try
+        lock (_fileIoLock)
         {
-            if (!File.Exists(_storePath)) return;
-            var json = File.ReadAllText(_storePath);
-            var loaded = JsonSerializer.Deserialize<List<ModemProfileConfig>>(json, JsonOpts);
-            if (loaded is null) return;
-            lock (_sync)
+            try
             {
-                _profiles.Clear();
-                _profiles.AddRange(loaded);
+                if (!File.Exists(_storePath)) return;
+                var json = File.ReadAllText(_storePath, Encoding.UTF8);
+                var loaded = JsonSerializer.Deserialize<List<ModemProfileConfig>>(json, JsonOpts);
+                if (loaded is null) return;
+                lock (_sync)
+                {
+                    _profiles.Clear();
+                    _profiles.AddRange(loaded);
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Không thể nạp cấu hình Modem SNMP từ {Path}", _storePath);
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Không thể nạp cấu hình Modem SNMP từ {Path}", _storePath);
+            }
         }
     }
 
     private void SaveToDisk()
     {
-        try
+        lock (_fileIoLock)
         {
-            var dir = Path.GetDirectoryName(_storePath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            List<ModemProfileConfig> copy;
-            lock (_sync)
+            string? tmpPath = null;
+            try
             {
-                copy = _profiles.Select(CloneProfile).ToList();
+                var dir = Path.GetDirectoryName(_storePath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                List<ModemProfileConfig> copy;
+                lock (_sync)
+                {
+                    copy = _profiles.Select(CloneProfile).ToList();
+                }
+                var json = JsonSerializer.Serialize(copy, JsonOpts);
+                tmpPath = $"{_storePath}.{Guid.NewGuid():N}.tmp";
+                File.WriteAllText(tmpPath, json, new UTF8Encoding(false));
+                File.Move(tmpPath, _storePath, overwrite: true);
+                tmpPath = null;
             }
-            File.WriteAllText(_storePath, JsonSerializer.Serialize(copy, JsonOpts));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Không thể lưu cấu hình Modem SNMP vào {Path}", _storePath);
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Không thể lưu cấu hình Modem SNMP vào {Path}", _storePath);
+            }
+            finally
+            {
+                if (tmpPath is not null)
+                {
+                    try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { /* ignore */ }
+                }
+            }
         }
     }
 
@@ -636,4 +786,3 @@ public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
         History = [.. s.History]
     };
 }
-

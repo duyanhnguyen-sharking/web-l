@@ -48,10 +48,15 @@ public static class AssetCodeGenerator
             return "GEN";
 
         // Strip trailing descriptive suffixes like "-LAB", "-SRV" if already has room code, keep alphanumeric uppercase
-        var cleaned = new string(locationCode
+        var parts = locationCode
             .Trim()
             .ToUpperInvariant()
-            .Split('-', StringSplitOptions.RemoveEmptyEntries)[0]
+            .Split('-', StringSplitOptions.RemoveEmptyEntries);
+
+        if (parts.Length == 0)
+            return "GEN";
+
+        var cleaned = new string(parts[0]
             .Where(char.IsLetterOrDigit)
             .ToArray());
 

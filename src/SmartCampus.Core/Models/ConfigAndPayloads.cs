@@ -64,5 +64,37 @@ public sealed class EmailMessage
     public string HtmlBody { get; set; } = string.Empty;
     public int? AlertId { get; set; }
     public bool IsResolvedNotification { get; set; }
+    public DateTime? PreviousLastEmailSentUtc { get; set; }
 }
+
+public sealed class TelegramConfig
+{
+    public bool IsEnabled { get; set; }
+    public string BotToken { get; set; } = string.Empty;
+    public string ChatId { get; set; } = string.Empty;
+    public bool SendResolvedNotifications { get; set; } = true;
+    public int CooldownMinutes { get; set; } = 15;
+}
+
+public sealed class BackupConfig
+{
+    public bool AutoBackupEnabled { get; set; } = true;
+    public int BackupHourLocal { get; set; } = 3;
+    public int RetentionCount { get; set; } = 7;
+    public bool PreferSqlServerNativeBackup { get; set; } = true;
+    public DateTime? LastBackupUtc { get; set; }
+    public string? LastBackupStatus { get; set; }
+}
+
+public sealed record BackupFileInfo(
+    string FileName,
+    string Format,
+    long SizeBytes,
+    DateTime CreatedUtc,
+    string Summary);
+
+public sealed record BackupRestoreResult(
+    bool Success,
+    string Message,
+    int RestoredRecords = 0);
 

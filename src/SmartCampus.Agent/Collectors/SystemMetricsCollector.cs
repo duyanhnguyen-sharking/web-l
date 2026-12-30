@@ -95,8 +95,9 @@ public sealed class SystemMetricsCollector : IDisposable
                         if (_lastLinuxCpu is { } prev && total > prev.Total)
                         {
                             var deltaTotal = total - prev.Total;
-                            var deltaIdle = idle - prev.Idle;
+                            var deltaIdle = idle >= prev.Idle ? idle - prev.Idle : 0UL;
                             _lastLinuxCpu = (idle, total);
+                            if (deltaIdle > deltaTotal) deltaIdle = deltaTotal;
                             return (1.0 - (deltaIdle / (double)deltaTotal)) * 100.0;
                         }
                         _lastLinuxCpu = (idle, total);
@@ -172,10 +173,12 @@ public sealed class SystemMetricsCollector : IDisposable
         if (_lastNicTimestampUtc.HasValue)
         {
             var elapsedSec = (nowUtc - _lastNicTimestampUtc.Value).TotalSeconds;
-            if (elapsedSec > 0 && totalIn >= _lastNicInBytes && totalOut >= _lastNicOutBytes)
+            if (elapsedSec > 0)
             {
-                inMbps = Math.Round(((totalIn - _lastNicInBytes) * 8.0) / (elapsedSec * 1_000_000.0), 3);
-                outMbps = Math.Round(((totalOut - _lastNicOutBytes) * 8.0) / (elapsedSec * 1_000_000.0), 3);
+                if (totalIn >= _lastNicInBytes)
+                    inMbps = Math.Round(((totalIn - _lastNicInBytes) * 8.0) / (elapsedSec * 1_000_000.0), 3);
+                if (totalOut >= _lastNicOutBytes)
+                    outMbps = Math.Round(((totalOut - _lastNicOutBytes) * 8.0) / (elapsedSec * 1_000_000.0), 3);
             }
         }
 
@@ -188,7 +191,17 @@ public sealed class SystemMetricsCollector : IDisposable
     private static List<AgentDiskMetric> ReadDiskMetrics()
     {
         var list = new List<AgentDiskMetric>();
-        foreach (var d in DriveInfo.GetDrives())
+        DriveInfo[] drives;
+        try
+        {
+            drives = DriveInfo.GetDrives();
+        }
+        catch
+        {
+            return list;
+        }
+
+        foreach (var d in drives)
         {
             try
             {
@@ -247,13 +260,22 @@ public sealed class SystemMetricsCollector : IDisposable
 
     private static async Task<bool> CheckLinuxServiceAsync(string serviceName, CancellationToken ct)
     {
+        var trimmed = serviceName.Trim();
+        if (!IsValidServiceName(trimmed))
+            return false;
+
         try
         {
-            var psi = new ProcessStartInfo("systemctl", $"is-active --quiet {serviceName}")
+            var psi = new ProcessStartInfo("systemctl")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            psi.ArgumentList.Add("is-active");
+            psi.ArgumentList.Add("--quiet");
+            psi.ArgumentList.Add("--");
+            psi.ArgumentList.Add(trimmed);
+
             using var proc = Process.Start(psi);
             if (proc is null) return false;
             await proc.WaitForExitAsync(ct);
@@ -263,6 +285,19 @@ public sealed class SystemMetricsCollector : IDisposable
         {
             return false;
         }
+    }
+
+    public static bool IsValidServiceName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var s = name.Trim();
+        if (s.Length is 0 or > 80 || s[0] == '-') return false;
+        foreach (var ch in s)
+        {
+            if (!(char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' or '@' or ' '))
+                return false;
+        }
+        return true;
     }
 
     public void Dispose()

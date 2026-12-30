@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -7,6 +8,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using SmartCampus.Agent.Collectors;
+using SmartCampus.Agent.Installer;
+using SmartCampus.Agent.Services;
 using SmartCampus.Core.Entities;
 using SmartCampus.Core.Enums;
 using SmartCampus.Core.Interfaces;
@@ -22,19 +26,27 @@ public class AgentEndpointsTests
     {
         private readonly string _dbName = $"AgentApiTest_{Guid.NewGuid():N}";
         private readonly int _rateLimit;
+        private readonly int? _ipGuardLimit;
 
-        public TestWebFactory(int rateLimit = 60) => _rateLimit = rateLimit;
+        public TestWebFactory(int rateLimit = 60, int? ipGuardLimit = null)
+        {
+            _rateLimit = rateLimit;
+            _ipGuardLimit = ipGuardLimit;
+        }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
             builder.ConfigureAppConfiguration((_, cfg) =>
             {
-                cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                var dict = new Dictionary<string, string?>
                 {
                     ["AgentRateLimit:PermitLimit"] = _rateLimit.ToString(),
                     ["AgentRateLimit:WindowSeconds"] = "60"
-                });
+                };
+                if (_ipGuardLimit.HasValue)
+                    dict["AgentRateLimit:IpGuardPermitLimit"] = _ipGuardLimit.Value.ToString();
+                cfg.AddInMemoryCollection(dict);
             });
             builder.ConfigureServices(services =>
             {
@@ -177,5 +189,81 @@ public class AgentEndpointsTests
         }
 
         lastStatus.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task PostMetrics_WithNullCollectionsOrTooManyDisks_HandledSafelyWithout500()
+    {
+        await using var factory = new TestWebFactory();
+        var (_, key) = await SeedAgentDeviceAsync(factory.Services);
+        var client = factory.CreateClient();
+
+        // Explicit null arrays in JSON must not cause NullReferenceException
+        using var nullReq = new HttpRequestMessage(HttpMethod.Post, "/api/agent/metrics")
+        {
+            Content = new StringContent("""{"hostname":"SRV-NULL","cpuPercent":15,"ramPercent":30,"disks":null,"services":null}""", Encoding.UTF8, "application/json")
+        };
+        nullReq.Headers.Add("X-Api-Key", key);
+        var nullResp = await client.SendAsync(nullReq);
+        nullResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Oversized disks array (> 64) must be rejected with 400
+        var floodPayload = new AgentMetricPayload
+        {
+            Hostname = "SRV-FLOOD",
+            CpuPercent = 10,
+            RamPercent = 20,
+            Disks = Enumerable.Range(1, 70).Select(i => new AgentDiskMetric { MountName = $"D{i}:", UsedPercent = 10 }).ToList()
+        };
+        using var floodReq = new HttpRequestMessage(HttpMethod.Post, "/api/agent/metrics")
+        {
+            Content = JsonContent.Create(floodPayload)
+        };
+        floodReq.Headers.Add("X-Api-Key", key);
+        var floodResp = await client.SendAsync(floodReq);
+        floodResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task AgentRateLimit_RandomApiKeySpray_IsBlockedByIpGuard()
+    {
+        await using var factory = new TestWebFactory(rateLimit: 60, ipGuardLimit: 3);
+        var client = factory.CreateClient();
+
+        HttpStatusCode lastStatus = HttpStatusCode.Unauthorized;
+        for (int i = 0; i < 4; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/agent/heartbeat");
+            req.Headers.Add("X-Api-Key", $"scm_random_attack_{Guid.NewGuid():N}");
+            var resp = await client.SendAsync(req);
+            lastStatus = resp.StatusCode;
+        }
+
+        lastStatus.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public void AgentHardeningHelpers_RejectCrossOriginDownloadAndServiceInjection()
+    {
+        var baseUri = new Uri("http://10.10.1.10:5080");
+        AgentSelfUpdater.TryResolveSameOriginDownloadUrl(baseUri, "/api/agent/binary/win-x64")
+            .Should().Be(new Uri("http://10.10.1.10:5080/api/agent/binary/win-x64"));
+        AgentSelfUpdater.TryResolveSameOriginDownloadUrl(baseUri, "https://evil.example/payload.exe")
+            .Should().BeNull();
+        AgentSelfUpdater.TryResolveSameOriginDownloadUrl(baseUri, "//evil.example/payload.exe")
+            .Should().BeNull();
+        AgentSelfUpdater.TryResolveSameOriginDownloadUrl(baseUri, "/\\evil.com/p.exe")
+            .Should().BeNull();
+        AgentSelfUpdater.TryResolveSameOriginDownloadUrl(baseUri, "http://10.10.1.10:9999/api/agent/binary/win-x64")
+            .Should().BeNull();
+
+        SystemMetricsCollector.IsValidServiceName("MSSQLSERVER").Should().BeTrue();
+        SystemMetricsCollector.IsValidServiceName("nginx@default.service").Should().BeTrue();
+        SystemMetricsCollector.IsValidServiceName("--root=/tmp").Should().BeFalse();
+        SystemMetricsCollector.IsValidServiceName("ssh;rm -rf /").Should().BeFalse();
+
+        AgentSelfInstaller.TryNormalizeServerUrl("http://10.10.1.10:5080/").Should().Be("http://10.10.1.10:5080");
+        AgentSelfInstaller.TryNormalizeServerUrl("javascript:alert(1)").Should().BeNull();
+        AgentSelfInstaller.QuoteArg(@"C:\Program Files\Test\").Should().Be("\"C:\\Program Files\\Test\\\\\"");
     }
 }

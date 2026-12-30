@@ -2,16 +2,21 @@
 @attribute [Authorize(Policy = AppPolicies.Administrator)]
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.DependencyInjection
 @using SmartCampus.Web.Services
 @inject OperationsService OpsSvc
 @inject LocationService LocationSvc
 @inject DeviceAssetService DeviceSvc
 @inject IDiscoveryRunner DiscoveryRunner
+@inject NacPolicyService NacSvc
 @inject AgentPackageService AgentPkgSvc
+@inject TelegramAlertSender TelegramSvc
+@inject DatabaseBackupService BackupSvc
 @inject ISimulationController SimController
+@inject IMonitoringModeController ModeController
 @inject IEmailSender EmailSender
 @inject IRetentionRunner RetentionRunner
-@inject UserManager<ApplicationUser> UserManager
+@inject IServiceScopeFactory ScopeFactory
 @inject IAuditService AuditSvc
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
@@ -30,12 +35,15 @@
         <MudGrid Spacing="3">
             <MudItem xs="12" md="6">
                 <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-2">Chế độ Lab / Simulation Mode</MudText>
+                    <div class="d-flex justify-space-between align-center mb-2">
+                        <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Chế độ hoạt động (Lab / Live Isolation)</MudText>
+                        <span class="noc-tag font-mono">@ModeController.CurrentEnvironment · @ModeController.CurrentSessionId.ToString("N")[..8]</span>
+                    </div>
                     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
-                        Khi bật, hệ thống sinh dữ liệu giám sát thực tế ảo và cho phép giả lập ngắt nút mạng để kiểm thử thuật toán BFS khoanh vùng mà không cần rút cáp thật. Tắt để chuyển sang quét ICMP/SNMP mạng LAN thật.
+                        Khi bật Lab Mode, hệ thống chỉ sinh dữ liệu mô phỏng và khóa hoàn toàn quét LAN/SNMP/email thật. Khi tắt (Live Mode), hệ thống tự hủy tác vụ phiên cũ, tạo mã phiên mới và tách biệt hoàn toàn dữ liệu mô phỏng với dữ liệu đo thật.
                     </MudText>
                     <MudSwitch T="bool" Value="_labMode" ValueChanged="OnToggleLabModeAsync" Color="Color.Warning"
-                               Label="@(_labMode ? "Đang bật chế độ Lab (mô phỏng)" : "Đang giám sát mạng thật (ICMP, SNMP và Agent)")" />
+                               Label="@(_labMode ? "Đang bật chế độ Lab (mô phỏng — khóa quét mạng thật)" : "Đang giám sát mạng thật (Live Mode — ICMP, SNMP, Agent)")" />
                 </MudPaper>
             </MudItem>
 
@@ -202,8 +210,11 @@
                         </div>
                         @if (_agentPkgInfo is not null)
                         {
+                            var shortSha = string.IsNullOrEmpty(_agentPkgInfo.Sha256)
+                                ? "N/A"
+                                : (_agentPkgInfo.Sha256.Length > 10 ? _agentPkgInfo.Sha256[..10] : _agentPkgInfo.Sha256);
                             <span class="noc-tag status-pill-online font-mono">
-                                v@_agentPkgInfo.Version · @((_agentPkgInfo.SizeBytes / 1048576.0).ToString("0.0")) MB · SHA @_agentPkgInfo.Sha256[..10]
+                                v@_agentPkgInfo.Version · @((_agentPkgInfo.SizeBytes / 1048576.0).ToString("0.0")) MB · SHA @shortSha
                             </span>
                         }
                         else
@@ -240,10 +251,10 @@
         </MudGrid>
     </MudTabPanel>
 
-    <!-- TAB 2: SMTP EMAIL -->
-    <MudTabPanel Text="Email Cảnh báo (SMTP)" Icon="@Icons.Material.Filled.Email">
+    <!-- TAB 2: SMTP EMAIL & TELEGRAM -->
+    <MudTabPanel Text="Email & Telegram Cảnh báo" Icon="@Icons.Material.Filled.Email">
         <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-            Mật khẩu SMTP được mã hóa an toàn trước khi lưu vào cơ sở dữ liệu. Hệ thống chỉ gửi email cho cảnh báo <strong>nguyên nhân gốc</strong> và thông báo phục hồi <strong>[RESOLVED]</strong>.
+            Mật khẩu SMTP và Telegram Bot Token được mã hóa an toàn bằng Data Protection trước khi lưu vào CSDL. Hệ thống chỉ gửi cảnh báo <strong>nguyên nhân gốc</strong> và thông báo phục hồi <strong>[RESOLVED]</strong> (tự động tắt khi chạy Lab Mode).
         </MudAlert>
         <MudGrid Spacing="2">
             <MudItem xs="12">
@@ -268,13 +279,43 @@
                 @(_sendingTest ? "Đang gửi..." : "Gửi Email thử")
             </MudButton>
         </div>
+
+        <MudDivider Class="my-6" />
+
+        <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-2">Cảnh báo qua Telegram Bot (Nhóm trực NOC)</MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudSwitch @bind-Value="_telegram.IsEnabled" Color="Color.Success" Label="Kích hoạt gửi cảnh báo qua Telegram Bot" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSwitch @bind-Value="_telegram.SendResolvedNotifications" Color="Color.Primary" Label="Gửi thông báo khi sự cố đã khôi phục ([RESOLVED])" />
+            </MudItem>
+            <MudItem xs="12" sm="7">
+                <MudTextField @bind-Value="_telegram.BotToken" InputType="InputType.Password"
+                              Label="Telegram Bot Token (từ BotFather)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="5">
+                <MudTextField @bind-Value="_telegram.ChatId" Label="Chat ID / Group ID nhận cảnh báo (VD: -100123456789)"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+
+        <div class="d-flex flex-wrap gap-3 align-center mt-4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveTelegramAsync">
+                Lưu cấu hình Telegram
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.Send"
+                       Disabled="_testingTelegram" OnClick="TestTelegramAsync">
+                @(_testingTelegram ? "Đang gửi..." : "Gửi tin nhắn thử Telegram")
+            </MudButton>
+        </div>
     </MudTabPanel>
 
     <!-- TAB 3: TEMPLATES & TRIGGER RULES -->
     <MudTabPanel Text="Template & Ngưỡng Cảnh báo" Icon="@Icons.Material.Filled.Rule">
         <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-3">
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                Quản lý mẫu giám sát (Host Template) và các luật ngưỡng cảnh báo chống nhiễu (Anti-Flapping).
+                Quản lý mẫu giám sát (Host Template), chu kỳ đo từng thiết bị (bộ lập lịch chống trôi) và luật ngưỡng chống nhiễu. Khuyến nghị: Router/Firewall 15s · Switch/Server 20s · AP 30s · PC 60s · Máy in 120s.
             </MudText>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                        StartIcon="@Icons.Material.Filled.Add" OnClick="OpenNewTemplateDialog">
@@ -302,7 +343,7 @@
                             Thêm luật ngưỡng
                         </MudButton>
                         <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error"
-                                       title="Xóa Template này" OnClick="@(() => DeleteTemplateAsync(tpl))" />
+                                       title="Xóa Template này" aria-label="@($"Xóa Template {tpl.Name}")" OnClick="@(() => RequestDeleteTemplate(tpl))" />
                     </div>
                 </div>
                 <MudTable Items="tpl.TriggerRules" Dense="true" Hover="true">
@@ -319,10 +360,10 @@
                         <MudTd><MudNumericField @bind-Value="context.CooldownMinutes" Margin="Margin.Dense" Style="max-width:75px;" Min="1" /></MudTd>
                         <MudTd><MudSwitch @bind-Value="context.IsEnabled" Color="Color.Success" /></MudTd>
                         <MudTd Style="text-align:right;white-space:nowrap;">
-                            <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" Color="Color.Primary" title="Lưu luật này"
+                            <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" Color="Color.Primary" title="Lưu luật này" aria-label="@($"Lưu luật {context.Name}")"
                                            OnClick="@(() => SaveRuleAsync(context))" />
-                            <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error" title="Xóa luật này"
-                                           OnClick="@(() => DeleteRuleAsync(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error" title="Xóa luật này" aria-label="@($"Xóa luật {context.Name}")"
+                                           OnClick="@(() => RequestDeleteRule(context))" />
                         </MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
@@ -342,7 +383,7 @@
 
         <MudTable Items="_users" Dense="true" Hover="true">
             <HeaderContent>
-                <MudTh>Email</MudTh><MudTh>Họ tên</MudTh><MudTh>Đơn vị</MudTh><MudTh>Vai trò RBAC</MudTh><MudTh>Trạng thái</MudTh><MudTh Style="text-align:right;">Thao tác</MudTh>
+                <MudTh>Email</MudTh><MudTh>Họ tên</MudTh><MudTh>Đơn vị</MudTh><MudTh>Vai trò RBAC</MudTh><MudTh>2FA (TOTP)</MudTh><MudTh>Trạng thái</MudTh><MudTh Style="text-align:right;">Thao tác</MudTh>
             </HeaderContent>
             <RowTemplate>
                 <MudTd><strong>@context.User.Email</strong></MudTd>
@@ -350,11 +391,23 @@
                 <MudTd>@(context.User.Department ?? "—")</MudTd>
                 <MudTd><MudChip T="string" Size="Size.Small" Color="Color.Info">@AppRoles.GetDisplayName(context.Role)</MudChip></MudTd>
                 <MudTd>
+                    <MudChip T="string" Size="Size.Small" Color="@(context.User.TwoFactorEnabled ? Color.Success : Color.Default)" Variant="Variant.Outlined">
+                        @(context.User.TwoFactorEnabled ? "Đã bật" : "Chưa bật")
+                    </MudChip>
+                </MudTd>
+                <MudTd>
                     <MudChip T="string" Size="Size.Small" Color="@(context.User.IsActive ? Color.Success : Color.Error)">
                         @(context.User.IsActive ? "Hoạt động" : "Đã khóa")
                     </MudChip>
                 </MudTd>
-                <MudTd Style="text-align:right;">
+                <MudTd Style="text-align:right;white-space:nowrap;">
+                    @if (context.User.TwoFactorEnabled)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning"
+                                   OnClick="@(() => ResetUser2FaAsync(context.User))">
+                            Tắt 2FA
+                        </MudButton>
+                    }
                     <MudButton Size="Size.Small" Variant="Variant.Text" Color="@(context.User.IsActive ? Color.Error : Color.Success)"
                                OnClick="@(() => ToggleUserActiveAsync(context.User))">
                         @(context.User.IsActive ? "Khóa" : "Mở khóa")
@@ -364,7 +417,110 @@
         </MudTable>
     </MudTabPanel>
 
-    <!-- TAB 5: AUDIT LOGS -->
+    <!-- TAB 5: NETWORK ACCESS CONTROL (NAC) -->
+    <MudTabPanel Text="Chặn mạng (NAC)" Icon="@Icons.Material.Filled.GppBad">
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+            Cấu hình cơ chế cắt kết nối mạng khi QTM bấm <strong>“Từ chối &amp; Chặn mạng”</strong> ở trang Phát hiện thiết bị.
+            Hệ thống luôn bảo vệ chống tự khóa máy chủ, Gateway, thiết bị hạ tầng lõi và cổng Trunk/Uplink nhiều MAC.
+            Mọi mật khẩu/token được mã hóa bằng DataProtection trước khi lưu DB.
+        </MudAlert>
+
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-3">Chế độ thực thi &amp; Switch SNMP Port Shutdown</MudText>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12">
+                            <MudSelect T="NacEnforcementMode" @bind-Value="_nac.Mode" Label="Chế độ thực thi mặc định" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                <MudSelectItem Value="NacEnforcementMode.Auto">Tự động (Ưu tiên SNMP Switch → MikroTik → Webhook → Firewall)</MudSelectItem>
+                                <MudSelectItem Value="NacEnforcementMode.SnmpSwitchPortShutdown">Chỉ SNMP Switch Port Shutdown (ifAdminStatus=down)</MudSelectItem>
+                                <MudSelectItem Value="NacEnforcementMode.MikroTikRestApi">Chỉ MikroTik RouterOS REST API</MudSelectItem>
+                                <MudSelectItem Value="NacEnforcementMode.GenericWebhook">Chỉ Generic NAC Webhook (OpenWrt / pfSense / Script)</MudSelectItem>
+                                <MudSelectItem Value="NacEnforcementMode.LocalWindowsFirewall">Chỉ Windows Firewall cục bộ (netsh advfirewall)</MudSelectItem>
+                                <MudSelectItem Value="NacEnforcementMode.PolicyOnly">Chỉ Chính sách NAC + Lệnh CLI (chặn Agent 403 &amp; Discovery)</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudSwitch @bind-Value="_nac.EnableSnmpPortShutdown" Color="Color.Primary" Label="Bật khóa cổng vật lý Switch qua SNMP SET (RFC 2863)" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField @bind-Value="_nac.SnmpWriteCommunity" Label="SNMP Write Community (để trống = dùng cấu hình SNMP của Switch)"
+                                          InputType="@(_showNacSecrets ? InputType.Text : InputType.Password)"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudSwitch @bind-Value="_nac.AllowMultiMacPortShutdown" Color="Color.Error"
+                                       Label="Cho phép tắt cổng có >1 MAC (KHÔNG khuyến nghị — nguy cơ cắt nhánh Trunk/AP)" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudSwitch @bind-Value="_nac.EnableLocalWindowsFirewall" Color="Color.Warning"
+                                       Label="Bật chặn qua Windows Firewall cục bộ (chỉ dùng khi máy chủ làm Gateway/ICS & chạy quyền Admin)" />
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" md="6">
+                <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-3">Router / Firewall API (MikroTik &amp; Webhook)</MudText>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12">
+                            <MudSwitch @bind-Value="_nac.EnableMikroTikApi" Color="Color.Primary" Label="Bật chặn IP qua MikroTik RouterOS REST API" />
+                        </MudItem>
+                        <MudItem xs="12" sm="7">
+                            <MudTextField @bind-Value="_nac.MikroTikBaseUrl" Label="MikroTik Base URL (VD: https://192.168.88.1)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" sm="5">
+                            <MudTextField @bind-Value="_nac.MikroTikAddressList" Label="Tên Address-List" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6">
+                            <MudTextField @bind-Value="_nac.MikroTikUsername" Label="Tài khoản RouterOS" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6">
+                            <MudTextField @bind-Value="_nac.MikroTikPassword" Label="Mật khẩu RouterOS"
+                                          InputType="@(_showNacSecrets ? InputType.Text : InputType.Password)"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudSwitch @bind-Value="_nac.MikroTikIgnoreTlsErrors" Color="Color.Warning" Label="Chấp nhận chứng chỉ HTTPS tự ký (Router LAN nội bộ)" />
+                        </MudItem>
+
+                        <MudItem xs="12"><MudDivider Class="my-1" /></MudItem>
+                        <MudItem xs="12">
+                            <MudSwitch @bind-Value="_nac.EnableWebhook" Color="Color.Primary" Label="Bật Generic NAC Webhook (POST JSON + HMAC-SHA256)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="7">
+                            <MudTextField @bind-Value="_nac.WebhookUrl" Label="Webhook URL (http/https)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" sm="5">
+                            <MudTextField @bind-Value="_nac.WebhookSecret" Label="Bearer / HMAC Secret"
+                                          InputType="@(_showNacSecrets ? InputType.Text : InputType.Password)"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudPaper Elevation="0" Class="pa-4 noc-card">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-2">Danh sách IP / MAC / CIDR được bảo vệ (Whitelist — KHÔNG bao giờ bị chặn)</MudText>
+                    <MudTextField @bind-Value="_nac.ProtectedEntries" Lines="2"
+                                  HelperText="Ngăn cách bằng dấu phẩy hoặc xuống dòng. VD: 10.10.1.1, 10.10.1.0/28, AA:BB:CC:DD:EE:FF"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <div class="d-flex flex-wrap align-center gap-2 mt-3">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="SaveNacConfigAsync">Lưu cấu hình NAC</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" Disabled="_testingNac"
+                                   StartIcon="@Icons.Material.Outlined.VerifiedUser" OnClick="TestNacConnectionAsync">
+                            @(_testingNac ? "Đang kiểm tra..." : "Kiểm tra kết nối NAC")
+                        </MudButton>
+                        <MudSwitch @bind-Value="_showNacSecrets" Color="Color.Default" Label="Hiện mật khẩu/secret" Class="ml-2" />
+                    </div>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+
+    <!-- TAB 6: AUDIT LOGS -->
     <MudTabPanel Text="Nhật ký Kiểm toán (AuditLog)" Icon="@Icons.Material.Filled.History">
         <MudTable Items="_auditLogs" Dense="true" Hover="true" Striped="true">
             <HeaderContent>
@@ -379,7 +535,104 @@
             </RowTemplate>
         </MudTable>
     </MudTabPanel>
+
+    <!-- TAB 7: DATABASE BACKUP & RESTORE -->
+    <MudTabPanel Text="Sao lưu & Khôi phục DB" Icon="@Icons.Material.Filled.Backup">
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="5">
+                <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-3">Lịch sao lưu tự động hằng ngày</MudText>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12">
+                            <MudSwitch @bind-Value="_backupCfg.AutoBackupEnabled" Color="Color.Success" Label="Bật sao lưu cơ sở dữ liệu tự động hằng ngày" />
+                        </MudItem>
+                        <MudItem xs="6">
+                            <MudNumericField @bind-Value="_backupCfg.BackupHourLocal" Label="Giờ chạy (0–23h)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Max="23" />
+                        </MudItem>
+                        <MudItem xs="6">
+                            <MudNumericField @bind-Value="_backupCfg.RetentionCount" Label="Giữ tối đa (bản)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="60" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudSwitch @bind-Value="_backupCfg.PreferSqlServerNativeBackup" Color="Color.Primary" Label="Kèm sao lưu SQL Server .bak (khi SQL có quyền ghi)" />
+                        </MudItem>
+                    </MudGrid>
+                    @if (!string.IsNullOrWhiteSpace(_backupCfg.LastBackupStatus))
+                    {
+                        <div class="noc-meta mt-3">
+                            Lần gần nhất: <span class="font-mono">@(_backupCfg.LastBackupUtc?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "—")</span><br />
+                            @_backupCfg.LastBackupStatus
+                        </div>
+                    }
+                    <div class="d-flex flex-wrap gap-2 mt-4">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="SaveBackupConfigAsync">Lưu lịch sao lưu</MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.SaveAlt"
+                                   Disabled="_backingUp" OnClick="CreateBackupNowAsync">
+                            @(_backingUp ? "Đang sao lưu..." : "Sao lưu ngay")
+                        </MudButton>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" md="7">
+                <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
+                    <div class="d-flex justify-space-between align-center mb-3">
+                        <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Danh sách bản sao lưu hiện có (@_backups.Count)</MudText>
+                        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" OnClick="RefreshBackups" aria-label="Làm mới danh sách sao lưu" />
+                    </div>
+                    <MudTable Items="_backups" Dense="true" Hover="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>Tên tệp</MudTh>
+                            <MudTh>Thời điểm</MudTh>
+                            <MudTh>Dung lượng</MudTh>
+                            <MudTh Style="text-align:right;">Thao tác</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>
+                                <div class="font-mono" style="font-size:12px;font-weight:600;">@context.FileName</div>
+                                <div class="noc-meta" style="font-size:11px;">@context.Format</div>
+                            </MudTd>
+                            <MudTd Class="font-mono" Style="font-size:12px;">@context.CreatedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</MudTd>
+                            <MudTd Class="font-mono" Style="font-size:12px;">@($"{Math.Max(1, context.SizeBytes / 1024.0):0.#} KB")</MudTd>
+                            <MudTd Style="text-align:right;white-space:nowrap;">
+                                <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" Color="Color.Primary"
+                                               title="Tải tệp sao lưu" aria-label="Tải tệp sao lưu"
+                                               OnClick="@(() => DownloadBackupAsync(context.FileName))" />
+                                @if (context.FileName.EndsWith(".scmbak.json.gz", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <MudIconButton Icon="@Icons.Material.Outlined.Restore" Size="Size.Small" Color="Color.Warning"
+                                                   title="Khôi phục từ bản sao lưu này" aria-label="Khôi phục bản sao lưu"
+                                                   OnClick="@(() => RequestRestoreBackup(context.FileName))" />
+                                }
+                                <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Color="Color.Error"
+                                               title="Xóa tệp sao lưu" aria-label="Xóa tệp sao lưu"
+                                               OnClick="@(() => DeleteBackupFile(context.FileName))" />
+                            </MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent>
+                            <div class="pa-4 text-center noc-meta">Chưa có bản sao lưu nào. Bấm "Sao lưu ngay" để tạo bản đầu tiên.</div>
+                        </NoRecordsContent>
+                    </MudTable>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
 </MudTabs>
+
+<!-- Dialog: Confirm Restore Backup -->
+<MudDialog @bind-Visible="_showRestoreDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Xác nhận khôi phục bản sao lưu</MudText></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2">
+            Bạn có chắc chắn muốn khôi phục cấu hình hệ thống, danh mục VLAN, mục giám sát dịch vụ và lịch trực từ tệp <strong class="font-mono">@_restoreTargetFile</strong>?
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showRestoreDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="_restoring" OnClick="ConfirmRestoreBackupAsync">
+            @(_restoring ? "Đang khôi phục..." : "Khôi phục ngay")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
 
 <MudDialog @bind-Visible="_showNewUserDialog">
     <TitleContent><MudText Typo="Typo.h6">Tạo Tài khoản Người dùng mới</MudText></TitleContent>
@@ -647,6 +900,34 @@
     </DialogActions>
 </MudDialog>
 
+<!-- Dialog: Confirm Delete Template -->
+<MudDialog @bind-Visible="_showDeleteTemplateDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Xác nhận xóa Template</MudText></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2">
+            Bạn có chắc chắn muốn xóa Template <strong>@_deleteTemplateTarget?.Name</strong>? (Chỉ xóa được khi không còn thiết bị nào đang gán.)
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showDeleteTemplateDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="ConfirmDeleteTemplateAsync">Xóa Template</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Confirm Delete Rule -->
+<MudDialog @bind-Visible="_showDeleteRuleDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Xác nhận xóa Luật ngưỡng</MudText></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2">
+            Bạn có chắc chắn muốn xóa luật cảnh báo <strong>@_deleteRuleTarget?.Name</strong> (<code class="font-mono">@_deleteRuleTarget?.MetricKey</code>)?
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showDeleteRuleDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="ConfirmDeleteRuleAsync">Xóa luật</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private sealed record UserRoleRow(ApplicationUser User, string Role);
 
@@ -675,6 +956,20 @@
     private string _testEmailTo = "qtm@campus.local";
     private bool _sendingTest;
 
+    private TelegramConfig _telegram = new();
+    private bool _testingTelegram;
+
+    private BackupConfig _backupCfg = new();
+    private List<BackupFileInfo> _backups = [];
+    private bool _backingUp;
+    private bool _showRestoreDialog;
+    private bool _restoring;
+    private string? _restoreTargetFile;
+
+    private NacConfig _nac = new();
+    private bool _showNacSecrets;
+    private bool _testingNac;
+
     private List<MonitoringTemplate> _templates = [];
     private List<UserRoleRow> _users = [];
     private List<AuditLog> _auditLogs = [];
@@ -683,7 +978,7 @@
     private string _newUserEmail = "";
     private string _newUserFullName = "";
     private string _newUserDept = "";
-    private string _newUserPass = "Campus@123";
+    private string _newUserPass = "";
     private string _newUserRole = AppRoles.QTM;
 
     private bool _showNewTemplateDialog;
@@ -692,8 +987,14 @@
     private string _newRuleTemplateName = "";
     private TriggerRule _newRule = new();
 
+    private bool _showDeleteTemplateDialog;
+    private MonitoringTemplate? _deleteTemplateTarget;
+    private bool _showDeleteRuleDialog;
+    private TriggerRule? _deleteRuleTarget;
+
     protected override async Task OnInitializedAsync()
     {
+        var actor = await GetActorAsync();
         _labMode = await SimController.IsEnabledAsync();
         _networkZones = await OpsSvc.GetNetworkZonesAsync();
         _locations = await LocationSvc.GetAllAsync();
@@ -703,10 +1004,16 @@
         _orgName = await OpsSvc.GetSettingAsync(SettingKeys.OrganizationName);
         _deptName = await OpsSvc.GetSettingAsync(SettingKeys.DepartmentName);
         _agentPublicUrl = await OpsSvc.GetSettingAsync(SettingKeys.AgentServerPublicUrl, "");
-        _enrollmentToken = await OpsSvc.GetOrCreateEnrollmentTokenAsync("admin");
+        _enrollmentToken = await OpsSvc.GetOrCreateEnrollmentTokenAsync(actor);
         _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
         _smtp = await OpsSvc.GetSmtpConfigAsync();
-        _testEmailTo = _smtp.AlertRecipients.Split(',')[0].Trim();
+        _telegram = await TelegramSvc.GetConfigAsync();
+        _backupCfg = await BackupSvc.GetConfigAsync();
+        _backups = BackupSvc.ListBackups();
+        _nac = await NacSvc.GetConfigAsync();
+        _testEmailTo = (_smtp.AlertRecipients ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault()?.Trim() ?? "qtm@campus.local";
         _templates = await OpsSvc.GetTemplatesAsync();
         await LoadUsersAsync();
         _auditLogs = await OpsSvc.GetAuditLogsAsync();
@@ -714,11 +1021,13 @@
 
     private async Task LoadUsersAsync()
     {
-        var list = await UserManager.Users.OrderBy(u => u.Email).ToListAsync();
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var list = await userManager.Users.AsNoTracking().OrderBy(u => u.Email).ToListAsync();
         var rows = new List<UserRoleRow>();
         foreach (var u in list)
         {
-            var roles = await UserManager.GetRolesAsync(u);
+            var roles = await userManager.GetRolesAsync(u);
             rows.Add(new UserRoleRow(u, roles.FirstOrDefault() ?? AppRoles.LanhDao));
         }
         _users = rows;
@@ -729,20 +1038,45 @@
 
     private async Task OnToggleLabModeAsync(bool val)
     {
-        _labMode = val;
-        await SimController.SetEnabledAsync(val, await GetActorAsync());
-        Snackbar.Add(val ? "Đã bật Lab/Simulation Mode." : "Đã tắt Lab Mode — chuyển sang quét mạng thật.", Severity.Info);
+        try
+        {
+            _labMode = val;
+            await SimController.SetEnabledAsync(val, await GetActorAsync());
+            Snackbar.Add(val ? "Đã bật Lab/Simulation Mode." : "Đã tắt Lab Mode — chuyển sang quét mạng thật.", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể đổi chế độ Lab: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task SaveGeneralSettingsAsync()
     {
-        var actor = await GetActorAsync();
-        await OpsSvc.SaveSettingAsync(SettingKeys.RawRetentionDays, _rawDays, actor, AppRoles.Admin);
-        await OpsSvc.SaveSettingAsync(SettingKeys.HourlyRetentionDays, _hourlyDays, actor, AppRoles.Admin);
-        await OpsSvc.SaveSettingAsync(SettingKeys.OrganizationName, _orgName, actor, AppRoles.Admin);
-        await OpsSvc.SaveSettingAsync(SettingKeys.DepartmentName, _deptName, actor, AppRoles.Admin);
-        Snackbar.Add("Đã lưu cấu hình hệ thống.", Severity.Success);
-        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        if (!int.TryParse(_rawDays?.Trim(), out var rawDays) || rawDays is < 1 or > 3650)
+        {
+            Snackbar.Add("Số ngày giữ raw metric phải là số nguyên từ 1 đến 3650.", Severity.Warning);
+            return;
+        }
+        if (!int.TryParse(_hourlyDays?.Trim(), out var hourlyDays) || hourlyDays is < 1 or > 3650)
+        {
+            Snackbar.Add("Số ngày giữ tổng hợp giờ phải là số nguyên từ 1 đến 3650.", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            var actor = await GetActorAsync();
+            await OpsSvc.SaveSettingAsync(SettingKeys.RawRetentionDays, rawDays.ToString(), actor, AppRoles.Admin);
+            await OpsSvc.SaveSettingAsync(SettingKeys.HourlyRetentionDays, hourlyDays.ToString(), actor, AppRoles.Admin);
+            await OpsSvc.SaveSettingAsync(SettingKeys.OrganizationName, _orgName?.Trim() ?? "", actor, AppRoles.Admin);
+            await OpsSvc.SaveSettingAsync(SettingKeys.DepartmentName, _deptName?.Trim() ?? "", actor, AppRoles.Admin);
+            Snackbar.Add("Đã lưu cấu hình hệ thống.", Severity.Success);
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lưu cấu hình: {ex.Message}", Severity.Error);
+        }
     }
 
     private void OpenAddZoneDialog()
@@ -865,48 +1199,109 @@
 
     private async Task SaveAgentDeploymentSettingsAsync()
     {
-        var actor = await GetActorAsync();
-        await OpsSvc.SaveSettingAsync(SettingKeys.AgentServerPublicUrl, _agentPublicUrl.Trim().TrimEnd('/'), actor, AppRoles.Admin);
-        _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
-        Snackbar.Add("Đã lưu URL máy chủ NOC mặc định cho Agent.", Severity.Success);
-        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        var trimmed = (_agentPublicUrl ?? string.Empty).Trim().TrimEnd('/');
+        if (!string.IsNullOrEmpty(trimmed)
+            && (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+                || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+        {
+            Snackbar.Add("URL máy chủ NOC phải bắt đầu bằng http:// hoặc https:// hợp lệ.", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            var actor = await GetActorAsync();
+            await OpsSvc.SaveSettingAsync(SettingKeys.AgentServerPublicUrl, trimmed, actor, AppRoles.Admin);
+            _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
+            Snackbar.Add("Đã lưu URL máy chủ NOC mặc định cho Agent.", Severity.Success);
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lưu URL máy chủ Agent: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task CopyEnrollTokenAsync()
     {
-        var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", _enrollmentToken);
-        Snackbar.Add(ok ? "Đã sao chép Enrollment Token." : "Không thể tự động sao chép — hãy bôi đen và nhấn Ctrl+C.",
-            ok ? Severity.Info : Severity.Warning);
+        try
+        {
+            var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", _enrollmentToken);
+            Snackbar.Add(ok ? "Đã sao chép Enrollment Token." : "Trình duyệt chặn tự động sao chép — hãy mở mắt để copy thủ công.",
+                ok ? Severity.Info : Severity.Warning);
+        }
+        catch
+        {
+            Snackbar.Add("Không thể truy cập clipboard.", Severity.Warning);
+        }
     }
 
     private async Task RotateEnrollTokenAsync()
     {
-        _enrollmentToken = await OpsSvc.RotateEnrollmentTokenAsync(await GetActorAsync(), AppRoles.Admin);
-        Snackbar.Add("Đã cấp lại Enrollment Token mới. Các file .exe tự đăng ký cũ sẽ cần tải lại.", Severity.Warning);
-        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        try
+        {
+            _enrollmentToken = await OpsSvc.RotateEnrollmentTokenAsync(await GetActorAsync(), AppRoles.Admin);
+            Snackbar.Add("Đã cấp lại Enrollment Token mới. Các file .exe tự đăng ký cũ sẽ cần tải lại.", Severity.Warning);
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể cấp lại Enrollment Token: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task RunRetentionNowAsync()
     {
-        var res = await RetentionRunner.RunRetentionAsync();
-        Snackbar.Add($"RetentionJob xong: tổng hợp {res.HourlyRollupsUpserted} giờ, xóa {res.RawSamplesDeleted} raw, {res.HourlyRollupsDeleted} rollup cũ.", Severity.Success);
+        try
+        {
+            var res = await RetentionRunner.RunRetentionAsync();
+            Snackbar.Add($"RetentionJob xong: tổng hợp {res.HourlyRollupsUpserted} giờ, xóa {res.RawSamplesDeleted} raw, {res.HourlyRollupsDeleted} rollup cũ.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi chạy RetentionJob: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task SaveSmtpAsync()
     {
-        await OpsSvc.SaveSmtpConfigAsync(_smtp, await GetActorAsync(), AppRoles.Admin);
-        Snackbar.Add("Đã mã hóa và lưu cấu hình SMTP.", Severity.Success);
-        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        if (_smtp.Port is < 1 or > 65535)
+        {
+            Snackbar.Add("Cổng SMTP phải nằm trong khoảng 1–65535.", Severity.Warning);
+            return;
+        }
+        if (_smtp.CooldownMinutes < 1)
+            _smtp.CooldownMinutes = 1;
+
+        try
+        {
+            await OpsSvc.SaveSmtpConfigAsync(_smtp, await GetActorAsync(), AppRoles.Admin);
+            Snackbar.Add("Đã mã hóa và lưu cấu hình SMTP.", Severity.Success);
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lưu cấu hình SMTP: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task SendTestEmailAsync()
     {
+        if (string.IsNullOrWhiteSpace(_testEmailTo))
+        {
+            Snackbar.Add("Vui lòng nhập Email nhận thử.", Severity.Warning);
+            return;
+        }
         _sendingTest = true;
         try
         {
-            var (ok, err) = await EmailSender.SendTestEmailAsync(_smtp, _testEmailTo);
+            var (ok, err) = await EmailSender.SendTestEmailAsync(_smtp, _testEmailTo.Trim());
             if (ok) Snackbar.Add($"Đã gửi email kiểm thử tới {_testEmailTo}.", Severity.Success);
             else Snackbar.Add($"Gửi Email thất bại: {err}", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi gửi Email thử: {ex.Message}", Severity.Error);
         }
         finally { _sendingTest = false; }
     }
@@ -938,17 +1333,35 @@
         }
     }
 
-    private async Task DeleteTemplateAsync(MonitoringTemplate tpl)
+    private void RequestDeleteTemplate(MonitoringTemplate tpl)
     {
-        var (ok, err) = await OpsSvc.DeleteTemplateAsync(tpl.Id, await GetActorAsync(), AppRoles.Admin);
-        if (!ok)
+        _deleteTemplateTarget = tpl;
+        _showDeleteTemplateDialog = true;
+    }
+
+    private async Task ConfirmDeleteTemplateAsync()
+    {
+        if (_deleteTemplateTarget is null) return;
+        var tpl = _deleteTemplateTarget;
+        _showDeleteTemplateDialog = false;
+        _deleteTemplateTarget = null;
+
+        try
         {
-            Snackbar.Add(err ?? "Không thể xóa Template này.", Severity.Warning);
-            return;
+            var (ok, err) = await OpsSvc.DeleteTemplateAsync(tpl.Id, await GetActorAsync(), AppRoles.Admin);
+            if (!ok)
+            {
+                Snackbar.Add(err ?? "Không thể xóa Template này.", Severity.Warning);
+                return;
+            }
+            Snackbar.Add($"Đã xóa Template '{tpl.Name}'.", Severity.Success);
+            _templates = await OpsSvc.GetTemplatesAsync();
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
         }
-        Snackbar.Add($"Đã xóa Template '{tpl.Name}'.", Severity.Success);
-        _templates = await OpsSvc.GetTemplatesAsync();
-        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi xóa Template: {ex.Message}", Severity.Error);
+        }
     }
 
     private void OpenNewRuleDialog(MonitoringTemplate tpl)
@@ -988,35 +1401,88 @@
         }
     }
 
+    private bool ValidateRule(TriggerRule rule, out string error)
+    {
+        if (string.IsNullOrWhiteSpace(rule.Name) || string.IsNullOrWhiteSpace(rule.MetricKey))
+        {
+            error = "Vui lòng nhập Tên luật và Chỉ số giám sát.";
+            return false;
+        }
+        if (rule.ConsecutiveBreaches < 1 || rule.RecoveryCount < 1 || rule.CooldownMinutes < 1)
+        {
+            error = "Số lỗi liên tiếp, mẫu phục hồi và Cooldown phải >= 1.";
+            return false;
+        }
+        error = string.Empty;
+        return true;
+    }
+
     private async Task CreateRuleAsync()
     {
-        if (string.IsNullOrWhiteSpace(_newRule.Name) || string.IsNullOrWhiteSpace(_newRule.MetricKey))
+        if (!ValidateRule(_newRule, out var err))
         {
-            Snackbar.Add("Vui lòng nhập Tên luật và Chỉ số giám sát.", Severity.Warning);
+            Snackbar.Add(err, Severity.Warning);
             return;
         }
-        await OpsSvc.SaveTriggerRuleAsync(_newRule, await GetActorAsync(), AppRoles.Admin);
-        _showNewRuleDialog = false;
-        Snackbar.Add($"Đã thêm luật ngưỡng '{_newRule.Name}'.", Severity.Success);
-        _templates = await OpsSvc.GetTemplatesAsync();
-        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        try
+        {
+            await OpsSvc.SaveTriggerRuleAsync(_newRule, await GetActorAsync(), AppRoles.Admin);
+            _showNewRuleDialog = false;
+            Snackbar.Add($"Đã thêm luật ngưỡng '{_newRule.Name}'.", Severity.Success);
+            _templates = await OpsSvc.GetTemplatesAsync();
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi thêm luật ngưỡng: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task SaveRuleAsync(TriggerRule rule)
     {
-        await OpsSvc.SaveTriggerRuleAsync(rule, await GetActorAsync(), AppRoles.Admin);
-        Snackbar.Add($"Đã lưu ngưỡng cảnh báo '{rule.Name}'.", Severity.Success);
-        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        if (!ValidateRule(rule, out var err))
+        {
+            Snackbar.Add(err, Severity.Warning);
+            return;
+        }
+        try
+        {
+            await OpsSvc.SaveTriggerRuleAsync(rule, await GetActorAsync(), AppRoles.Admin);
+            Snackbar.Add($"Đã lưu ngưỡng cảnh báo '{rule.Name}'.", Severity.Success);
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu luật ngưỡng: {ex.Message}", Severity.Error);
+        }
     }
 
-    private async Task DeleteRuleAsync(TriggerRule rule)
+    private void RequestDeleteRule(TriggerRule rule)
     {
-        var ok = await OpsSvc.DeleteTriggerRuleAsync(rule.Id, await GetActorAsync(), AppRoles.Admin);
-        if (ok)
+        _deleteRuleTarget = rule;
+        _showDeleteRuleDialog = true;
+    }
+
+    private async Task ConfirmDeleteRuleAsync()
+    {
+        if (_deleteRuleTarget is null) return;
+        var rule = _deleteRuleTarget;
+        _showDeleteRuleDialog = false;
+        _deleteRuleTarget = null;
+
+        try
         {
-            Snackbar.Add($"Đã xóa luật ngưỡng '{rule.Name}'.", Severity.Info);
-            _templates = await OpsSvc.GetTemplatesAsync();
-            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+            var ok = await OpsSvc.DeleteTriggerRuleAsync(rule.Id, await GetActorAsync(), AppRoles.Admin);
+            if (ok)
+            {
+                Snackbar.Add($"Đã xóa luật ngưỡng '{rule.Name}'.", Severity.Info);
+                _templates = await OpsSvc.GetTemplatesAsync();
+                _auditLogs = await OpsSvc.GetAuditLogsAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi xóa luật ngưỡng: {ex.Message}", Severity.Error);
         }
     }
 
@@ -1027,37 +1493,277 @@
             Snackbar.Add("Vui lòng nhập Email và Mật khẩu.", Severity.Warning);
             return;
         }
-        var u = new ApplicationUser
+        try
         {
-            UserName = _newUserEmail.Trim(),
-            Email = _newUserEmail.Trim(),
-            EmailConfirmed = true,
-            FullName = _newUserFullName.Trim(),
-            Department = _newUserDept.Trim(),
-            IsActive = true
-        };
-        var res = await UserManager.CreateAsync(u, _newUserPass);
-        if (!res.Succeeded)
-        {
-            Snackbar.Add("Tạo tài khoản thất bại: " + string.Join("; ", res.Errors.Select(e => e.Description)), Severity.Error);
-            return;
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var u = new ApplicationUser
+            {
+                UserName = _newUserEmail.Trim(),
+                Email = _newUserEmail.Trim(),
+                EmailConfirmed = true,
+                FullName = _newUserFullName.Trim(),
+                Department = _newUserDept.Trim(),
+                IsActive = true
+            };
+            var res = await userManager.CreateAsync(u, _newUserPass);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add("Tạo tài khoản thất bại: " + FormatIdentityErrors(res.Errors), Severity.Error);
+                return;
+            }
+            var createdRole = _newUserRole;
+            await userManager.AddToRoleAsync(u, createdRole);
+            await AuditSvc.LogAsync(await GetActorAsync(), AppRoles.Admin, "CreateUser", "User", u.Id, $"Tạo tài khoản {u.Email} ({createdRole})");
+            _showNewUserDialog = false;
+            _newUserEmail = string.Empty;
+            _newUserFullName = string.Empty;
+            _newUserDept = string.Empty;
+            _newUserPass = string.Empty;
+            _newUserRole = AppRoles.QTM;
+            Snackbar.Add($"Đã tạo tài khoản {u.Email} ({AppRoles.GetDisplayName(createdRole)}).", Severity.Success);
+            await LoadUsersAsync();
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
         }
-        await UserManager.AddToRoleAsync(u, _newUserRole);
-        await AuditSvc.LogAsync(await GetActorAsync(), AppRoles.Admin, "CreateUser", "User", u.Id, $"Tạo tài khoản {u.Email} ({_newUserRole})");
-        _showNewUserDialog = false;
-        Snackbar.Add($"Đã tạo tài khoản {u.Email} ({AppRoles.GetDisplayName(_newUserRole)}).", Severity.Success);
-        await LoadUsersAsync();
-        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi tạo tài khoản: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task ToggleUserActiveAsync(ApplicationUser u)
     {
-        var tracked = await UserManager.FindByIdAsync(u.Id);
-        if (tracked is null) return;
-        tracked.IsActive = !tracked.IsActive;
-        await UserManager.UpdateAsync(tracked);
-        await AuditSvc.LogAsync(await GetActorAsync(), AppRoles.Admin, "ToggleUserActive", "User", tracked.Id, $"{tracked.Email} Active={tracked.IsActive}");
-        Snackbar.Add($"Đã {(tracked.IsActive ? "mở khóa" : "khóa")} tài khoản {tracked.Email}.", Severity.Info);
-        await LoadUsersAsync();
+        try
+        {
+            var actor = await GetActorAsync();
+            if (u.IsActive && (string.Equals(u.Email, actor, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(u.UserName, actor, StringComparison.OrdinalIgnoreCase)))
+            {
+                Snackbar.Add("Không thể tự khóa tài khoản đang đăng nhập.", Severity.Warning);
+                return;
+            }
+
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var tracked = await userManager.FindByIdAsync(u.Id);
+            if (tracked is null) return;
+
+            if (tracked.IsActive && await userManager.IsInRoleAsync(tracked, AppRoles.Admin))
+            {
+                var admins = await userManager.GetUsersInRoleAsync(AppRoles.Admin);
+                if (admins.Count(a => a.IsActive && a.Id != tracked.Id) == 0)
+                {
+                    Snackbar.Add("Không thể khóa tài khoản Admin hoạt động duy nhất trong hệ thống.", Severity.Warning);
+                    return;
+                }
+            }
+
+            tracked.IsActive = !tracked.IsActive;
+            var updateRes = await userManager.UpdateAsync(tracked);
+            if (!updateRes.Succeeded)
+            {
+                Snackbar.Add("Cập nhật trạng thái thất bại: " + FormatIdentityErrors(updateRes.Errors), Severity.Error);
+                return;
+            }
+
+            // Immediately revoke active cookies when deactivating an account
+            if (!tracked.IsActive)
+            {
+                await userManager.UpdateSecurityStampAsync(tracked);
+            }
+
+            await AuditSvc.LogAsync(actor, AppRoles.Admin, "ToggleUserActive", "User", tracked.Id, $"{tracked.Email} Active={tracked.IsActive}");
+            Snackbar.Add($"Đã {(tracked.IsActive ? "mở khóa" : "khóa và thu hồi phiên đăng nhập của")} tài khoản {tracked.Email}.", Severity.Info);
+            await LoadUsersAsync();
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể cập nhật trạng thái tài khoản: {ex.Message}", Severity.Error);
+        }
     }
+
+    private async Task SaveNacConfigAsync()
+    {
+        try
+        {
+            var (ok, err) = await NacSvc.SaveConfigAsync(_nac, await GetActorAsync(), AppRoles.Admin);
+            if (!ok)
+            {
+                Snackbar.Add(err ?? "Lưu cấu hình NAC thất bại.", Severity.Error);
+                return;
+            }
+            Snackbar.Add("Đã mã hóa và lưu cấu hình Chặn mạng (NAC).", Severity.Success);
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu cấu hình NAC: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task TestNacConnectionAsync()
+    {
+        _testingNac = true;
+        try
+        {
+            var (ok, msg) = await NacSvc.TestConnectionAsync(_nac);
+            Snackbar.Add(msg, ok ? Severity.Success : Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi kiểm tra kết nối NAC: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _testingNac = false;
+        }
+    }
+
+    private async Task SaveTelegramAsync()
+    {
+        try
+        {
+            await TelegramSvc.SaveConfigAsync(_telegram, await GetActorAsync());
+            Snackbar.Add("Đã mã hóa và lưu cấu hình Telegram Bot.", Severity.Success);
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu cấu hình Telegram: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task TestTelegramAsync()
+    {
+        _testingTelegram = true;
+        try
+        {
+            var (ok, err) = await TelegramSvc.SendMessageAsync(_telegram,
+                $"✅ <b>Smart Campus Monitor</b>\nTin nhắn kiểm tra kết nối Telegram Bot lúc {DateTime.Now:HH:mm:ss dd/MM/yyyy}.");
+            Snackbar.Add(ok ? "Đã gửi tin nhắn thử tới Telegram!" : $"Gửi Telegram thất bại: {err}", ok ? Severity.Success : Severity.Warning);
+        }
+        finally
+        {
+            _testingTelegram = false;
+        }
+    }
+
+    private async Task ResetUser2FaAsync(ApplicationUser u)
+    {
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var tracked = await userManager.FindByIdAsync(u.Id);
+            if (tracked is null) return;
+
+            tracked.TwoFactorEnabled = false;
+            tracked.TotpSecretEncrypted = null;
+            tracked.RecoveryCodesHashJson = null;
+            await userManager.UpdateAsync(tracked);
+            await AuditSvc.LogAsync(await GetActorAsync(), AppRoles.Admin, "AdminReset2FA", "User", tracked.Id, $"Admin đã tắt 2FA cho tài khoản {tracked.Email}");
+            Snackbar.Add($"Đã tắt xác thực 2 lớp cho {tracked.Email}.", Severity.Info);
+            await LoadUsersAsync();
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể tắt 2FA: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SaveBackupConfigAsync()
+    {
+        try
+        {
+            await BackupSvc.SaveConfigAsync(_backupCfg, await GetActorAsync());
+            Snackbar.Add("Đã lưu cấu hình sao lưu tự động.", Severity.Success);
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu cấu hình sao lưu: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task CreateBackupNowAsync()
+    {
+        _backingUp = true;
+        try
+        {
+            var info = await BackupSvc.CreateBackupAsync(await GetActorAsync());
+            _backupCfg = await BackupSvc.GetConfigAsync();
+            _backups = BackupSvc.ListBackups();
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+            Snackbar.Add($"Sao lưu thành công: {info.FileName}", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Sao lưu thất bại: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _backingUp = false;
+        }
+    }
+
+    private void RefreshBackups() => _backups = BackupSvc.ListBackups();
+
+    private void RequestRestoreBackup(string fileName)
+    {
+        _restoreTargetFile = fileName;
+        _showRestoreDialog = true;
+    }
+
+    private async Task ConfirmRestoreBackupAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_restoreTargetFile)) return;
+        _restoring = true;
+        try
+        {
+            var res = await BackupSvc.RestoreSnapshotAsync(_restoreTargetFile, await GetActorAsync());
+            _showRestoreDialog = false;
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+            Snackbar.Add(res.Message, res.Success ? Severity.Success : Severity.Error);
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    private async Task DownloadBackupAsync(string fileName)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("SmartCampusHelpers.downloadFile", $"/api/exports/backups/{Uri.EscapeDataString(fileName)}");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi tải tệp sao lưu: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void DeleteBackupFile(string fileName)
+    {
+        if (BackupSvc.DeleteBackup(fileName))
+        {
+            _backups = BackupSvc.ListBackups();
+            Snackbar.Add($"Đã xóa bản sao lưu {fileName}.", Severity.Info);
+        }
+    }
+
+    private static string FormatIdentityErrors(IEnumerable<IdentityError> errors) =>
+        string.Join("; ", errors.Select(e => e.Code switch
+        {
+            "DuplicateUserName" or "DuplicateEmail" => "Email tài khoản đã tồn tại trong hệ thống.",
+            "InvalidEmail" or "InvalidUserName" => "Địa chỉ email không hợp lệ.",
+            "PasswordTooShort" => "Mật khẩu phải có ít nhất 6 ký tự.",
+            "PasswordRequiresDigit" => "Mật khẩu phải chứa ít nhất 1 chữ số (0–9).",
+            "PasswordRequiresLower" => "Mật khẩu phải chứa ít nhất 1 chữ thường (a–z).",
+            "PasswordRequiresUpper" => "Mật khẩu phải chứa ít nhất 1 chữ hoa (A–Z).",
+            "PasswordMismatch" => "Mật khẩu hiện tại không đúng.",
+            _ => e.Description
+        }).Distinct());
 }

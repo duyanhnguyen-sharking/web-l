@@ -1,9 +1,11 @@
 @page "/devices"
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
+@using System.Net
 @using SmartCampus.Web.Services
 @inject LocationService LocationSvc
 @inject DeviceAssetService DeviceSvc
 @inject OperationsService OpsSvc
+@inject CampusAnalyticsService AnalyticsSvc
 @inject AgentPackageService AgentPkgSvc
 @inject LanMonitorService LanSvc
 @inject NavigationManager Nav
@@ -54,13 +56,13 @@
                 <AuthorizeView Policy="@AppPolicies.Operator">
                     <div class="d-flex align-center">
                         <MudIconButton Icon="@Icons.Material.Outlined.CreateNewFolder" Size="Size.Small" Color="Color.Default"
-                                       title="Thêm vị trí" OnClick="OpenCreateLocationDialog" />
+                                       title="Thêm vị trí" aria-label="Thêm vị trí mới" OnClick="OpenCreateLocationDialog" />
                         @if (_selectedLocationId.HasValue)
                         {
                             <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" Color="Color.Default"
-                                           title="Sửa vị trí đang chọn" OnClick="OpenEditLocationDialog" />
+                                           title="Sửa vị trí đang chọn" aria-label="Sửa vị trí đang chọn" OnClick="OpenEditLocationDialog" />
                             <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Color="Color.Error"
-                                           title="Xóa vị trí đang chọn" OnClick="OpenDeleteLocationDialog" />
+                                           title="Xóa vị trí đang chọn" aria-label="Xóa vị trí đang chọn" OnClick="OpenDeleteLocationDialog" />
                         }
                     </div>
                 </AuthorizeView>
@@ -143,7 +145,13 @@
                     </MudTd>
                     <MudTd>@context.DeviceType</MudTd>
                     <MudTd Class="tabular-nums">@(context.IpAddress ?? "—")</MudTd>
-                    <MudTd>@context.Location?.Name</MudTd>
+                    <MudTd>
+                        <div>@context.Location?.Name</div>
+                        @if (context.VlanSegment is not null)
+                        {
+                            <span class="noc-tag font-mono" style="font-size:10px;">VLAN @context.VlanSegment.VlanId</span>
+                        }
+                    </MudTd>
                     <MudTd>
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@context.MonitoringMode</MudChip>
                         @if (context.IsAgentStale)
@@ -213,7 +221,7 @@
             <MudItem xs="6" sm="3">
                 <MudTextField @bind-Value="_newDevice.MacAddress" Label="Địa chỉ MAC" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
-            <MudItem xs="12" sm="6">
+            <MudItem xs="12" sm="4">
                 <MudSelect T="MonitoringMode" @bind-Value="_newDevice.MonitoringMode" Label="Chế độ giám sát" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
                     @foreach (MonitoringMode mm in Enum.GetValues<MonitoringMode>())
                     {
@@ -221,11 +229,19 @@
                     }
                 </MudSelect>
             </MudItem>
-            <MudItem xs="12" sm="6">
+            <MudItem xs="12" sm="4">
                 <MudSelect T="int?" @bind-Value="_newDevice.TemplateId" Label="Template giám sát" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Clearable="true">
                     @foreach (var t in _templates)
                     {
                         <MudSelectItem T="int?" Value="@t.Id">@t.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="int?" @bind-Value="_newDevice.VlanSegmentId" Label="Phân đoạn VLAN" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Clearable="true">
+                    @foreach (var v in _vlans)
+                    {
+                        <MudSelectItem T="int?" Value="@v.Vlan.Id">VLAN @v.Vlan.VlanId — @v.Vlan.Name</MudSelectItem>
                     }
                 </MudSelect>
             </MudItem>
@@ -428,6 +444,7 @@
     private List<FlatLocationNode> _flatLocationTree = [];
     private List<Device> _devices = [];
     private List<MonitoringTemplate> _templates = [];
+    private List<VlanOverviewDto> _vlans = [];
     private int _allDeviceCount;
 
     private int? _selectedLocationId;
@@ -463,6 +480,7 @@
     protected override async Task OnInitializedAsync()
     {
         _templates = await OpsSvc.GetTemplatesAsync();
+        _vlans = await AnalyticsSvc.GetVlansAsync();
         await ReloadTreeAndDevicesAsync();
     }
 
@@ -503,7 +521,12 @@
 
     private async Task OpenCreateDeviceDialogAsync()
     {
-        var defaultLocId = _selectedLocationId ?? _locations.LastOrDefault()?.Id ?? 0;
+        if (_locations.Count == 0)
+        {
+            Snackbar.Add("Vui lòng tạo ít nhất 1 vị trí trong Cây vị trí trước khi thêm thiết bị.", Severity.Warning);
+            return;
+        }
+        var defaultLocId = _selectedLocationId ?? _locations.Last().Id;
         _newDevice = new Device
         {
             DeviceType = DeviceType.Switch,
@@ -539,6 +562,16 @@
         if (string.IsNullOrWhiteSpace(_newDevice.AssetCode) || string.IsNullOrWhiteSpace(_newDevice.Name))
         {
             Snackbar.Add("Vui lòng nhập Mã thiết bị và Tên thiết bị.", Severity.Warning);
+            return;
+        }
+        if (_newDevice.LocationId <= 0)
+        {
+            Snackbar.Add("Vui lòng chọn vị trí lắp đặt.", Severity.Warning);
+            return;
+        }
+        if (!string.IsNullOrWhiteSpace(_newDevice.IpAddress) && !IPAddress.TryParse(_newDevice.IpAddress.Trim(), out _))
+        {
+            Snackbar.Add("Địa chỉ IP không đúng định dạng.", Severity.Warning);
             return;
         }
         try
@@ -602,9 +635,16 @@
 
     private async Task CopyGeneratedKeyAsync()
     {
-        var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", _generatedKey);
-        Snackbar.Add(ok ? "Đã sao chép API Key vào clipboard." : "Không thể tự động sao chép — hãy bôi đen và nhấn Ctrl+C.",
-            ok ? Severity.Info : Severity.Warning);
+        try
+        {
+            var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", _generatedKey);
+            Snackbar.Add(ok ? "Đã sao chép API Key vào clipboard." : "Trình duyệt chặn tự động sao chép — hãy chọn và copy thủ công.",
+                ok ? Severity.Info : Severity.Warning);
+        }
+        catch
+        {
+            Snackbar.Add("Không thể truy cập clipboard.", Severity.Warning);
+        }
     }
 
     private void OpenCreateLocationDialog()
@@ -697,33 +737,76 @@
 
     private async Task DownloadAutoEnrollAgentAsync()
     {
-        if (string.IsNullOrWhiteSpace(_enrollServerUrl))
+        var trimmedUrl = (_enrollServerUrl ?? string.Empty).Trim();
+        if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
-            Snackbar.Add("Vui lòng nhập URL máy chủ NOC.", Severity.Warning);
+            Snackbar.Add("URL máy chủ NOC phải bắt đầu bằng http:// hoặc https:// hợp lệ.", Severity.Warning);
             return;
         }
         var qs = new List<string>
         {
             $"deviceType={_enrollDeviceType}",
             $"intervalSeconds={Math.Clamp(_enrollInterval, 5, 300)}",
-            $"serverUrl={Uri.EscapeDataString(_enrollServerUrl.Trim())}",
-            $"services={Uri.EscapeDataString(_enrollServices.Trim())}"
+            $"serverUrl={Uri.EscapeDataString(trimmedUrl)}",
+            $"services={Uri.EscapeDataString((_enrollServices ?? string.Empty).Trim())}"
         };
         if (_enrollLocationId.HasValue)
             qs.Add($"locationId={_enrollLocationId.Value}");
 
         var url = "/api/agent/installer/enroll?" + string.Join("&", qs);
         _showEnrollAgentDialog = false;
-        await JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", url);
-        Snackbar.Add("Đang tải bộ cài SmartCampus.Agent tự đăng ký (.exe).", Severity.Info);
+        try
+        {
+            var res = await JS.InvokeAsync<JsDownloadResult>("SmartCampusHelpers.downloadFile", url, "SmartCampus-Agent-AutoEnroll.exe");
+            if (res is { Ok: true })
+                Snackbar.Add($"Đã tải xuống {res.FileName}.", Severity.Success);
+            else
+                Snackbar.Add($"Không thể tải bộ cài Agent: {res?.Error ?? "Lỗi tải tệp."}", Severity.Error);
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi tải bộ cài Agent: {ex.Message}", Severity.Error);
+        }
     }
 
-    private Task ExportBm01(string format)
+    private sealed class JsDownloadResult
     {
+        public bool Ok { get; set; }
+        public int Status { get; set; }
+        public string? FileName { get; set; }
+        public string? Error { get; set; }
+    }
+
+    private bool _downloadingExport;
+
+    private async Task ExportBm01(string format)
+    {
+        if (_downloadingExport) return;
+        _downloadingExport = true;
         var url = _selectedLocationId.HasValue
             ? $"/api/exports/devices/{format}?locationId={_selectedLocationId}"
             : $"/api/exports/devices/{format}";
-        return JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", url).AsTask();
+        try
+        {
+            var res = await JS.InvokeAsync<JsDownloadResult>("SmartCampusHelpers.downloadFile", url);
+            if (res is { Ok: true })
+                Snackbar.Add($"Đã tải xuống tệp {res.FileName}.", Severity.Success);
+            else
+                Snackbar.Add($"Xuất tệp thất bại: {res?.Error ?? "Không thể tải tệp từ máy chủ."}", Severity.Error);
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi xuất tệp: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _downloadingExport = false;
+        }
     }
 
     private static string GetLocIcon(LocationType t) => t switch

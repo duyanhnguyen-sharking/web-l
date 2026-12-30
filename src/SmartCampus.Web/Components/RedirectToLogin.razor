@@ -3,8 +3,8 @@
 @code {
     protected override void OnInitialized()
     {
-        var returnUrl = Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri));
+        var relative = Nav.ToBaseRelativePath(Nav.Uri).TrimStart('/');
+        var returnUrl = Uri.EscapeDataString("/" + relative);
         Nav.NavigateTo($"/Account/Login?ReturnUrl={returnUrl}", forceLoad: true);
     }
 }
-

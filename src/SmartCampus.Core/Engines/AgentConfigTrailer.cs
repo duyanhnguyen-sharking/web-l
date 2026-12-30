@@ -99,7 +99,8 @@ public static class AgentConfigTrailer
         {
             var chunk = (int)Math.Min(buffer.Length, remaining);
             var read = await source.ReadAsync(buffer.AsMemory(0, chunk), ct);
-            if (read == 0) break;
+            if (read == 0)
+                throw new EndOfStreamException($"Nguồn dữ liệu bị cắt cụt (còn thiếu {remaining} bytes).");
             await destination.WriteAsync(buffer.AsMemory(0, read), ct);
             remaining -= read;
         }
@@ -115,8 +116,14 @@ public static class AgentConfigTrailer
 
         Span<byte> footer = stackalloc byte[FooterSize];
         stream.Seek(-FooterSize, SeekOrigin.End);
-        if (stream.Read(footer) != FooterSize)
-            return false;
+        var totalRead = 0;
+        while (totalRead < FooterSize)
+        {
+            var read = stream.Read(footer[totalRead..]);
+            if (read == 0)
+                return false;
+            totalRead += read;
+        }
 
         if (!footer[4..].SequenceEqual(MagicBytes))
             return false;

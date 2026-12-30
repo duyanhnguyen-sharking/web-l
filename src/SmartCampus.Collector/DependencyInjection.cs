@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using SmartCampus.Collector.EventBus;
+using SmartCampus.Collector.Scheduling;
 using SmartCampus.Collector.Services;
 using SmartCampus.Core.Interfaces;
 
@@ -12,10 +13,17 @@ public static class DependencyInjection
         bool registerBackgroundServices = true)
     {
         services.AddSingleton<IMonitoringEventBus, MonitoringEventBus>();
+        services.AddSingleton<IPingProbe, SystemIcmpPingProbe>();
+        services.AddSingleton<MonitoringModeService>();
+        services.AddSingleton<IMonitoringModeController>(sp => sp.GetRequiredService<MonitoringModeService>());
+        services.AddSingleton<MonitoringScheduleService>();
         services.AddSingleton<ISimulationController, SimulationControlService>();
         services.AddSingleton<AlertEvaluationService>();
         services.AddSingleton<IAlertEvaluationProcessor>(sp => sp.GetRequiredService<AlertEvaluationService>());
+        services.AddSingleton<INetworkAccessEnforcer, NetworkAccessEnforcerService>();
         services.AddSingleton<IDiscoveryRunner, DiscoveryService>();
+        services.AddSingleton<ServiceProbeCollectorService>();
+        services.AddSingleton<IServiceProbeRunner>(sp => sp.GetRequiredService<ServiceProbeCollectorService>());
         services.AddSingleton<RetentionJob>();
         services.AddSingleton<IRetentionRunner>(sp => sp.GetRequiredService<RetentionJob>());
 
@@ -24,6 +32,9 @@ public static class DependencyInjection
             services.AddHostedService<PingCollectorService>();
             services.AddHostedService<SnmpCollectorService>();
             services.AddHostedService<SimulationCollectorService>();
+            services.AddHostedService<DataFreshnessHostedService>();
+            services.AddHostedService(sp => sp.GetRequiredService<ServiceProbeCollectorService>());
+            services.AddHostedService<DatabaseBackupHostedService>();
             services.AddHostedService<EmailDispatcherService>();
             services.AddHostedService(sp => sp.GetRequiredService<RetentionJob>());
         }
@@ -31,4 +42,3 @@ public static class DependencyInjection
         return services;
     }
 }
-

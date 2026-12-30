@@ -1,0 +1,373 @@
+@page "/analytics"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@implements IDisposable
+@inject CampusAnalyticsService AnalyticsSvc
+@inject UiThemeState ThemeState
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Phân tích Bất thường, Dự báo &amp; SLA — Smart Campus Monitor</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
+    <div>
+        <h1 class="noc-page-title ma-0">Phân tích Bất thường, Dự báo Quá tải &amp; Báo cáo SLA</h1>
+        <div class="noc-meta mt-1">
+            Phát hiện lưu lượng bất thường (Z-Score), dự báo bão hòa đường truyền (hồi quy tuyến tính OLS) và thống kê tỷ lệ khả dụng theo ca học
+        </div>
+    </div>
+    <div class="d-flex align-center gap-2">
+        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="noc-outline-btn"
+                       OnClick="LoadAllAsync" aria-label="Làm mới dữ liệu phân tích" />
+    </div>
+</div>
+
+<MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" ActivePanelIndex="_activeTab" ActivePanelIndexChanged="OnTabChangedAsync" Class="noc-tabs">
+    <!-- TAB 1: ANOMALY DETECTION & CAPACITY FORECAST -->
+    <MudTabPanel Text="Bất thường & Dự báo quá tải" Icon="@Icons.Material.Outlined.Insights">
+        <div class="pt-4">
+            <MudGrid Spacing="3" Class="mb-6">
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+                        <div class="noc-label">Bất thường lưu lượng</div>
+                        <div class="noc-kpi-value my-2" style="@(_anomalies.Count > 0 ? "color:var(--noc-critical-text);" : "color:var(--noc-online-text);")">
+                            @_anomalies.Count
+                        </div>
+                        <div class="noc-meta">Cửa sổ phân tích @_anomalyHours giờ</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+                        <div class="noc-label">Tuyến nguy cơ cao / Quá tải</div>
+                        <div class="noc-kpi-value my-2" style="@(_highRiskLinks > 0 ? "color:var(--noc-critical-text);" : "")">
+                            @_highRiskLinks
+                        </div>
+                        <div class="noc-meta">Dự báo chạm ngưỡng 85%</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+                        <div class="noc-label">Tuyến cần theo dõi</div>
+                        <div class="noc-kpi-value my-2" style="@(_watchLinks > 0 ? "color:var(--noc-warning-text);" : "")">
+                            @_watchLinks
+                        </div>
+                        <div class="noc-meta">Tải tăng hoặc ≥ 65%</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+                        <div class="noc-label">Tổng tuyến theo dõi</div>
+                        <div class="noc-kpi-value my-2">@_forecasts.Count</div>
+                        <div class="noc-meta">Phân tích xu hướng 24 giờ</div>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+
+            <!-- Anomaly Findings -->
+            <MudPaper Elevation="0" Class="pa-4 noc-card mb-6">
+                <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                    <div>
+                        <div class="noc-section-title">Cảnh báo lưu lượng &amp; độ trễ bất thường (Rolling Z-Score)</div>
+                        <div class="noc-meta">Phát hiện đột biến lưu lượng (DDoS / broadcast storm / backup đột ngột) hoặc sụt giảm đột ngột (drop)</div>
+                    </div>
+                    <MudSelect T="int" Value="_anomalyHours" ValueChanged="OnAnomalyHoursChangedAsync"
+                               Label="Cửa sổ phân tích" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:160px;">
+                        <MudSelectItem Value="3">3 giờ gần nhất</MudSelectItem>
+                        <MudSelectItem Value="6">6 giờ gần nhất</MudSelectItem>
+                        <MudSelectItem Value="24">24 giờ gần nhất</MudSelectItem>
+                    </MudSelect>
+                </div>
+
+                @if (_anomalies.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Success" Dense="true" Variant="Variant.Outlined">
+                        Không phát hiện đột biến lưu lượng hay độ trễ bất thường trong @_anomalyHours giờ gần nhất.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudTable Items="@_anomalies" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                        <HeaderContent>
+                            <MudTh>Mức độ</MudTh>
+                            <MudTh>Thiết bị &amp; Chỉ số</MudTh>
+                            <MudTh>Giá trị hiện tại</MudTh>
+                            <MudTh>Mức nền (Baseline)</MudTh>
+                            <MudTh>Z-Score</MudTh>
+                            <MudTh>Nhận định</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Mức độ">
+                                <span class="@(context.Severity == AlertSeverity.Critical ? "noc-pill noc-pill-critical" : "noc-pill noc-pill-warning")">
+                                    @(context.Severity == AlertSeverity.Critical ? "Nghiêm trọng" : "Cảnh báo")
+                                </span>
+                            </MudTd>
+                            <MudTd DataLabel="Thiết bị">
+                                <div style="font-weight:600;">@context.EntityLabel</div>
+                                <div class="noc-meta" style="font-size:12px;">@context.MetricName · @context.DetectedUtc.ToLocalTime().ToString("HH:mm:ss")</div>
+                            </MudTd>
+                            <MudTd DataLabel="Hiện tại" Class="font-mono" Style="font-weight:600;">@context.CurrentValue @context.Unit</MudTd>
+                            <MudTd DataLabel="Mức nền" Class="font-mono">@context.BaselineMean ± @context.BaselineStdDev @context.Unit</MudTd>
+                            <MudTd DataLabel="Z-Score" Class="font-mono">@context.ZScore.ToString("0.00")σ</MudTd>
+                            <MudTd DataLabel="Nhận định">@context.Explanation</MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </MudPaper>
+
+            <!-- Capacity Saturation Forecast -->
+            <MudPaper Elevation="0" Class="pa-4 noc-card mb-4">
+                <div class="noc-section-title mb-1">Dự báo nguy cơ quá tải đường truyền (Ngưỡng bão hòa 85%)</div>
+                <div class="noc-meta mb-3">So sánh tải hiện tại và dự báo sau 24 giờ dựa trên tốc độ tăng trưởng lưu lượng thực tế</div>
+                <div id="analytics-capacity-chart" style="width:100%;height:260px;"></div>
+            </MudPaper>
+
+            <MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+                <MudTable Items="@_forecasts" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Tuyến liên kết</MudTh>
+                        <MudTh>Dung lượng</MudTh>
+                        <MudTh>Tải hiện tại</MudTh>
+                        <MudTh>Xu hướng</MudTh>
+                        <MudTh>Dự báo 24h</MudTh>
+                        <MudTh>Dự kiến chạm 85%</MudTh>
+                        <MudTh>Đánh giá</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Tuyến" Style="font-weight:600;">@context.LinkLabel</MudTd>
+                        <MudTd DataLabel="Dung lượng" Class="font-mono">@context.BandwidthMbps Mbps</MudTd>
+                        <MudTd DataLabel="Hiện tại" Class="font-mono">@context.CurrentUtilizationPercent.ToString("0.0")%</MudTd>
+                        <MudTd DataLabel="Xu hướng" Class="font-mono">@((context.GrowthMbpsPerHour >= 0 ? "+" : "") + context.GrowthMbpsPerHour.ToString("0.00")) Mbps/h</MudTd>
+                        <MudTd DataLabel="Dự báo 24h" Class="font-mono" Style="font-weight:600;">@context.Projected24hUtilizationPercent.ToString("0.0")%</MudTd>
+                        <MudTd DataLabel="Chạm 85%" Class="font-mono">
+                            @(context.HoursToSaturation85.HasValue ? $"{context.HoursToSaturation85.Value:0.#} giờ" : "Ổn định")
+                        </MudTd>
+                        <MudTd DataLabel="Đánh giá">
+                            <span class="@GetRiskPill(context.RiskLevel)">@FormatRisk(context.RiskLevel)</span>
+                            <div class="noc-meta" style="font-size:11px;">@context.Recommendation</div>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        </div>
+    </MudTabPanel>
+
+    <!-- TAB 2: ACADEMIC & PERIODIC SLA REPORTS -->
+    <MudTabPanel Text="Báo cáo SLA theo Ngày / Tuần / Tháng / Giờ học" Icon="@Icons.Material.Outlined.Verified">
+        <div class="pt-4">
+            <MudPaper Elevation="0" Class="pa-4 noc-card mb-4">
+                <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
+                    <div class="d-flex flex-wrap align-center gap-2">
+                        <MudSelect T="SlaPeriodKind" Value="_slaPeriod" ValueChanged="OnSlaPeriodChangedAsync"
+                                   Label="Phân nhóm báo cáo" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:210px;">
+                            <MudSelectItem Value="SlaPeriodKind.Daily">Theo ngày</MudSelectItem>
+                            <MudSelectItem Value="SlaPeriodKind.Weekly">Theo tuần</MudSelectItem>
+                            <MudSelectItem Value="SlaPeriodKind.Monthly">Theo tháng</MudSelectItem>
+                            <MudSelectItem Value="SlaPeriodKind.ClassHours">Theo khung giờ học (Ca Sáng/Chiều/Tối)</MudSelectItem>
+                        </MudSelect>
+                        <MudSelect T="int" Value="_slaDays" ValueChanged="OnSlaDaysChangedAsync"
+                                   Label="Phạm vi dữ liệu" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:160px;">
+                            <MudSelectItem Value="7">7 ngày gần nhất</MudSelectItem>
+                            <MudSelectItem Value="30">30 ngày gần nhất</MudSelectItem>
+                            <MudSelectItem Value="90">90 ngày gần nhất</MudSelectItem>
+                        </MudSelect>
+                    </div>
+                    <div class="d-flex align-center gap-2 flex-wrap">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                                   StartIcon="@Icons.Material.Outlined.TableChart" Disabled="_downloading"
+                                   OnClick="@(() => DownloadSlaAsync("excel"))">
+                            Xuất Excel SLA
+                        </MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Outlined.PictureAsPdf" Disabled="_downloading"
+                                   OnClick="@(() => DownloadSlaAsync("pdf"))">
+                            Xuất PDF SLA
+                        </MudButton>
+                    </div>
+                </div>
+
+                <div id="analytics-sla-chart" style="width:100%;height:260px;"></div>
+            </MudPaper>
+
+            <MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+                <MudTable Items="@_slaBuckets" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Khung thời gian / Ca học</MudTh>
+                        <MudTh>Tổng mẫu đo</MudTh>
+                        <MudTh>Mẫu khả dụng</MudTh>
+                        <MudTh>Tỷ lệ hoạt động (Uptime)</MudTh>
+                        <MudTh>Độ trễ trung bình</MudTh>
+                        <MudTh>Xếp loại SLA</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Khung thời gian" Style="font-weight:600;">@context.BucketLabel</MudTd>
+                        <MudTd DataLabel="Tổng mẫu" Class="font-mono">@context.TotalSamples</MudTd>
+                        <MudTd DataLabel="Khả dụng" Class="font-mono">@context.HealthySamples</MudTd>
+                        <MudTd DataLabel="Uptime" Class="font-mono" Style="font-weight:700;">@context.UptimePercent.ToString("0.00")%</MudTd>
+                        <MudTd DataLabel="Độ trễ TB" Class="font-mono">@(context.AvgLatencyMs.HasValue ? $"{context.AvgLatencyMs.Value:0.#} ms" : "—")</MudTd>
+                        <MudTd DataLabel="Xếp loại">
+                            <span class="@(context.UptimePercent >= 99 ? "noc-pill noc-pill-online" : context.UptimePercent >= 95 ? "noc-pill noc-pill-warning" : "noc-pill noc-pill-critical")">
+                                @context.SlaGrade
+                            </span>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <div class="pa-6 text-center noc-meta">Chưa có mẫu Ping trong phạm vi thời gian đã chọn.</div>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+        </div>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private int _activeTab;
+    private int _anomalyHours = 6;
+    private SlaPeriodKind _slaPeriod = SlaPeriodKind.ClassHours;
+    private int _slaDays = 30;
+
+    private List<TrafficAnomalyFinding> _anomalies = [];
+    private List<LinkCapacityForecast> _forecasts = [];
+    private List<SlaBucketDto> _slaBuckets = [];
+    private bool _needsChartRender = true;
+    private bool _downloading;
+    private volatile bool _disposed;
+
+    private int _highRiskLinks => _forecasts.Count(f => f.RiskLevel is CapacityRiskLevel.HighRisk or CapacityRiskLevel.Overloaded);
+    private int _watchLinks => _forecasts.Count(f => f.RiskLevel == CapacityRiskLevel.Watch);
+
+    private sealed class JsDownloadResult
+    {
+        public bool Ok { get; set; }
+        public string? FileName { get; set; }
+        public string? Error { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAllAsync();
+        ThemeState.OnChanged += HandleThemeChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_needsChartRender && !_disposed)
+        {
+            _needsChartRender = false;
+            await RenderChartsAsync();
+        }
+    }
+
+    private void HandleThemeChanged()
+    {
+        if (_disposed) return;
+        _needsChartRender = true;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadAllAsync()
+    {
+        _anomalies = await AnalyticsSvc.DetectTrafficAnomaliesAsync(_anomalyHours);
+        _forecasts = await AnalyticsSvc.ForecastLinkCapacitiesAsync(24);
+        _slaBuckets = await AnalyticsSvc.GetSlaReportAsync(_slaPeriod, _slaDays);
+        _needsChartRender = true;
+    }
+
+    private async Task OnTabChangedAsync(int idx)
+    {
+        _activeTab = idx;
+        _needsChartRender = true;
+        await Task.CompletedTask;
+    }
+
+    private async Task OnAnomalyHoursChangedAsync(int hours)
+    {
+        _anomalyHours = hours;
+        _anomalies = await AnalyticsSvc.DetectTrafficAnomaliesAsync(_anomalyHours);
+    }
+
+    private async Task OnSlaPeriodChangedAsync(SlaPeriodKind p)
+    {
+        _slaPeriod = p;
+        _slaBuckets = await AnalyticsSvc.GetSlaReportAsync(_slaPeriod, _slaDays);
+        _needsChartRender = true;
+    }
+
+    private async Task OnSlaDaysChangedAsync(int d)
+    {
+        _slaDays = d;
+        _slaBuckets = await AnalyticsSvc.GetSlaReportAsync(_slaPeriod, _slaDays);
+        _needsChartRender = true;
+    }
+
+    private async Task RenderChartsAsync()
+    {
+        try
+        {
+            if (_activeTab == 0)
+            {
+                var top = _forecasts.Take(10).ToList();
+                var labels = top.Select(f => f.LinkLabel.Split('(')[0].Trim()).ToArray();
+                var series = new object[]
+                {
+                    new { name = "Tải hiện tại", values = top.Select(f => f.CurrentUtilizationPercent).ToArray(), color = "#2EA8E6" },
+                    new { name = "Dự báo 24h", values = top.Select(f => Math.Min(100.0, f.Projected24hUtilizationPercent)).ToArray(), color = "#D99429" }
+                };
+                await JS.InvokeVoidAsync("SmartCampusCharts.renderGroupedBarChart", "analytics-capacity-chart", labels, series, "%", ThemeState.IsDarkMode);
+            }
+            else if (_activeTab == 1)
+            {
+                var labels = _slaBuckets.Select(b => b.BucketLabel).ToArray();
+                var series = new object[]
+                {
+                    new { name = "Tỷ lệ hoạt động (Uptime)", values = _slaBuckets.Select(b => b.UptimePercent).ToArray(), color = "#10B981" }
+                };
+                await JS.InvokeVoidAsync("SmartCampusCharts.renderGroupedBarChart", "analytics-sla-chart", labels, series, "%", ThemeState.IsDarkMode);
+            }
+        }
+        catch { /* ignore JS teardown */ }
+    }
+
+    private async Task DownloadSlaAsync(string format)
+    {
+        if (_downloading) return;
+        _downloading = true;
+        try
+        {
+            var periodArg = _slaPeriod.ToString().ToLowerInvariant();
+            var url = $"/api/exports/sla/{format}?period={periodArg}&days={_slaDays}";
+            var res = await JS.InvokeAsync<JsDownloadResult>("SmartCampusHelpers.downloadFile", url);
+            if (res is { Ok: true })
+                Snackbar.Add($"Đã tải xuống báo cáo SLA: {res.FileName}.", Severity.Success);
+            else
+                Snackbar.Add($"Xuất báo cáo SLA thất bại: {res?.Error ?? "Lỗi máy chủ."}", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi xuất SLA: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _downloading = false;
+        }
+    }
+
+    private static string GetRiskPill(CapacityRiskLevel level) => level switch
+    {
+        CapacityRiskLevel.Overloaded or CapacityRiskLevel.HighRisk => "noc-pill noc-pill-critical",
+        CapacityRiskLevel.Watch => "noc-pill noc-pill-warning",
+        _ => "noc-pill noc-pill-online"
+    };
+
+    private static string FormatRisk(CapacityRiskLevel level) => level switch
+    {
+        CapacityRiskLevel.Overloaded => "Quá tải",
+        CapacityRiskLevel.HighRisk => "Nguy cơ cao",
+        CapacityRiskLevel.Watch => "Cần theo dõi",
+        _ => "An toàn"
+    };
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ThemeState.OnChanged -= HandleThemeChanged;
+    }
+}

@@ -48,21 +48,23 @@ public static class AgentSelfInstaller
             var serverUrl = GetArgValue(args, "--server") ?? embedded?.ServerUrl;
             var apiKey = GetArgValue(args, "--key") ?? embedded?.ApiKey;
             var enrollToken = GetArgValue(args, "--token") ?? embedded?.EnrollmentToken;
-            var installDir = GetArgValue(args, "--install-dir") ?? DefaultInstallDir;
+            var rawInstallDir = GetArgValue(args, "--install-dir") ?? DefaultInstallDir;
             var interval = embedded?.IntervalSeconds is > 0 ? Math.Clamp(embedded.IntervalSeconds, 5, 300) : 20;
             var services = embedded?.MonitoredServices is { Count: > 0 }
                 ? embedded.MonitoredServices
                 : ["MSSQLSERVER"];
             var autoUpdate = embedded?.AutoUpdateEnabled ?? true;
 
-            if (string.IsNullOrWhiteSpace(serverUrl))
+            var validatedUrl = TryNormalizeServerUrl(serverUrl);
+            if (validatedUrl is null)
             {
                 Notify(silent, isError: true,
-                    "Thiếu cấu hình địa chỉ máy chủ NOC (ServerUrl).\n\nHãy tải file SmartCampus-Agent.exe trực tiếp từ trang quản trị Web NOC hoặc truyền tham số --server và --key / --token.");
+                    "Địa chỉ máy chủ NOC (ServerUrl) không hợp lệ hoặc bị thiếu (chỉ chấp nhận http:// hoặc https://).\n\nHãy tải file SmartCampus-Agent.exe trực tiếp từ trang quản trị Web NOC hoặc truyền tham số --server và --key / --token.");
                 return 1;
             }
+            serverUrl = validatedUrl;
 
-            serverUrl = serverUrl.Trim().TrimEnd('/');
+            var installDir = ValidateInstallDir(rawInstallDir);
             var assetCodeNote = string.Empty;
 
             // Auto-enroll with the Web NOC if no pre-assigned API key is present
@@ -121,9 +123,9 @@ public static class AgentSelfInstaller
 
             Console.WriteLine($"[4/4] Đăng ký và khởi chạy Windows Service '{ServiceName}'...");
             var binPath = $"\"{targetExe}\" --run-service";
-            RunSc($"create {ServiceName} binPath= \"{binPath.Replace("\"", "\\\"")}\" start= auto DisplayName= \"{ServiceDisplayName}\"");
-            RunSc($"description {ServiceName} \"Thu thập CPU, RAM, từng phân vùng ổ đĩa, NIC và trạng thái dịch vụ gửi về Smart Campus Monitor.\"");
-            RunSc($"failure {ServiceName} reset= 86400 actions= restart/5000/restart/15000/restart/60000");
+            RunSc(["create", ServiceName, "binPath=", binPath, "start=", "auto", "DisplayName=", ServiceDisplayName]);
+            RunSc(["description", ServiceName, "Thu thập CPU, RAM, từng phân vùng ổ đĩa, NIC và trạng thái dịch vụ gửi về Smart Campus Monitor."]);
+            RunSc(["failure", ServiceName, "reset=", "86400", "actions=", "restart/5000/restart/15000/restart/60000"]);
 
             using (var sc = new ServiceController(ServiceName))
             {
@@ -166,16 +168,32 @@ public static class AgentSelfInstaller
 
     /// <summary>
     /// Executed by a downloaded verified update binary: stops the running service,
-    /// replaces the installed executable atomically, and starts the service back up.
+    /// replaces the installed executable atomically (staging + backup + rollback), and starts the service back up.
     /// </summary>
     [SupportedOSPlatform("windows")]
     public static async Task<int> RunApplyUpdateAsync(string targetExePath, string serviceName)
     {
+        if (!string.Equals(serviceName, ServiceName, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(targetExePath)
+            || !targetExePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            || targetExePath.Any(char.IsControl))
+        {
+            return 2;
+        }
+
+        var fullTargetPath = Path.GetFullPath(targetExePath);
+        var stagingPath = fullTargetPath + ".new";
+        var backupPath = fullTargetPath + ".bak";
+        var swapped = false;
+
         try
         {
             var currentExe = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe))
                 return 2;
+
+            // Stage clean binary BEFORE stopping the running service so disk/IO errors never leave service down
+            await AgentConfigTrailer.CopyBaseExecutableAsync(currentExe, stagingPath);
 
             // Give the parent service process a moment to flush logs
             await Task.Delay(1200);
@@ -192,7 +210,15 @@ public static class AgentSelfInstaller
             {
                 try
                 {
-                    await AgentConfigTrailer.CopyBaseExecutableAsync(currentExe, targetExePath);
+                    if (File.Exists(fullTargetPath))
+                    {
+                        File.Replace(stagingPath, fullTargetPath, backupPath, ignoreMetadataErrors: true);
+                    }
+                    else
+                    {
+                        File.Move(stagingPath, fullTargetPath, overwrite: true);
+                    }
+                    swapped = true;
                     lastErr = null;
                     break;
                 }
@@ -216,7 +242,17 @@ public static class AgentSelfInstaller
         }
         catch
         {
-            // Try to bring the old service back online if update failed
+            // Roll back to previous known-good binary if swap occurred and startup failed
+            if (swapped && File.Exists(backupPath))
+            {
+                try
+                {
+                    File.Move(backupPath, fullTargetPath, overwrite: true);
+                }
+                catch { /* ignore */ }
+            }
+
+            // Try to bring the old service back online
             try
             {
                 using var sc = new ServiceController(serviceName);
@@ -225,6 +261,11 @@ public static class AgentSelfInstaller
             }
             catch { /* ignore */ }
             return 1;
+        }
+        finally
+        {
+            try { if (File.Exists(stagingPath)) File.Delete(stagingPath); }
+            catch { /* ignore */ }
         }
     }
 
@@ -321,25 +362,64 @@ public static class AgentSelfInstaller
             catch { /* continue to sc delete */ }
         }
 
-        RunSc($"delete {serviceName}", ignoreError: true);
+        RunSc(["delete", serviceName], ignoreError: true);
         Thread.Sleep(1500);
     }
 
-    private static void RunSc(string arguments, bool ignoreError = false)
+    private static void RunSc(string[] arguments, bool ignoreError = false)
     {
-        var psi = new ProcessStartInfo("sc.exe", arguments)
+        var psi = new ProcessStartInfo("sc.exe")
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
+        foreach (var arg in arguments)
+            psi.ArgumentList.Add(arg);
+
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("Không khởi chạy được sc.exe.");
-        var stdout = p.StandardOutput.ReadToEnd();
-        var stderr = p.StandardError.ReadToEnd();
-        p.WaitForExit(15_000);
+        var stdoutTask = p.StandardOutput.ReadToEndAsync();
+        var stderrTask = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(15_000))
+        {
+            try { p.Kill(entireProcessTree: true); } catch { /* ignore */ }
+            throw new System.TimeoutException("Lệnh sc.exe vượt quá thời gian chờ (15 giây).");
+        }
+
+        try { Task.WhenAll(stdoutTask, stderrTask).Wait(2_000); } catch { /* bounded wait */ }
+        var stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
+        var stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
         if (!ignoreError && p.ExitCode != 0)
             throw new InvalidOperationException($"Lệnh sc.exe thất bại (mã {p.ExitCode}): {stdout} {stderr}".Trim());
+    }
+
+    public static string? TryNormalizeServerUrl(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var trimmed = raw.Trim();
+        if (trimmed.Any(char.IsControl)) return null;
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return null;
+        if (!uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+            && !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (string.IsNullOrWhiteSpace(uri.Host)) return null;
+        return uri.ToString().TrimEnd('/');
+    }
+
+    private static string ValidateInstallDir(string raw)
+    {
+        var trimmed = raw.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed)
+            || trimmed.Any(c => char.IsControl(c) || c is '"' or ';' or '&' or '|'))
+        {
+            throw new InvalidOperationException("Thư mục cài đặt (--install-dir) chứa ký tự không hợp lệ.");
+        }
+
+        var full = Path.GetFullPath(trimmed);
+        if (full.Length > 3)
+            full = full.TrimEnd('\\', '/');
+        return full;
     }
 
     [SupportedOSPlatform("windows")]
@@ -375,7 +455,44 @@ public static class AgentSelfInstaller
         }
     }
 
-    private static string QuoteArg(string a) => a.Contains(' ') ? $"\"{a}\"" : a;
+    public static string QuoteArg(string a)
+    {
+        if (string.IsNullOrEmpty(a))
+            return "\"\"";
+
+        if (!a.Any(c => char.IsWhiteSpace(c) || c == '"'))
+            return a;
+
+        var sb = new StringBuilder();
+        sb.Append('"');
+        var backslashes = 0;
+        foreach (var ch in a)
+        {
+            if (ch == '\\')
+            {
+                backslashes++;
+            }
+            else if (ch == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    sb.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+                sb.Append(ch);
+            }
+        }
+        if (backslashes > 0)
+            sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
+    }
 
     private static string? GetArgValue(string[] args, string flag)
     {

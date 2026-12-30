@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
 @inject OperationsService OpsSvc
 @inject DeviceAssetService DeviceSvc
+@inject CampusAnalyticsService AnalyticsSvc
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthState
@@ -16,9 +17,9 @@
 
     <div class="d-flex gap-2 flex-wrap">
         <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.TableChart"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/incidents/excel"))">Xuất Excel</MudButton>
+                   OnClick="@(() => DownloadSafeAsync("/api/exports/incidents/excel"))">Xuất Excel</MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.PictureAsPdf"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/incidents/pdf"))">Xuất PDF</MudButton>
+                   OnClick="@(() => DownloadSafeAsync("/api/exports/incidents/pdf"))">Xuất PDF</MudButton>
         <AuthorizeView Policy="@AppPolicies.Operator">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add"
                        OnClick="OpenNewTicketDialog">Lập phiếu sự cố</MudButton>
@@ -50,6 +51,7 @@
             <MudTh>Thiết bị</MudTh>
             <MudTh>Hiện tượng sự cố</MudTh>
             <MudTh>Nguyên nhân gốc</MudTh>
+            <MudTh>Phụ trách trực</MudTh>
             <MudTh>Biện pháp khắc phục</MudTh>
             <MudTh>Trạng thái</MudTh>
             <MudTh Style="text-align:right;">Thao tác</MudTh>
@@ -63,19 +65,32 @@
             </MudTd>
             <MudTd>@context.SymptomDescription</MudTd>
             <MudTd>@(context.RootCauseAnalysis ?? "—")</MudTd>
+            <MudTd>
+                <div style="font-weight:500;">@(context.AssignedShift?.StaffName ?? context.HandledBy ?? "Chưa phân công")</div>
+                @if (context.AssignedShift is not null)
+                {
+                    <div class="noc-meta" style="font-size:11px;">Ca @context.AssignedShift.StartTime–@context.AssignedShift.EndTime</div>
+                }
+            </MudTd>
             <MudTd>@(context.ResolutionAction ?? "—")</MudTd>
             <MudTd>
                 <MudChip T="string" Size="Size.Small" Color="@(context.Status == TicketStatus.Closed ? Color.Success : context.Status == TicketStatus.InProgress ? Color.Warning : Color.Error)">
                     @ExcelExportService.FormatTicketStatus(context.Status)
                 </MudChip>
             </MudTd>
-            <MudTd Style="text-align:right;">
-                <MudIconButton Icon="@Icons.Material.Outlined.PictureAsPdf" Size="Size.Small" Color="Color.Error" title="In phiếu sự cố (PDF)"
-                               OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/incidents/pdf?ticketId={context.Id}"))" />
-                <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
-                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Primary" title="Cập nhật xử lý"
-                                   OnClick="@(() => OpenEditTicketDialog(context))" />
-                </AuthorizeView>
+            <MudTd Style="text-align:right;white-space:nowrap;">
+                <div class="d-inline-flex align-center justify-end gap-1">
+                    <MudIconButton Icon="@Icons.Material.Outlined.TableChart" Size="Size.Small" Color="Color.Success" title="Xuất phiếu sự cố (Excel)" aria-label="@($"Xuất Excel phiếu sự cố {context.TicketCode}")"
+                                   Disabled="_downloading"
+                                   OnClick="@(() => DownloadSafeAsync($"/api/exports/incidents/excel?ticketId={context.Id}"))" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.PictureAsPdf" Size="Size.Small" Color="Color.Error" title="In phiếu sự cố (PDF)" aria-label="@($"In phiếu sự cố {context.TicketCode}")"
+                                   Disabled="_downloading"
+                                   OnClick="@(() => DownloadSafeAsync($"/api/exports/incidents/pdf?ticketId={context.Id}"))" />
+                    <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Primary" title="Cập nhật xử lý" aria-label="@($"Cập nhật phiếu {context.TicketCode}")"
+                                       OnClick="@(() => OpenEditTicketDialog(context))" />
+                    </AuthorizeView>
+                </div>
             </MudTd>
         </RowTemplate>
     </MudTable>
@@ -103,9 +118,17 @@
             </MudItem>
             <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.Reporter" Label="Người báo cáo" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.HandledBy" Label="Người xử lý (QTM)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12">
+                <MudSelect T="int?" @bind-Value="_editing.AssignedShiftId" Label="Phân công ca trực xử lý sự cố" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                    @foreach (var sh in _onCallShifts)
+                    {
+                        <MudSelectItem T="int?" Value="@sh.Id">@sh.StaffName (@sh.StartTime–@sh.EndTime · @sh.AssignedArea)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
             <MudItem xs="12"><MudTextField @bind-Value="_editing.SymptomDescription" Label="Mô tả hiện tượng" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
             <MudItem xs="12"><MudTextField @bind-Value="_editing.RootCauseAnalysis" Label="Phân tích nguyên nhân gốc" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-            <MudItem xs="12"><MudTextField @bind-Value="_editing.ResolutionAction" Label="Biện pháp khắc phục &amp; Kết quả" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="_editing.ResolutionAction" Label="Biện pháp khắc phục & Kết quả" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
         </MudGrid>
     </DialogContent>
     <DialogActions>
@@ -117,13 +140,24 @@
 @code {
     private List<IncidentTicket> _tickets = [];
     private List<Device> _devices = [];
+    private List<OnCallShift> _onCallShifts = [];
     private TicketStatus? _filterStatus;
     private bool _showDialog;
+    private bool _downloading;
     private IncidentTicket _editing = new();
+
+    private sealed class JsDownloadResult
+    {
+        public bool Ok { get; set; }
+        public int Status { get; set; }
+        public string? FileName { get; set; }
+        public string? Error { get; set; }
+    }
 
     protected override async Task OnInitializedAsync()
     {
         _devices = await DeviceSvc.GetDevicesAsync();
+        _onCallShifts = await AnalyticsSvc.GetOnCallShiftsAsync();
         await LoadTicketsAsync();
     }
 
@@ -137,10 +171,15 @@
 
     private async Task OpenNewTicketDialog()
     {
+        if (_devices.Count == 0)
+        {
+            Snackbar.Add("Chưa có thiết bị nào trong danh mục để lập phiếu sự cố.", Severity.Warning);
+            return;
+        }
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
         _editing = new IncidentTicket
         {
-            DeviceId = _devices.FirstOrDefault()?.Id ?? 0,
+            DeviceId = _devices[0].Id,
             ReportedDate = DateTime.Now,
             Reporter = user.Identity?.Name ?? "QTM",
             HandledBy = user.Identity?.Name ?? "QTM",
@@ -163,6 +202,9 @@
             RootCauseAnalysis = t.RootCauseAnalysis,
             ResolutionAction = t.ResolutionAction,
             HandledBy = t.HandledBy,
+            AssignedShiftId = t.AssignedShiftId,
+            AssignedStaffEmail = t.AssignedStaffEmail,
+            AssignedUtc = t.AssignedUtc,
             ResolvedDate = t.ResolvedDate,
             Status = t.Status
         };
@@ -176,11 +218,46 @@
             Snackbar.Add("Vui lòng chọn thiết bị và nhập mô tả hiện tượng.", Severity.Warning);
             return;
         }
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        await OpsSvc.SaveIncidentTicketAsync(_editing, user.Identity?.Name ?? "qtm",
-            user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
-        _showDialog = false;
-        Snackbar.Add("Đã lưu phiếu xử lý sự cố.", Severity.Success);
-        await LoadTicketsAsync();
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            await OpsSvc.SaveIncidentTicketAsync(_editing, user.Identity?.Name ?? "qtm",
+                user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
+            _showDialog = false;
+            Snackbar.Add("Đã lưu phiếu xử lý sự cố.", Severity.Success);
+            await LoadTicketsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu phiếu sự cố: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DownloadSafeAsync(string url)
+    {
+        if (_downloading) return;
+        _downloading = true;
+        try
+        {
+            var res = await JS.InvokeAsync<JsDownloadResult>("SmartCampusHelpers.downloadFile", url);
+            if (res is { Ok: true })
+            {
+                Snackbar.Add($"Đã tải xuống tệp {res.FileName}.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add($"Xuất tệp thất bại: {res?.Error ?? "Không thể tải tệp từ máy chủ."}", Severity.Error);
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi xuất tệp: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _downloading = false;
+        }
     }
 }

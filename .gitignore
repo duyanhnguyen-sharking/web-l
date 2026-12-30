@@ -14,15 +14,19 @@ src/SmartCampus.Web/App_Data/lan-hosts.json
 src/SmartCampus.Web/App_Data/lan-host-meta.json
 src/SmartCampus.Web/App_Data/modem-snmp.json
 src/SmartCampus.Web/App_Data/dns-monitor.json
+src/SmartCampus.Web/App_Data/Backups/
 
 ## Secrets / Local overrides
 appsettings.Local.json
 *.pfx
 *.key
 
-## IDE / OS
+## IDE / OS / Reference clone
 .vscode/
 .idea/
 Thumbs.db
 .DS_Store
+web-l/
 
+# VS Code C# Dev Tools - Auto-generated runners
+.vscodecsdt/Runners/

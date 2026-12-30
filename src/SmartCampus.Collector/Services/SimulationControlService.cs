@@ -1,17 +1,19 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
-using SmartCampus.Core.Entities;
+using Microsoft.Extensions.Logging.Abstractions;
+using SmartCampus.Core.Enums;
 using SmartCampus.Core.Interfaces;
 using SmartCampus.Core.Models;
 using SmartCampus.Infrastructure.Data;
 
 namespace SmartCampus.Collector.Services;
 
-public sealed class SimulationControlService : ISimulationController
+public sealed class SimulationControlService : ISimulationController, IDisposable
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
-    private readonly IAuditService _auditService;
     private readonly IMonitoringEventBus _eventBus;
+    private readonly IMonitoringModeController _modeController;
+    private readonly bool _ownsModeController;
 
     private readonly ConcurrentDictionary<int, byte> _forcedDown = new();
     private readonly ConcurrentDictionary<int, double> _forcedCpuSpikes = new();
@@ -19,15 +21,46 @@ public sealed class SimulationControlService : ISimulationController
     public SimulationControlService(
         IDbContextFactory<AppDbContext> dbFactory,
         IAuditService auditService,
-        IMonitoringEventBus eventBus)
+        IMonitoringEventBus eventBus,
+        IMonitoringModeController? modeController = null)
     {
         _dbFactory = dbFactory;
-        _auditService = auditService;
         _eventBus = eventBus;
+        if (modeController is not null)
+        {
+            _modeController = modeController;
+            _ownsModeController = false;
+        }
+        else
+        {
+            _modeController = new MonitoringModeService(dbFactory, auditService, eventBus, NullLogger<MonitoringModeService>.Instance);
+            _ownsModeController = true;
+        }
+
+        _modeController.OnModeTransitioned += HandleModeTransitioned;
+    }
+
+    private void HandleModeTransitioned(MonitoringEnvironment target, Guid _)
+    {
+        if (target != MonitoringEnvironment.Lab)
+        {
+            _forcedDown.Clear();
+            _forcedCpuSpikes.Clear();
+        }
     }
 
     public async Task<bool> IsEnabledAsync(CancellationToken ct = default)
     {
+        if (_modeController is MonitoringModeService svc)
+        {
+            var snap = await svc.RefreshFromDatabaseAsync(ct);
+            return snap.Environment == MonitoringEnvironment.Lab;
+        }
+
+        var current = await _modeController.EnsureInitializedAsync(ct);
+        if (current.Environment == MonitoringEnvironment.Lab) return true;
+        if (current.Environment == MonitoringEnvironment.Live) return false;
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var setting = await db.SystemSettings.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Key == SettingKeys.LabSimulationMode, ct);
@@ -36,36 +69,13 @@ public sealed class SimulationControlService : ISimulationController
 
     public async Task SetEnabledAsync(bool enabled, string actorName, CancellationToken ct = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var setting = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == SettingKeys.LabSimulationMode, ct);
-        if (setting is null)
-        {
-            db.SystemSettings.Add(new SystemSetting
-            {
-                Key = SettingKeys.LabSimulationMode,
-                Value = enabled ? "true" : "false",
-                UpdatedBy = actorName,
-                UpdatedUtc = DateTime.UtcNow
-            });
-        }
-        else
-        {
-            setting.Value = enabled ? "true" : "false";
-            setting.UpdatedBy = actorName;
-            setting.UpdatedUtc = DateTime.UtcNow;
-        }
-        await db.SaveChangesAsync(ct);
-
+        var target = enabled ? MonitoringEnvironment.Lab : MonitoringEnvironment.Live;
         if (!enabled)
         {
             _forcedDown.Clear();
             _forcedCpuSpikes.Clear();
         }
-
-        await _auditService.LogAsync(actorName, null, "ToggleLabSimulation", "SystemSetting", SettingKeys.LabSimulationMode,
-            enabled ? "Bật Lab/Simulation Mode" : "Tắt Lab/Simulation Mode (chuyển sang thu thập mạng thật)", ct: ct);
-
-        _eventBus.Publish(new MonitoringUpdateEvent("Simulation", Message: enabled ? "Đã bật chế độ Lab/Simulation" : "Đã chuyển sang giám sát mạng thật"));
+        await _modeController.TransitionToAsync(target, actorName, ct);
     }
 
     public IReadOnlySet<int> GetForcedDownDeviceIds() => _forcedDown.Keys.ToHashSet();
@@ -103,5 +113,11 @@ public sealed class SimulationControlService : ISimulationController
         _eventBus.Publish(new MonitoringUpdateEvent("Simulation", Message: "Đã khôi phục toàn bộ sự cố mô phỏng"));
         return Task.CompletedTask;
     }
-}
 
+    public void Dispose()
+    {
+        _modeController.OnModeTransitioned -= HandleModeTransitioned;
+        if (_ownsModeController && _modeController is IDisposable d)
+            d.Dispose();
+    }
+}

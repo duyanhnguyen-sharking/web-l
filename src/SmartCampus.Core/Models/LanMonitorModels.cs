@@ -12,7 +12,8 @@ public sealed record LanPingRecord(
     bool Success,
     long? RoundtripMs,
     int? Ttl,
-    string StatusText);
+    string StatusText,
+    bool IsError = false);
 
 public sealed class LanHostEntry
 {
@@ -44,6 +45,7 @@ public sealed class LanHostEntry
 
     public bool IsPeriodicPaused { get; set; }
     public bool LastPingSuccess { get; set; }
+    public bool LastPingIsError { get; set; }
     public long? LastRttMs { get; set; }
     public string LastStatusText { get; set; } = "Chưa kiểm tra";
     public DateTime? LastCheckedUtc { get; set; }

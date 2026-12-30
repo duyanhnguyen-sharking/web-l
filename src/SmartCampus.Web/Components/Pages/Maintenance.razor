@@ -16,9 +16,9 @@
 
     <div class="d-flex gap-2 flex-wrap">
         <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.TableChart"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/maintenance/excel"))">Xuất Excel</MudButton>
+                   OnClick="@(() => DownloadSafeAsync("/api/exports/maintenance/excel"))">Xuất Excel</MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.PictureAsPdf"
-                   OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", "/api/exports/maintenance/pdf"))">Xuất PDF</MudButton>
+                   OnClick="@(() => DownloadSafeAsync("/api/exports/maintenance/pdf"))">Xuất PDF</MudButton>
         <AuthorizeView Policy="@AppPolicies.Operator">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add"
                        OnClick="OpenAddDialog">Ghi nhật ký</MudButton>
@@ -193,10 +193,15 @@
 
     private async Task OpenAddDialog()
     {
+        if (_devices.Count == 0)
+        {
+            Snackbar.Add("Chưa có thiết bị nào trong danh mục để ghi nhật ký bảo trì.", Severity.Warning);
+            return;
+        }
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
         _editing = new MaintenanceLog
         {
-            DeviceId = _devices.FirstOrDefault()?.Id ?? 0,
+            DeviceId = _devices[0].Id,
             ActionType = MaintenanceActionType.PeriodicInspection,
             NextDueDate = DateTime.Today.AddDays(90),
             PerformedBy = user.Identity?.Name ?? "QTM"
@@ -212,13 +217,54 @@
             Snackbar.Add("Vui lòng chọn thiết bị và nhập nội dung.", Severity.Warning);
             return;
         }
-        _editing.PerformedDate = _performedDate ?? DateTime.Today;
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        await OpsSvc.SaveMaintenanceLogAsync(_editing, user.Identity?.Name ?? "qtm",
-            user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
-        _showDialog = false;
-        Snackbar.Add("Đã lưu nhật ký bảo trì.", Severity.Success);
-        await LoadAllAsync();
+        try
+        {
+            _editing.PerformedDate = _performedDate ?? DateTime.Today;
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            await OpsSvc.SaveMaintenanceLogAsync(_editing, user.Identity?.Name ?? "qtm",
+                user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
+            _showDialog = false;
+            Snackbar.Add("Đã lưu nhật ký bảo trì.", Severity.Success);
+            await LoadAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu nhật ký bảo trì: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private sealed class JsDownloadResult
+    {
+        public bool Ok { get; set; }
+        public int Status { get; set; }
+        public string? FileName { get; set; }
+        public string? Error { get; set; }
+    }
+
+    private bool _downloading;
+
+    private async Task DownloadSafeAsync(string url)
+    {
+        if (_downloading) return;
+        _downloading = true;
+        try
+        {
+            var res = await JS.InvokeAsync<JsDownloadResult>("SmartCampusHelpers.downloadFile", url);
+            if (res is { Ok: true })
+                Snackbar.Add($"Đã tải xuống tệp {res.FileName}.", Severity.Success);
+            else
+                Snackbar.Add($"Xuất tệp thất bại: {res?.Error ?? "Không thể tải tệp từ máy chủ."}", Severity.Error);
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi xuất tệp: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _downloading = false;
+        }
     }
 }
 

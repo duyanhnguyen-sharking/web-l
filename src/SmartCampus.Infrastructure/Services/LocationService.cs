@@ -67,6 +67,10 @@ public sealed class LocationService
 
     public async Task<Location> SaveAsync(Location location, string actor, string? role, CancellationToken ct = default)
     {
+        location.Code = location.Code.Trim();
+        location.Name = location.Name.Trim();
+        location.Description = location.Description?.Trim();
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         if (location.Id == 0)
         {
@@ -74,10 +78,22 @@ public sealed class LocationService
             await db.SaveChangesAsync(ct);
             await _audit.LogAsync(actor, role, "CreateLocation", "Location", location.Id.ToString(),
                 $"Tạo vị trí {location.Code} — {location.Name}", ct: ct);
+            return location;
         }
         else
         {
-            var existing = await db.Locations.FirstAsync(l => l.Id == location.Id, ct);
+            if (location.ParentId.HasValue)
+            {
+                if (location.ParentId.Value == location.Id)
+                    throw new InvalidOperationException("Không thể chọn chính vị trí này làm vị trí cha.");
+
+                var subtreeIds = await GetSubtreeIdsAsync(location.Id, ct);
+                if (subtreeIds.Contains(location.ParentId.Value))
+                    throw new InvalidOperationException("Không thể chọn vị trí con làm vị trí cha (sẽ tạo vòng lặp phân cấp).");
+            }
+
+            var existing = await db.Locations.FirstOrDefaultAsync(l => l.Id == location.Id, ct)
+                ?? throw new KeyNotFoundException($"Không tìm thấy vị trí #{location.Id}.");
             existing.Code = location.Code;
             existing.Name = location.Name;
             existing.Type = location.Type;
@@ -87,8 +103,8 @@ public sealed class LocationService
             await db.SaveChangesAsync(ct);
             await _audit.LogAsync(actor, role, "UpdateLocation", "Location", location.Id.ToString(),
                 $"Cập nhật vị trí {location.Code} — {location.Name}", ct: ct);
+            return existing;
         }
-        return location;
     }
 
     public async Task<(bool Ok, string? Error)> DeleteAsync(int id, string actor, string? role, CancellationToken ct = default)
