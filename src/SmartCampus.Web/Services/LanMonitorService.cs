@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using SmartCampus.Collector.Services;
 using SmartCampus.Core.Engines;
 using SmartCampus.Core.Enums;
 using SmartCampus.Core.Interfaces;
@@ -18,9 +19,9 @@ namespace SmartCampus.Web.Services;
 
 /// <summary>
 /// Discovers all live devices connected to the same network(s) as the server (ICMP Sweep + OS ARP table + DNS + MAC OUI),
-/// runs periodic Ping checks with per-host Ping history, and persists custom names/locations/pause states cleanly.
+/// runs periodic Ping checks with per-host Ping history, and persists custom names/locations/pause states atomically.
 /// </summary>
-public sealed class LanMonitorService
+public sealed class LanMonitorService : IDisposable
 {
     private const int MaxHistoryPerHost = 120;
 
@@ -36,30 +37,48 @@ public sealed class LanMonitorService
 
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly IMonitoringEventBus _eventBus;
+    private readonly IPingProbe _pingProbe;
+    private readonly IMonitoringModeController? _modeController;
     private readonly ILogger<LanMonitorService> _logger;
     private readonly string _storePath;
 
     private readonly object _sync = new();
+    private readonly object _fileIoLock = new();
     private readonly ConcurrentDictionary<string, LanHostEntry> _hosts = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _scanGate = new(1, 1);
 
-    public bool IsGlobalPaused { get; private set; }
-    public bool IsScanning { get; private set; }
-    public DateTime? LastScanUtc { get; private set; }
-    public string? ActiveSubnetCidr { get; private set; }
+    private volatile bool _isGlobalPaused;
+    private volatile bool _isScanning;
+    private DateTime? _lastScanUtc;
+    private string? _activeSubnetCidr;
+
+    public bool IsGlobalPaused => _isGlobalPaused;
+    public bool IsScanning => _isScanning;
+    public DateTime? LastScanUtc { get { lock (_sync) return _lastScanUtc; } }
+    public string? ActiveSubnetCidr { get { lock (_sync) return _activeSubnetCidr; } }
+    public bool IsBlockedByLabMode => _modeController is not null && !_modeController.CanRunRealNetworkTasks();
 
     public LanMonitorService(
         IWebHostEnvironment env,
         IDbContextFactory<AppDbContext> dbFactory,
         IMonitoringEventBus eventBus,
-        ILogger<LanMonitorService> logger)
+        ILogger<LanMonitorService> logger,
+        IPingProbe? pingProbe = null,
+        IMonitoringModeController? modeController = null,
+        IConfiguration? configuration = null)
     {
         _dbFactory = dbFactory;
         _eventBus = eventBus;
         _logger = logger;
-        _storePath = Path.Combine(env.ContentRootPath, "App_Data", "lan-hosts.json");
+        _pingProbe = pingProbe ?? SystemIcmpPingProbe.Instance;
+        _modeController = modeController;
+        var dataDir = configuration?["SmartCampus:DataDirectory"];
+        var baseDir = string.IsNullOrWhiteSpace(dataDir) ? Path.Combine(env.ContentRootPath, "App_Data") : Path.Combine(env.ContentRootPath, dataDir);
+        _storePath = Path.Combine(baseDir, "lan-hosts.json");
         LoadFromDisk();
     }
+
+    public void Dispose() => _scanGate.Dispose();
 
     public List<ServerNetworkInterfaceDto> GetServerNetworkInterfaces()
     {
@@ -136,11 +155,13 @@ public sealed class LanMonitorService
         }
     }
 
-    public LanHostEntry? GetHostSnapshot(string ipAddress)
+    public LanHostEntry? GetHostSnapshot(string? ipAddress)
     {
+        if (string.IsNullOrWhiteSpace(ipAddress)) return null;
+        var key = NormalizeIpKey(ipAddress);
         lock (_sync)
         {
-            return _hosts.TryGetValue(ipAddress.Trim(), out var host) ? CloneHost(host) : null;
+            return _hosts.TryGetValue(key, out var host) ? CloneHost(host) : null;
         }
     }
 
@@ -156,7 +177,9 @@ public sealed class LanMonitorService
                 .Where(d => d.AssetStatus != AssetStatus.Decommissioned && !string.IsNullOrWhiteSpace(d.IpAddress))
                 .ToListAsync(ct);
 
+            var activeDeviceIds = devices.Select(d => d.Id).ToHashSet();
             var changed = false;
+
             lock (_sync)
             {
                 foreach (var dev in devices)
@@ -164,6 +187,7 @@ public sealed class LanMonitorService
                     var ip = dev.IpAddress!.Trim();
                     var locPath = LocationService.BuildFullPath(dev.LocationId, locations);
                     var hasAgent = dev.MonitoringMode == MonitoringMode.PingAndAgent;
+                    var mappedCat = MapDeviceTypeToCategory(dev.DeviceType, hasAgent);
 
                     if (!_hosts.TryGetValue(ip, out var entry))
                     {
@@ -173,7 +197,7 @@ public sealed class LanMonitorService
                             MacAddress = dev.MacAddress,
                             DisplayName = dev.Name,
                             Subtitle = hasAgent ? "Máy cài Agent" : dev.DeviceType.ToString(),
-                            Category = MapDeviceTypeToCategory(dev.DeviceType, hasAgent),
+                            Category = mappedCat,
                             LocationLabel = locPath,
                             LinkedDeviceId = dev.Id,
                             LinkedAssetCode = dev.AssetCode,
@@ -185,18 +209,34 @@ public sealed class LanMonitorService
                     }
                     else
                     {
-                        entry.LinkedDeviceId = dev.Id;
-                        entry.LinkedAssetCode = dev.AssetCode;
-                        entry.HasAgent = hasAgent;
+                        if (entry.LinkedDeviceId != dev.Id) { entry.LinkedDeviceId = dev.Id; changed = true; }
+                        if (!string.Equals(entry.LinkedAssetCode, dev.AssetCode, StringComparison.Ordinal)) { entry.LinkedAssetCode = dev.AssetCode; changed = true; }
+                        if (entry.HasAgent != hasAgent) { entry.HasAgent = hasAgent; changed = true; }
                         if (!string.IsNullOrWhiteSpace(dev.MacAddress) && string.IsNullOrWhiteSpace(entry.MacAddress))
+                        {
                             entry.MacAddress = dev.MacAddress;
+                            changed = true;
+                        }
                         if (!entry.IsManualEdited)
                         {
-                            entry.DisplayName = dev.Name;
-                            entry.LocationLabel = locPath;
-                            entry.Subtitle = hasAgent ? "Máy cài Agent" : (entry.Vendor ?? dev.DeviceType.ToString());
-                            entry.Category = MapDeviceTypeToCategory(dev.DeviceType, hasAgent);
+                            var nextSubtitle = hasAgent ? "Máy cài Agent" : (entry.Vendor ?? dev.DeviceType.ToString());
+                            if (!string.Equals(entry.DisplayName, dev.Name, StringComparison.Ordinal)) { entry.DisplayName = dev.Name; changed = true; }
+                            if (!string.Equals(entry.LocationLabel, locPath, StringComparison.Ordinal)) { entry.LocationLabel = locPath; changed = true; }
+                            if (!string.Equals(entry.Subtitle, nextSubtitle, StringComparison.Ordinal)) { entry.Subtitle = nextSubtitle; changed = true; }
+                            if (!string.Equals(entry.Category, mappedCat, StringComparison.Ordinal)) { entry.Category = mappedCat; changed = true; }
                         }
+                    }
+                }
+
+                // Clear stale links when managed devices were deleted or decommissioned
+                foreach (var entry in _hosts.Values)
+                {
+                    if (entry.LinkedDeviceId.HasValue && !activeDeviceIds.Contains(entry.LinkedDeviceId.Value))
+                    {
+                        entry.LinkedDeviceId = null;
+                        entry.LinkedAssetCode = null;
+                        entry.HasAgent = false;
+                        changed = true;
                     }
                 }
             }
@@ -211,11 +251,24 @@ public sealed class LanMonitorService
 
     public async Task<LanScanSummary> ScanNetworkAsync(string? interfaceNameOrCidr = null, CancellationToken ct = default)
     {
+        if (_modeController is not null)
+        {
+            var snap = await _modeController.EnsureInitializedAsync(ct);
+            if (snap.Environment != MonitoringEnvironment.Live)
+            {
+                _logger.LogInformation("Bỏ qua quét mạng LAN thật vì hệ thống đang ở chế độ {Env}.", snap.Environment);
+                return new LanScanSummary("Lab Mode (Đã khóa quét thật)", "", 0, 0, 0, DateTime.UtcNow);
+            }
+        }
+
         await _scanGate.WaitAsync(ct);
-        IsScanning = true;
-        _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
+        LanScanSummary summary;
         try
         {
+            _isScanning = true;
+            // Notify scan start outside lock(_sync) - note: UI only reads snapshot, never re-enters ScanNetworkAsync
+            _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
+
             await SyncManagedDevicesAsync(ct);
 
             var ifaces = GetServerNetworkInterfaces();
@@ -230,14 +283,14 @@ public sealed class LanMonitorService
                 return new LanScanSummary("Không tìm thấy card mạng", "0.0.0.0/24", 0, 0, 0, DateTime.UtcNow);
             }
 
-            ActiveSubnetCidr = selected.SubnetCidr;
+            lock (_sync) { _activeSubnetCidr = selected.SubnetCidr; }
             var ipPrefix = selected.SubnetCidr[..selected.SubnetCidr.LastIndexOf('.')];
             var localIps = ifaces.Select(i => i.LocalIp).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var gatewayIps = GetGatewayIps();
 
             // 1. Parallel ICMP sweep across all 254 host addresses in the /24 subnet
-            var pingResults = new ConcurrentDictionary<string, (bool Success, long? Rtt, int? Ttl, string StatusText)>(StringComparer.OrdinalIgnoreCase);
-            using var sem = new SemaphoreSlim(64);
+            var pingResults = new ConcurrentDictionary<string, PingProbeResult>(StringComparer.OrdinalIgnoreCase);
+            using var sem = new SemaphoreSlim(64, 64);
             var tasks = new List<Task>(254);
 
             for (int host = 1; host <= 254; host++)
@@ -272,9 +325,9 @@ public sealed class LanMonitorService
             }
             discoveredIps.Add(selected.LocalIp);
 
-            // 3. Resolve hostnames concurrently (short timeout)
+            // 3. Resolve hostnames concurrently (short CancellationToken-backed timeout)
             var hostnameMap = new ConcurrentDictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-            using var dnsSem = new SemaphoreSlim(24);
+            using var dnsSem = new SemaphoreSlim(24, 24);
             await Task.WhenAll(discoveredIps.Select(async ip =>
             {
                 await dnsSem.WaitAsync(ct);
@@ -282,7 +335,7 @@ public sealed class LanMonitorService
                 {
                     hostnameMap[ip] = ip.Equals(selected.LocalIp, StringComparison.OrdinalIgnoreCase)
                         ? Environment.MachineName
-                        : await TryResolveHostnameAsync(ip, 400);
+                        : await TryResolveHostnameAsync(ip, 400, ct);
                 }
                 finally { dnsSem.Release(); }
             }));
@@ -346,9 +399,9 @@ public sealed class LanMonitorService
                         }
                     }
 
-                    var pingOk = hasPing && pRes.Success;
-                    var rtt = pingOk ? pRes.Rtt : null;
-                    var ttl = pingOk ? pRes.Ttl : null;
+                    var pingOk = hasPing && pRes is not null && pRes.Success;
+                    var rtt = pingOk ? pRes!.RoundtripMs : null;
+                    var ttl = pingOk ? pRes!.Ttl : null;
                     var statusText = pingOk
                         ? $"Phản hồi Ping ({rtt} ms)"
                         : !string.IsNullOrWhiteSpace(mac)
@@ -358,44 +411,61 @@ public sealed class LanMonitorService
                     RecordPingLocked(entry, now, pingOk, rtt, ttl, statusText);
                     if (pingOk) online++; else offline++;
                 }
+
+                _lastScanUtc = now;
             }
 
-            LastScanUtc = now;
             SaveToDisk();
-            _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
-
-            return new LanScanSummary(selected.Name, selected.SubnetCidr, discoveredIps.Count, online, offline, now);
+            summary = new LanScanSummary(selected.Name, selected.SubnetCidr, discoveredIps.Count, online, offline, now);
         }
         finally
         {
-            IsScanning = false;
+            _isScanning = false;
             _scanGate.Release();
-            _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
         }
+
+        // Publish completion OUTSIDE _scanGate (single clean event, no lock-inversion risk)
+        _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
+        return summary;
     }
 
-    public async Task<LanPingRecord?> PingSingleHostAsync(string ipAddress, CancellationToken ct = default)
+    public async Task<LanPingRecord?> PingSingleHostAsync(string? ipAddress, CancellationToken ct = default)
     {
-        ipAddress = ipAddress.Trim();
-        var (ok, rtt, ttl, statusText) = await SendPingOnceAsync(ipAddress, 1000, ct);
+        if (string.IsNullOrWhiteSpace(ipAddress))
+            return null;
+
+        if (!IPAddress.TryParse(ipAddress.Trim(), out var parsedIp))
+            return null;
+
+        if (_modeController is not null)
+        {
+            var snap = await _modeController.EnsureInitializedAsync(ct);
+            if (snap.Environment != MonitoringEnvironment.Live)
+            {
+                return new LanPingRecord(DateTime.UtcNow, false, null, null, "Đang bật Lab Mode — tạm khóa Ping mạng thật", IsError: true);
+            }
+        }
+
+        var ip = parsedIp.ToString();
+        var res = await SendPingOnceAsync(ip, 1000, ct);
         var now = DateTime.UtcNow;
 
         LanPingRecord record;
         lock (_sync)
         {
-            if (!_hosts.TryGetValue(ipAddress, out var entry))
+            if (!_hosts.TryGetValue(ip, out var entry))
             {
                 entry = new LanHostEntry
                 {
-                    IpAddress = ipAddress,
-                    DisplayName = $"Thiết bị {ipAddress}",
+                    IpAddress = ip,
+                    DisplayName = $"Thiết bị {ip}",
                     Category = "Thiết bị LAN",
                     LocationLabel = "Thêm thủ công",
                     FirstSeenUtc = now
                 };
-                _hosts[ipAddress] = entry;
+                _hosts[ip] = entry;
             }
-            record = RecordPingLocked(entry, now, ok, rtt, ttl, statusText);
+            record = RecordPingLocked(entry, now, res.Success, res.RoundtripMs, res.Ttl, res.StatusText, res.IsError);
         }
 
         SaveToDisk();
@@ -405,7 +475,14 @@ public sealed class LanMonitorService
 
     public async Task PingAllActiveHostsAsync(CancellationToken ct = default)
     {
-        if (IsGlobalPaused || IsScanning) return;
+        if (_isGlobalPaused || _isScanning) return;
+
+        if (_modeController is not null)
+        {
+            var snap = await _modeController.EnsureInitializedAsync(ct);
+            if (snap.Environment != MonitoringEnvironment.Live)
+                return;
+        }
 
         List<string> activeIps;
         lock (_sync)
@@ -417,8 +494,8 @@ public sealed class LanMonitorService
         }
         if (activeIps.Count == 0) return;
 
-        var results = new ConcurrentDictionary<string, (bool Ok, long? Rtt, int? Ttl, string StatusText)>(StringComparer.OrdinalIgnoreCase);
-        using var sem = new SemaphoreSlim(32);
+        var results = new ConcurrentDictionary<string, PingProbeResult>(StringComparer.OrdinalIgnoreCase);
+        using var sem = new SemaphoreSlim(32, 32);
         await Task.WhenAll(activeIps.Select(async ip =>
         {
             await sem.WaitAsync(ct);
@@ -436,7 +513,7 @@ public sealed class LanMonitorService
             {
                 if (_hosts.TryGetValue(ip, out var entry) && !entry.IsPeriodicPaused)
                 {
-                    RecordPingLocked(entry, now, res.Ok, res.Rtt, res.Ttl, res.StatusText);
+                    RecordPingLocked(entry, now, res.Success, res.RoundtripMs, res.Ttl, res.StatusText, res.IsError);
                 }
             }
         }
@@ -453,8 +530,13 @@ public sealed class LanMonitorService
         string locationLabel,
         CancellationToken ct = default)
     {
-        var ip = ipAddress.Trim();
+        if (string.IsNullOrWhiteSpace(ipAddress) || !IPAddress.TryParse(ipAddress.Trim(), out var parsedIp))
+            throw new ArgumentException("Địa chỉ IP không hợp lệ.", nameof(ipAddress));
+
+        var ip = parsedIp.ToString();
         var now = DateTime.UtcNow;
+        LanHostEntry fallbackSnapshot;
+
         lock (_sync)
         {
             var entry = _hosts.GetOrAdd(ip, _ => new LanHostEntry { IpAddress = ip, FirstSeenUtc = now });
@@ -463,58 +545,80 @@ public sealed class LanMonitorService
             entry.Category = string.IsNullOrWhiteSpace(category) ? "Thiết bị LAN" : category.Trim();
             entry.LocationLabel = string.IsNullOrWhiteSpace(locationLabel) ? "Mạng cục bộ" : locationLabel.Trim();
             entry.IsManualEdited = true;
+            fallbackSnapshot = CloneHost(entry);
         }
 
         await PingSingleHostAsync(ip, ct);
-        return GetHostSnapshot(ip)!;
+        return GetHostSnapshot(ip) ?? fallbackSnapshot;
     }
 
-    public void UpdateHostMeta(string ipAddress, string displayName, string? subtitle, string category, string locationLabel)
+    public void UpdateHostMeta(string? ipAddress, string displayName, string? subtitle, string category, string locationLabel)
     {
+        if (string.IsNullOrWhiteSpace(ipAddress)) return;
+        var key = NormalizeIpKey(ipAddress);
+        var updated = false;
         lock (_sync)
         {
-            if (_hosts.TryGetValue(ipAddress.Trim(), out var entry))
+            if (_hosts.TryGetValue(key, out var entry))
             {
                 entry.DisplayName = string.IsNullOrWhiteSpace(displayName) ? entry.IpAddress : displayName.Trim();
                 entry.Subtitle = string.IsNullOrWhiteSpace(subtitle) ? null : subtitle.Trim();
                 entry.Category = string.IsNullOrWhiteSpace(category) ? "Thiết bị LAN" : category.Trim();
                 entry.LocationLabel = string.IsNullOrWhiteSpace(locationLabel) ? "Mạng cục bộ" : locationLabel.Trim();
                 entry.IsManualEdited = true;
+                updated = true;
             }
         }
-        SaveToDisk();
-        _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
+        if (updated)
+        {
+            SaveToDisk();
+            _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
+        }
     }
 
-    public bool ToggleHostPeriodicPause(string ipAddress)
+    public bool ToggleHostPeriodicPause(string? ipAddress)
     {
+        if (string.IsNullOrWhiteSpace(ipAddress)) return false;
+        var key = NormalizeIpKey(ipAddress);
         var paused = false;
+        var found = false;
         lock (_sync)
         {
-            if (_hosts.TryGetValue(ipAddress.Trim(), out var entry))
+            if (_hosts.TryGetValue(key, out var entry))
             {
                 entry.IsPeriodicPaused = !entry.IsPeriodicPaused;
                 paused = entry.IsPeriodicPaused;
+                found = true;
             }
         }
-        SaveToDisk();
-        _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
+        if (found)
+        {
+            SaveToDisk();
+            _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
+        }
         return paused;
     }
 
     public bool ToggleGlobalPause()
     {
-        IsGlobalPaused = !IsGlobalPaused;
+        bool next;
+        lock (_sync)
+        {
+            _isGlobalPaused = !_isGlobalPaused;
+            next = _isGlobalPaused;
+        }
         _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
-        return IsGlobalPaused;
+        return next;
     }
 
-    public bool RemoveHost(string ipAddress)
+    public bool RemoveHost(string? ipAddress)
     {
+        if (string.IsNullOrWhiteSpace(ipAddress)) return false;
+        var key = NormalizeIpKey(ipAddress);
         var removed = false;
         lock (_sync)
         {
-            removed = _hosts.TryRemove(ipAddress.Trim(), out _);
+            removed = _hosts.TryRemove(key, out _);
         }
         if (removed)
         {
@@ -522,6 +626,12 @@ public sealed class LanMonitorService
             _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
         }
         return removed;
+    }
+
+    private static string NormalizeIpKey(string ipAddress)
+    {
+        var trimmed = ipAddress.Trim();
+        return IPAddress.TryParse(trimmed, out var parsed) ? parsed.ToString() : trimmed;
     }
 
     /// <summary>
@@ -542,6 +652,8 @@ public sealed class LanMonitorService
             {
                 if (string.IsNullOrWhiteSpace(client.IpAddress)) continue;
                 var ip = client.IpAddress.Trim();
+                if (!IPAddress.TryParse(ip, out _)) continue;
+
                 var entry = _hosts.GetOrAdd(ip, _ => new LanHostEntry
                 {
                     IpAddress = ip,
@@ -580,14 +692,18 @@ public sealed class LanMonitorService
         return count;
     }
 
-    private static LanPingRecord RecordPingLocked(LanHostEntry entry, DateTime nowUtc, bool ok, long? rtt, int? ttl, string statusText)
+    private static LanPingRecord RecordPingLocked(LanHostEntry entry, DateTime nowUtc, bool ok, long? rtt, int? ttl, string statusText, bool isError = false)
     {
-        entry.LastPingSuccess = ok;
-        entry.LastRttMs = rtt;
+        entry.LastPingIsError = isError;
+        if (!isError)
+        {
+            entry.LastPingSuccess = ok;
+            entry.LastRttMs = rtt;
+        }
         entry.LastCheckedUtc = nowUtc;
         entry.LastStatusText = statusText;
 
-        var rec = new LanPingRecord(nowUtc, ok, rtt, ttl, statusText);
+        var rec = new LanPingRecord(nowUtc, ok, rtt, ttl, statusText, isError);
         entry.PingHistory.Add(rec);
         if (entry.PingHistory.Count > MaxHistoryPerHost)
         {
@@ -596,39 +712,32 @@ public sealed class LanMonitorService
         return rec;
     }
 
-    private static async Task<(bool Success, long? Rtt, int? Ttl, string StatusText)> SendPingOnceAsync(
+    private async Task<PingProbeResult> SendPingOnceAsync(
         string ipAddress,
         int timeoutMs,
         CancellationToken ct)
     {
         try
         {
-            using var ping = new Ping();
-            var reply = await ping.SendPingAsync(ipAddress, timeoutMs);
-            if (ct.IsCancellationRequested)
-                return (false, null, null, "Đã hủy");
-
-            if (reply.Status == IPStatus.Success)
-                return (true, reply.RoundtripTime, reply.Options?.Ttl, $"Phản hồi Ping ({reply.RoundtripTime} ms)");
-
-            var reason = reply.Status switch
-            {
-                IPStatus.TimedOut => "Không phản hồi Ping (Hết thời gian)",
-                IPStatus.DestinationHostUnreachable => "Không phản hồi Ping (Không tới đích)",
-                IPStatus.DestinationNetworkUnreachable => "Không phản hồi Ping (Mất tuyến mạng)",
-                _ => $"Không phản hồi Ping ({reply.Status})"
-            };
-            return (false, null, null, reason);
+            return await _pingProbe.PingAsync(ipAddress, timeoutMs, ct);
         }
-        catch
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return (false, null, null, "Không phản hồi Ping");
+            return new PingProbeResult(false, null, null, "Đã hủy");
+        }
+        catch (Exception ex)
+        {
+            return SystemIcmpPingProbe.MapException(ex);
         }
     }
 
     private static async Task<Dictionary<string, string>> ReadArpTableAsync(CancellationToken ct)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using var arpCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        arpCts.CancelAfter(TimeSpan.FromSeconds(5));
+
+        Process? proc = null;
         try
         {
             var psi = new ProcessStartInfo("arp", "-a")
@@ -637,10 +746,11 @@ public sealed class LanMonitorService
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            using var proc = Process.Start(psi);
+            proc = Process.Start(psi);
             if (proc is null) return map;
-            var output = await proc.StandardOutput.ReadToEndAsync(ct);
-            await proc.WaitForExitAsync(ct);
+
+            var output = await proc.StandardOutput.ReadToEndAsync(arpCts.Token);
+            await proc.WaitForExitAsync(arpCts.Token);
 
             foreach (Match m in ArpLineRegex.Matches(output))
             {
@@ -651,8 +761,31 @@ public sealed class LanMonitorService
                 map[ip] = mac;
             }
         }
-        catch { /* ignore */ }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            TryKillProcess(proc);
+            throw;
+        }
+        catch
+        {
+            TryKillProcess(proc);
+        }
+        finally
+        {
+            proc?.Dispose();
+        }
         return map;
+    }
+
+    private static void TryKillProcess(Process? proc)
+    {
+        if (proc is null) return;
+        try
+        {
+            if (!proc.HasExited)
+                proc.Kill(entireProcessTree: true);
+        }
+        catch { /* ignore */ }
     }
 
     private static HashSet<string> GetGatewayIps()
@@ -673,17 +806,23 @@ public sealed class LanMonitorService
         return set;
     }
 
-    private static async Task<string?> TryResolveHostnameAsync(string ip, int timeoutMs)
+    private static async Task<string?> TryResolveHostnameAsync(string ip, int timeoutMs, CancellationToken ct)
     {
         try
         {
-            var task = Dns.GetHostEntryAsync(ip);
-            var completed = await Task.WhenAny(task, Task.Delay(timeoutMs));
-            if (completed != task) return null;
-            var host = (await task).HostName;
-            return string.Equals(host, ip, StringComparison.OrdinalIgnoreCase) ? null : host;
+            using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            dnsCts.CancelAfter(timeoutMs);
+            var entry = await Dns.GetHostEntryAsync(ip, dnsCts.Token);
+            return string.Equals(entry.HostName, ip, StringComparison.OrdinalIgnoreCase) ? null : entry.HostName;
         }
-        catch { return null; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static string MapDeviceTypeToCategory(DeviceType type, bool hasAgent) =>
@@ -715,6 +854,7 @@ public sealed class LanMonitorService
         IsManualEdited = h.IsManualEdited,
         IsPeriodicPaused = h.IsPeriodicPaused,
         LastPingSuccess = h.LastPingSuccess,
+        LastPingIsError = h.LastPingIsError,
         LastRttMs = h.LastRttMs,
         LastStatusText = h.LastStatusText,
         LastCheckedUtc = h.LastCheckedUtc,
@@ -724,61 +864,94 @@ public sealed class LanMonitorService
 
     private void LoadFromDisk()
     {
-        try
+        lock (_fileIoLock)
         {
-            if (!File.Exists(_storePath)) return;
-            var json = File.ReadAllText(_storePath, Encoding.UTF8);
-            var items = JsonSerializer.Deserialize<List<LanHostEntry>>(json, JsonOpts);
-            if (items is null) return;
-            foreach (var item in items)
+            try
             {
-                if (!string.IsNullOrWhiteSpace(item.IpAddress))
-                    _hosts[item.IpAddress.Trim()] = item;
+                if (!File.Exists(_storePath)) return;
+                var json = File.ReadAllText(_storePath, Encoding.UTF8);
+                var items = JsonSerializer.Deserialize<List<LanHostEntry>>(json, JsonOpts);
+                if (items is null) return;
+                lock (_sync)
+                {
+                    foreach (var item in items)
+                    {
+                        if (!string.IsNullOrWhiteSpace(item.IpAddress))
+                            _hosts[item.IpAddress.Trim()] = item;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Không thể nạp dữ liệu LAN Monitor từ {Path}; bắt đầu danh sách trống.", _storePath);
             }
         }
-        catch { /* start fresh if corrupted */ }
     }
 
     private void SaveToDisk()
     {
-        try
+        lock (_fileIoLock)
         {
-            List<LanHostEntry> snapshot;
-            lock (_sync)
+            string? tmpPath = null;
+            try
             {
-                snapshot = _hosts.Values.Select(CloneHost).ToList();
+                List<LanHostEntry> snapshot;
+                lock (_sync)
+                {
+                    snapshot = _hosts.Values.Select(CloneHost).ToList();
+                }
+
+                var dir = Path.GetDirectoryName(_storePath);
+                if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+
+                var json = JsonSerializer.Serialize(snapshot, JsonOpts);
+                tmpPath = $"{_storePath}.{Guid.NewGuid():N}.tmp";
+                File.WriteAllText(tmpPath, json, new UTF8Encoding(false));
+                File.Move(tmpPath, _storePath, overwrite: true);
+                tmpPath = null;
             }
-            var dir = Path.GetDirectoryName(_storePath);
-            if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
-            var json = JsonSerializer.Serialize(snapshot, JsonOpts);
-            File.WriteAllText(_storePath, json, new UTF8Encoding(false));
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Không thể lưu dữ liệu LAN Monitor vào {Path}", _storePath);
+            }
+            finally
+            {
+                if (tmpPath is not null)
+                {
+                    try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { /* ignore */ }
+                }
+            }
         }
-        catch { /* ignore transient IO error */ }
     }
 }
 
 /// <summary>
-/// Background periodic Ping worker for all discovered/tracked LAN hosts.
-/// Runs independently of Lab Mode so the user always sees live LAN Ping status &amp; history.
+/// Background periodic Ping worker for discovered/tracked LAN hosts.
+/// Strictly runs only in Live Mode; in Lab, Unknown, or Transition modes zero real LAN traffic is generated.
 /// </summary>
 public sealed class LanMonitorHostedService : BackgroundService
 {
     private readonly LanMonitorService _lanMonitor;
+    private readonly IMonitoringModeController _modeController;
     private readonly ILogger<LanMonitorHostedService> _logger;
 
-    public LanMonitorHostedService(LanMonitorService lanMonitor, ILogger<LanMonitorHostedService> logger)
+    public LanMonitorHostedService(
+        LanMonitorService lanMonitor,
+        IMonitoringModeController modeController,
+        ILogger<LanMonitorHostedService> logger)
     {
         _lanMonitor = lanMonitor;
+        _modeController = modeController;
         _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var initialScanDone = false;
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
             await _lanMonitor.SyncManagedDevicesAsync(stoppingToken);
-            await _lanMonitor.ScanNetworkAsync(null, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -786,19 +959,41 @@ public sealed class LanMonitorHostedService : BackgroundService
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Bỏ qua lần quét LAN đầu tiên.");
+            _logger.LogDebug(ex, "Bỏ qua đồng bộ LAN ban đầu.");
         }
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                var snap = await _modeController.EnsureInitializedAsync(stoppingToken);
+                if (snap.Environment == MonitoringEnvironment.Live)
+                {
+                    using var scope = _modeController.TryBeginWorkScope(MonitoringEnvironment.Live, out var activeSnap);
+                    if (scope is not null)
+                    {
+                        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, activeSnap.SessionToken);
+                        if (!initialScanDone)
+                        {
+                            await _lanMonitor.ScanNetworkAsync(null, linkedCts.Token);
+                            initialScanDone = true;
+                        }
+                        else
+                        {
+                            await _lanMonitor.PingAllActiveHostsAsync(linkedCts.Token);
+                        }
+                    }
+                }
+
                 await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
-                await _lanMonitor.PingAllActiveHostsAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
+            }
+            catch (OperationCanceledException)
+            {
+                // Mode transitioned away from Live — sleep until next check
             }
             catch (Exception ex)
             {

@@ -1,7 +1,8 @@
+using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.EntityFrameworkCore;
 using SmartCampus.Core.Engines;
 using SmartCampus.Core.Entities;
@@ -18,6 +19,11 @@ namespace SmartCampus.Web.Endpoints;
 public static class AgentEndpoints
 {
     public const string RateLimitPolicyName = "AgentIntake";
+    public const string EnrollRateLimitPolicyName = "AgentEnroll";
+
+    private const int MaxDisksPerPayload = 64;
+    private const int MaxServicesPerPayload = 100;
+    private static readonly SemaphoreSlim EnrollCreateLock = new(1, 1);
 
     public static IEndpointRouteBuilder MapAgentEndpoints(this IEndpointRouteBuilder app)
     {
@@ -26,15 +32,20 @@ public static class AgentEndpoints
 
         group.MapPost("/metrics", HandleMetricsAsync);
         group.MapPost("/heartbeat", HandleHeartbeatAsync);
-        group.MapPost("/enroll", HandleEnrollAsync);
         group.MapGet("/version", HandleVersionAsync);
         group.MapGet("/binary/win-x64", HandleDownloadBinaryAsync);
+
+        // Strict IP-based rate limiting for unauthenticated token-based enrollment
+        app.MapPost("/api/agent/enroll", HandleEnrollAsync)
+            .RequireRateLimiting(EnrollRateLimitPolicyName);
 
         // Operator-authenticated 1-click customized .exe installer downloads
         var installerGroup = app.MapGroup("/api/agent/installer")
             .RequireAuthorization(AppPolicies.Operator);
 
-        installerGroup.MapGet("/device/{deviceId:int}", HandleDownloadDeviceInstallerAsync);
+        // POST-only with Antiforgery to prevent GET CSRF/prefetch from rotating live Agent API keys
+        installerGroup.MapPost("/device/{deviceId:int}", HandleDownloadDeviceInstallerAsync);
+        // GET read-only (does not mutate or rotate keys)
         installerGroup.MapGet("/enroll", HandleDownloadEnrollInstallerAsync);
 
         return app;
@@ -45,37 +56,65 @@ public static class AgentEndpoints
         AgentMetricPayload? payload,
         IDbContextFactory<AppDbContext> dbFactory,
         IApiKeyHasher apiKeyHasher,
+        NacPolicyService nacPolicy,
         IAlertEvaluationProcessor alertProcessor,
         IMonitoringEventBus eventBus,
+        IMonitoringModeController modeController,
         CancellationToken ct)
     {
         var (device, authError) = await AuthenticateAgentAsync(httpContext, dbFactory, apiKeyHasher, ct);
         if (authError is not null || device is null)
             return authError!;
 
+        var remoteIp = NacSafetyGuard.NormalizeIp(httpContext.Connection.RemoteIpAddress?.ToString());
+        var (blocked, _) = await nacPolicy.IsBlockedAsync(device.IpAddress ?? remoteIp, device.MacAddress, recordAttempt: true, source: "AgentMetrics", ct: ct);
+        if (!blocked && remoteIp is not null && !string.Equals(remoteIp, NacSafetyGuard.NormalizeIp(device.IpAddress), StringComparison.OrdinalIgnoreCase))
+        {
+            (blocked, _) = await nacPolicy.IsBlockedAsync(remoteIp, null, recordAttempt: true, source: "AgentMetrics", ct: ct);
+        }
+        if (blocked)
+            return Results.Json(new { error = "Thiết bị đã bị từ chối duyệt và chặn truy cập mạng (NAC)." }, statusCode: StatusCodes.Status403Forbidden);
+
         if (payload is null || string.IsNullOrWhiteSpace(payload.Hostname))
             return Results.BadRequest(new { error = "Payload không hợp lệ: thiếu Hostname." });
 
-        if (payload.CpuPercent is < 0 or > 100 || payload.RamPercent is < 0 or > 100)
+        var hostname = payload.Hostname.Trim();
+        if (hostname.Length > 200)
+            return Results.BadRequest(new { error = "Payload không hợp lệ: Hostname quá dài (tối đa 200 ký tự)." });
+
+        if (!double.IsFinite(payload.CpuPercent) || !double.IsFinite(payload.RamPercent)
+            || payload.CpuPercent is < 0 or > 100 || payload.RamPercent is < 0 or > 100)
             return Results.BadRequest(new { error = "Payload không hợp lệ: CPU/RAM phải nằm trong khoảng 0..100%." });
 
-        if (payload.NicInMbps < 0 || payload.NicOutMbps < 0)
+        if (!double.IsFinite(payload.NicInMbps) || !double.IsFinite(payload.NicOutMbps)
+            || payload.NicInMbps < 0 || payload.NicOutMbps < 0)
             return Results.BadRequest(new { error = "Payload không hợp lệ: lưu lượng NIC không được âm." });
+
+        var disks = payload.Disks ?? [];
+        var services = payload.Services ?? [];
+        if (disks.Count > MaxDisksPerPayload || services.Count > MaxServicesPerPayload)
+            return Results.BadRequest(new { error = $"Payload vượt quá giới hạn cho phép (tối đa {MaxDisksPerPayload} ổ đĩa, {MaxServicesPerPayload} dịch vụ)." });
+
+        var modeSnap = await modeController.EnsureInitializedAsync(ct);
+        var sampleEnv = MonitoringEnvironment.Live;
+        Guid? sampleSessionId = modeSnap.Environment == MonitoringEnvironment.Live ? modeSnap.SessionId : null;
 
         var now = DateTime.UtcNow;
         var samples = new List<MetricSample>
         {
-            new() { DeviceId = device.Id, MetricKey = MetricKeys.CpuPercent, Value = Math.Round(payload.CpuPercent, 2), Unit = "%", TimestampUtc = now },
-            new() { DeviceId = device.Id, MetricKey = MetricKeys.RamPercent, Value = Math.Round(payload.RamPercent, 2), Unit = "%", TimestampUtc = now },
-            new() { DeviceId = device.Id, MetricKey = MetricKeys.NicInMbps, Value = Math.Round(payload.NicInMbps, 3), Unit = "Mbps", TimestampUtc = now },
-            new() { DeviceId = device.Id, MetricKey = MetricKeys.NicOutMbps, Value = Math.Round(payload.NicOutMbps, 3), Unit = "Mbps", TimestampUtc = now }
+            new() { DeviceId = device.Id, MetricKey = MetricKeys.CpuPercent, Value = Math.Round(payload.CpuPercent, 2), Unit = "%", TimestampUtc = now, EnvironmentKind = sampleEnv, SourceKind = MetricSource.Agent, SessionId = sampleSessionId, Quality = MetricQuality.Good },
+            new() { DeviceId = device.Id, MetricKey = MetricKeys.RamPercent, Value = Math.Round(payload.RamPercent, 2), Unit = "%", TimestampUtc = now, EnvironmentKind = sampleEnv, SourceKind = MetricSource.Agent, SessionId = sampleSessionId, Quality = MetricQuality.Good },
+            new() { DeviceId = device.Id, MetricKey = MetricKeys.NicInMbps, Value = Math.Round(payload.NicInMbps, 3), Unit = "Mbps", TimestampUtc = now, EnvironmentKind = sampleEnv, SourceKind = MetricSource.Agent, SessionId = sampleSessionId, Quality = MetricQuality.Good },
+            new() { DeviceId = device.Id, MetricKey = MetricKeys.NicOutMbps, Value = Math.Round(payload.NicOutMbps, 3), Unit = "Mbps", TimestampUtc = now, EnvironmentKind = sampleEnv, SourceKind = MetricSource.Agent, SessionId = sampleSessionId, Quality = MetricQuality.Good }
         };
 
         double? maxDiskPercent = null;
-        foreach (var disk in payload.Disks)
+        foreach (var disk in disks)
         {
-            if (string.IsNullOrWhiteSpace(disk.MountName)) continue;
-            var mount = disk.MountName.Trim();
+            if (disk is null || string.IsNullOrWhiteSpace(disk.MountName)) continue;
+            if (!double.IsFinite(disk.UsedPercent) || !double.IsFinite(disk.FreeGb) || !double.IsFinite(disk.TotalGb)) continue;
+
+            var mount = Truncate(disk.MountName.Trim(), 64);
             var pct = Math.Clamp(Math.Round(disk.UsedPercent, 2), 0, 100);
             samples.Add(new MetricSample
             {
@@ -119,13 +158,14 @@ public static class AgentEndpoints
             });
         }
 
-        foreach (var svc in payload.Services)
+        foreach (var svc in services)
         {
-            if (string.IsNullOrWhiteSpace(svc.ServiceName)) continue;
+            if (svc is null || string.IsNullOrWhiteSpace(svc.ServiceName)) continue;
+            var svcName = Truncate(svc.ServiceName.Trim(), 80);
             samples.Add(new MetricSample
             {
                 DeviceId = device.Id,
-                MetricKey = $"{MetricKeys.ServiceStatusPrefix}{svc.ServiceName.Trim()}",
+                MetricKey = $"{MetricKeys.ServiceStatusPrefix}{svcName}",
                 Value = svc.IsRunning ? 1 : 0,
                 Unit = "bool",
                 TimestampUtc = now
@@ -134,19 +174,33 @@ public static class AgentEndpoints
 
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            var tracked = await db.Devices.Include(d => d.Profile).FirstAsync(d => d.Id == device.Id, ct);
+            var tracked = await db.Devices.Include(d => d.Profile).FirstOrDefaultAsync(d => d.Id == device.Id, ct);
+            if (tracked is null || tracked.AssetStatus == AssetStatus.Decommissioned)
+                return Results.Unauthorized();
+
+            foreach (var s in samples)
+            {
+                s.EnvironmentKind = sampleEnv;
+                s.SourceKind = MetricSource.Agent;
+                s.SessionId = sampleSessionId;
+                s.Quality = MetricQuality.Good;
+            }
+
             tracked.LastAgentHeartbeatUtc = now;
+            tracked.LastAttemptUtc = now;
+            tracked.LastValidMeasurementUtc = now;
+            tracked.LastSuccessUtc = now;
             tracked.LastSeenUtc = now;
             tracked.IsAgentStale = false;
-            if (tracked.OperationalStatus == OperationalStatus.Unknown)
+            if (tracked.OperationalStatus is OperationalStatus.Unknown or OperationalStatus.Stale)
                 tracked.OperationalStatus = OperationalStatus.Online;
             if (tracked.OperationalStatus == OperationalStatus.Online)
-                tracked.StatusDetail = $"Agent thực Online ({payload.Hostname})";
+                tracked.StatusDetail = Truncate($"Agent thực Online ({hostname})", 500);
             tracked.UpdatedUtc = now;
 
             if (!string.IsNullOrWhiteSpace(payload.OsVersion) && tracked.Profile is not null && string.IsNullOrWhiteSpace(tracked.Profile.OsOrFirmware))
             {
-                tracked.Profile.OsOrFirmware = payload.OsVersion;
+                tracked.Profile.OsOrFirmware = Truncate(payload.OsVersion.Trim(), 200);
             }
 
             db.MetricSamples.AddRange(samples);
@@ -160,7 +214,7 @@ public static class AgentEndpoints
             await alertProcessor.ProcessMetricAsync(device.Id, MetricKeys.DiskMaxPercent, maxDiskPercent.Value, "%", now, ct);
         }
 
-        eventBus.Publish(new MonitoringUpdateEvent("Metric", DeviceId: device.Id, Message: $"Nhận {samples.Count} chỉ số từ Agent {payload.Hostname}"));
+        eventBus.Publish(new MonitoringUpdateEvent("Metric", DeviceId: device.Id, Message: $"Nhận {samples.Count} chỉ số từ Agent {hostname}"));
 
         return Results.Ok(new
         {
@@ -176,6 +230,7 @@ public static class AgentEndpoints
         HttpContext httpContext,
         IDbContextFactory<AppDbContext> dbFactory,
         IApiKeyHasher apiKeyHasher,
+        NacPolicyService nacPolicy,
         IMonitoringEventBus eventBus,
         CancellationToken ct)
     {
@@ -183,10 +238,21 @@ public static class AgentEndpoints
         if (authError is not null || device is null)
             return authError!;
 
+        var remoteIp = NacSafetyGuard.NormalizeIp(httpContext.Connection.RemoteIpAddress?.ToString());
+        var (blocked, _) = await nacPolicy.IsBlockedAsync(device.IpAddress ?? remoteIp, device.MacAddress, recordAttempt: true, source: "AgentHeartbeat", ct: ct);
+        if (blocked)
+            return Results.Json(new { error = "Thiết bị đã bị từ chối duyệt và chặn truy cập mạng (NAC)." }, statusCode: StatusCodes.Status403Forbidden);
+
         var now = DateTime.UtcNow;
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var tracked = await db.Devices.FirstAsync(d => d.Id == device.Id, ct);
+        var tracked = await db.Devices.FirstOrDefaultAsync(d => d.Id == device.Id, ct);
+        if (tracked is null || tracked.AssetStatus == AssetStatus.Decommissioned)
+            return Results.Unauthorized();
+
         tracked.LastAgentHeartbeatUtc = now;
+        tracked.LastAttemptUtc = now;
+        tracked.LastValidMeasurementUtc = now;
+        tracked.LastSuccessUtc = now;
         tracked.LastSeenUtc = now;
         tracked.IsAgentStale = false;
         tracked.UpdatedUtc = now;
@@ -202,6 +268,7 @@ public static class AgentEndpoints
         AgentEnrollRequest? req,
         IDbContextFactory<AppDbContext> dbFactory,
         OperationsService opsSvc,
+        NacPolicyService nacPolicy,
         IApiKeyHasher apiKeyHasher,
         IAuditService audit,
         IMonitoringEventBus eventBus,
@@ -217,135 +284,207 @@ public static class AgentEndpoints
             return Results.Unauthorized();
 
         var hostname = req.Hostname.Trim();
-        var normalizedMac = string.IsNullOrWhiteSpace(req.MacAddress) ? null : req.MacAddress.Trim().ToUpperInvariant();
-        var ipAddress = string.IsNullOrWhiteSpace(req.IpAddress)
-            ? httpContext.Connection.RemoteIpAddress?.MapToIPv4().ToString()
-            : req.IpAddress.Trim();
+        if (hostname.Length > 200)
+            return Results.BadRequest(new { error = "Hostname quá dài (tối đa 200 ký tự)." });
+
+        string? ipAddress;
+        if (!string.IsNullOrWhiteSpace(req.IpAddress))
+        {
+            var trimmedIp = req.IpAddress.Trim();
+            if (trimmedIp.Length > 64 || !IPAddress.TryParse(trimmedIp, out var parsedIp))
+                return Results.BadRequest(new { error = "Địa chỉ IP không hợp lệ." });
+            ipAddress = parsedIp.ToString();
+        }
+        else
+        {
+            ipAddress = httpContext.Connection.RemoteIpAddress?.MapToIPv4().ToString();
+        }
+
+        string? normalizedMac = null;
+        if (!string.IsNullOrWhiteSpace(req.MacAddress))
+        {
+            if (req.MacAddress.Trim().Length > 32)
+                return Results.BadRequest(new { error = "Địa chỉ MAC quá dài." });
+            normalizedMac = MacVendorLookup.NormalizeMacAddress(req.MacAddress);
+            if (normalizedMac is null)
+                return Results.BadRequest(new { error = "Địa chỉ MAC không hợp lệ." });
+        }
+
+        var osVersion = string.IsNullOrWhiteSpace(req.OsVersion) ? null : Truncate(req.OsVersion.Trim(), 200);
+        var hardwareSpec = string.IsNullOrWhiteSpace(req.HardwareSpec) ? null : Truncate(req.HardwareSpec.Trim(), 1000);
+
+        // NAC Gate: immediately reject enrollment from any actively blocked IP or MAC (including remote IP)
+        var remoteIp = NacSafetyGuard.NormalizeIp(httpContext.Connection.RemoteIpAddress?.ToString());
+        var (isBlocked, _) = await nacPolicy.IsBlockedAsync(ipAddress, normalizedMac, recordAttempt: true, source: "AgentEnroll", ct: ct);
+        if (!isBlocked && remoteIp is not null && !string.Equals(remoteIp, NacSafetyGuard.NormalizeIp(ipAddress), StringComparison.OrdinalIgnoreCase))
+        {
+            (isBlocked, _) = await nacPolicy.IsBlockedAsync(remoteIp, null, recordAttempt: true, source: "AgentEnroll", ct: ct);
+        }
+        if (isBlocked)
+        {
+            return Results.Json(
+                new { error = "Thiết bị này đã bị từ chối duyệt và chặn truy cập mạng (NAC). Liên hệ quản trị mạng để gỡ chặn." },
+                statusCode: StatusCodes.Status403Forbidden);
+        }
 
         var plainKey = apiKeyHasher.GeneratePlainKey();
         var keyHash = apiKeyHasher.ComputeSha256(plainKey);
         var now = DateTime.UtcNow;
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-
-        Device? existing = null;
-        if (!string.IsNullOrWhiteSpace(normalizedMac))
+        await EnrollCreateLock.WaitAsync(ct);
+        try
         {
-            existing = await db.Devices
-                .Include(d => d.Profile)
-                .FirstOrDefaultAsync(d => d.AssetStatus != AssetStatus.Decommissioned
-                                       && d.MacAddress != null
-                                       && d.MacAddress.ToUpper() == normalizedMac, ct);
-        }
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        if (existing is null)
-        {
-            existing = await db.Devices
-                .Include(d => d.Profile)
-                .FirstOrDefaultAsync(d => d.AssetStatus != AssetStatus.Decommissioned
-                                       && (d.Name == hostname || (!string.IsNullOrWhiteSpace(ipAddress) && d.IpAddress == ipAddress)), ct);
-        }
+            Device? existing = null;
+            if (!string.IsNullOrWhiteSpace(normalizedMac))
+            {
+                var hyphenMac = normalizedMac.Replace(':', '-');
+                existing = await db.Devices
+                    .Include(d => d.Profile)
+                    .FirstOrDefaultAsync(d => d.AssetStatus != AssetStatus.Decommissioned
+                                           && (d.MonitoringMode == MonitoringMode.PingAndAgent
+                                               || d.DeviceType == DeviceType.Server
+                                               || d.DeviceType == DeviceType.Workstation)
+                                           && d.MacAddress != null
+                                           && (d.MacAddress.ToUpper() == normalizedMac || d.MacAddress.ToUpper() == hyphenMac), ct);
+            }
 
-        if (existing is not null)
-        {
-            existing.MonitoringMode = MonitoringMode.PingAndAgent;
-            existing.AgentKeyHash = keyHash;
-            if (!string.IsNullOrWhiteSpace(ipAddress)) existing.IpAddress = ipAddress;
-            if (!string.IsNullOrWhiteSpace(normalizedMac)) existing.MacAddress = normalizedMac;
-            existing.OperationalStatus = OperationalStatus.Online;
-            existing.StatusDetail = $"Agent tự đăng ký lại ({hostname})";
-            existing.LastAgentHeartbeatUtc = now;
-            existing.LastSeenUtc = now;
-            existing.IsAgentStale = false;
-            existing.UpdatedUtc = now;
+            // Anti-Hijack rule: fallback by Hostname/IP is ONLY allowed for MAC-less PingAndAgent Workstations.
+            // Never allow overwriting a device that already has a registered MAC, a Server, or network infrastructure.
+            if (existing is null)
+            {
+                existing = await db.Devices
+                    .Include(d => d.Profile)
+                    .FirstOrDefaultAsync(d => d.AssetStatus != AssetStatus.Decommissioned
+                                           && d.MacAddress == null
+                                           && d.MonitoringMode == MonitoringMode.PingAndAgent
+                                           && d.DeviceType == DeviceType.Workstation
+                                           && (d.Name == hostname || (!string.IsNullOrWhiteSpace(ipAddress) && d.IpAddress == ipAddress)), ct);
+            }
 
-            existing.Profile ??= new DeviceProfile { DeviceId = existing.Id };
-            if (!string.IsNullOrWhiteSpace(req.OsVersion)) existing.Profile.OsOrFirmware = req.OsVersion.Trim();
-            if (!string.IsNullOrWhiteSpace(req.HardwareSpec) && string.IsNullOrWhiteSpace(existing.Profile.HardwareSpec))
-                existing.Profile.HardwareSpec = req.HardwareSpec.Trim();
+            if (existing is not null)
+            {
+                existing.MonitoringMode = MonitoringMode.PingAndAgent;
+                existing.AgentKeyHash = keyHash;
+                if (!string.IsNullOrWhiteSpace(ipAddress)) existing.IpAddress = ipAddress;
+                if (!string.IsNullOrWhiteSpace(normalizedMac)) existing.MacAddress = normalizedMac;
+                existing.OperationalStatus = OperationalStatus.Online;
+                existing.StatusDetail = Truncate($"Agent thực Online ({hostname})", 500);
+                existing.LastAgentHeartbeatUtc = now;
+                existing.LastSeenUtc = now;
+                existing.IsAgentStale = false;
+                existing.UpdatedUtc = now;
 
-            await db.SaveChangesAsync(ct);
-            await audit.LogAsync("agent-enroll", "System", "ReEnrollAgent", "Device", existing.Id.ToString(),
-                $"Agent tự đăng ký lại cho thiết bị {existing.AssetCode} ({hostname}, {ipAddress})", ipAddress, ct);
-            eventBus.Publish(new MonitoringUpdateEvent("Topology", DeviceId: existing.Id));
+                existing.Profile ??= new DeviceProfile { DeviceId = existing.Id };
+                if (osVersion is not null) existing.Profile.OsOrFirmware = osVersion;
+                if (hardwareSpec is not null && string.IsNullOrWhiteSpace(existing.Profile.HardwareSpec))
+                    existing.Profile.HardwareSpec = hardwareSpec;
+
+                await db.SaveChangesAsync(ct);
+                await audit.LogAsync("agent-enroll", "System", "ReEnrollAgent", "Device", existing.Id.ToString(),
+                    $"Agent tự đăng ký lại cho thiết bị {existing.AssetCode} ({hostname}, {ipAddress})", ipAddress, ct);
+                eventBus.Publish(new MonitoringUpdateEvent("Topology", DeviceId: existing.Id));
+
+                return Results.Ok(new AgentEnrollResponse
+                {
+                    DeviceId = existing.Id,
+                    AssetCode = existing.AssetCode,
+                    ApiKey = plainKey,
+                    IsNewDevice = false
+                });
+            }
+
+            // Create a brand new device with auto-suggested asset code (with collision retry)
+            Location? targetLoc = null;
+            if (req.LocationId.HasValue)
+                targetLoc = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Id == req.LocationId.Value, ct);
+            targetLoc ??= await db.Locations.AsNoTracking()
+                .OrderByDescending(l => l.Type)
+                .ThenBy(l => l.Id)
+                .FirstOrDefaultAsync(ct);
+
+            if (targetLoc is null)
+            {
+                targetLoc = new Location { Code = "LAN", Name = "Mạng nội bộ", Type = LocationType.Room };
+                db.Locations.Add(targetLoc);
+                await db.SaveChangesAsync(ct);
+            }
+
+            var template = await db.MonitoringTemplates.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.TargetDeviceType == req.DeviceType, ct)
+                ?? await db.MonitoringTemplates.AsNoTracking().FirstOrDefaultAsync(ct);
+
+            Device? createdDevice = null;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                await using var createDb = await dbFactory.CreateDbContextAsync(ct);
+                var existingCodes = await createDb.Devices.AsNoTracking().Select(d => d.AssetCode).ToListAsync(ct);
+                var assetCode = AssetCodeGenerator.SuggestNext(req.DeviceType, targetLoc.Code, existingCodes);
+                var count = existingCodes.Count;
+
+                var newDevice = new Device
+                {
+                    AssetCode = assetCode,
+                    Name = hostname,
+                    DeviceType = req.DeviceType,
+                    LocationId = targetLoc.Id,
+                    IpAddress = ipAddress,
+                    MacAddress = normalizedMac,
+                    MonitoringMode = MonitoringMode.PingAndAgent,
+                    TemplateId = template?.Id,
+                    AgentKeyHash = keyHash,
+                    OperationalStatus = OperationalStatus.Online,
+                    AssetStatus = AssetStatus.InUse,
+                    StatusDetail = Truncate($"Agent thực Online ({hostname})", 500),
+                    LastAgentHeartbeatUtc = now,
+                    LastSeenUtc = now,
+                    IsAgentStale = false,
+                    PosX = 160 + (count % 5) * 180,
+                    PosY = 480 + (count / 5) * 120,
+                    CreatedUtc = now,
+                    UpdatedUtc = now,
+                    Profile = new DeviceProfile
+                    {
+                        OsOrFirmware = osVersion,
+                        HardwareSpec = hardwareSpec,
+                        HandoverDate = DateTime.Today,
+                        TechnicalNotes = "Tự động đăng ký bởi SmartCampus.Agent (1-click installer)."
+                    }
+                };
+
+                createDb.Devices.Add(newDevice);
+                try
+                {
+                    await createDb.SaveChangesAsync(ct);
+                    createdDevice = newDevice;
+                    break;
+                }
+                catch (DbUpdateException) when (attempt < 2)
+                {
+                    // Retry with fresh AssetCode if another process inserted simultaneously
+                }
+            }
+
+            if (createdDevice is null)
+                return Results.Problem("Không thể cấp phát mã thiết bị duy nhất cho Agent. Vui lòng thử lại.", statusCode: 409);
+
+            await audit.LogAsync("agent-enroll", "System", "AutoEnrollAgent", "Device", createdDevice.Id.ToString(),
+                $"Agent tự động tạo thiết bị {createdDevice.AssetCode} — {hostname} ({ipAddress}) tại {targetLoc.Code}", ipAddress, ct);
+            eventBus.Publish(new MonitoringUpdateEvent("Topology", DeviceId: createdDevice.Id));
 
             return Results.Ok(new AgentEnrollResponse
             {
-                DeviceId = existing.Id,
-                AssetCode = existing.AssetCode,
+                DeviceId = createdDevice.Id,
+                AssetCode = createdDevice.AssetCode,
                 ApiKey = plainKey,
-                IsNewDevice = false
+                IsNewDevice = true
             });
         }
-
-        // Create a brand new device with auto-suggested asset code
-        Location? targetLoc = null;
-        if (req.LocationId.HasValue)
-            targetLoc = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Id == req.LocationId.Value, ct);
-        targetLoc ??= await db.Locations.AsNoTracking()
-            .OrderByDescending(l => l.Type)
-            .ThenBy(l => l.Id)
-            .FirstOrDefaultAsync(ct);
-
-        if (targetLoc is null)
+        finally
         {
-            targetLoc = new Location { Code = "LAN", Name = "Mạng nội bộ", Type = LocationType.Room };
-            db.Locations.Add(targetLoc);
-            await db.SaveChangesAsync(ct);
+            EnrollCreateLock.Release();
         }
-
-        var existingCodes = await db.Devices.AsNoTracking().Select(d => d.AssetCode).ToListAsync(ct);
-        var assetCode = AssetCodeGenerator.SuggestNext(req.DeviceType, targetLoc.Code, existingCodes);
-
-        var template = await db.MonitoringTemplates.AsNoTracking()
-            .FirstOrDefaultAsync(t => t.TargetDeviceType == req.DeviceType, ct)
-            ?? await db.MonitoringTemplates.AsNoTracking().FirstOrDefaultAsync(ct);
-
-        var count = existingCodes.Count;
-        var newDevice = new Device
-        {
-            AssetCode = assetCode,
-            Name = hostname,
-            DeviceType = req.DeviceType,
-            LocationId = targetLoc.Id,
-            IpAddress = ipAddress,
-            MacAddress = normalizedMac,
-            MonitoringMode = MonitoringMode.PingAndAgent,
-            TemplateId = template?.Id,
-            AgentKeyHash = keyHash,
-            OperationalStatus = OperationalStatus.Online,
-            AssetStatus = AssetStatus.InUse,
-            StatusDetail = $"Agent tự đăng ký ({hostname})",
-            LastAgentHeartbeatUtc = now,
-            LastSeenUtc = now,
-            IsAgentStale = false,
-            PosX = 160 + (count % 5) * 180,
-            PosY = 480 + (count / 5) * 120,
-            CreatedUtc = now,
-            UpdatedUtc = now,
-            Profile = new DeviceProfile
-            {
-                OsOrFirmware = req.OsVersion?.Trim(),
-                HardwareSpec = req.HardwareSpec?.Trim(),
-                HandoverDate = DateTime.Today,
-                TechnicalNotes = "Tự động đăng ký bởi SmartCampus.Agent (1-click installer)."
-            }
-        };
-
-        db.Devices.Add(newDevice);
-        await db.SaveChangesAsync(ct);
-
-        await audit.LogAsync("agent-enroll", "System", "AutoEnrollAgent", "Device", newDevice.Id.ToString(),
-            $"Agent tự động tạo thiết bị {newDevice.AssetCode} — {hostname} ({ipAddress}) tại {targetLoc.Code}", ipAddress, ct);
-        eventBus.Publish(new MonitoringUpdateEvent("Topology", DeviceId: newDevice.Id));
-
-        return Results.Ok(new AgentEnrollResponse
-        {
-            DeviceId = newDevice.Id,
-            AssetCode = newDevice.AssetCode,
-            ApiKey = plainKey,
-            IsNewDevice = true
-        });
     }
 
     private static async Task<IResult> HandleVersionAsync(
@@ -359,7 +498,7 @@ public static class AgentEndpoints
         if (authError is not null || device is null)
             return authError!;
 
-        var info = packageSvc.GetVersionInfo();
+        var info = await packageSvc.GetVersionInfoAsync(ct);
         if (info is null)
             return Results.NotFound(new { error = "Máy chủ chưa có gói SmartCampus.Agent.win-x64.exe." });
 
@@ -377,35 +516,61 @@ public static class AgentEndpoints
         if (authError is not null || device is null)
             return authError!;
 
-        var info = packageSvc.GetVersionInfo();
-        if (info is null)
+        await using var handle = await packageSvc.OpenBaseExecutableAsync(ct);
+        if (handle is null)
             return Results.NotFound(new { error = "Máy chủ chưa có gói SmartCampus.Agent.win-x64.exe." });
 
         httpContext.Response.ContentType = "application/octet-stream";
-        httpContext.Response.Headers["X-Agent-Version"] = info.Version;
-        httpContext.Response.Headers["X-Agent-Sha256"] = info.Sha256;
-        httpContext.Response.ContentLength = info.SizeBytes;
+        httpContext.Response.Headers["X-Agent-Version"] = handle.Version;
+        httpContext.Response.Headers["X-Agent-Sha256"] = handle.Sha256;
+        httpContext.Response.ContentLength = handle.ContentLength;
         httpContext.Response.Headers.ContentDisposition = "attachment; filename=\"SmartCampus.Agent.exe\"";
 
-        await packageSvc.StreamBaseExecutableAsync(httpContext.Response.Body, ct);
+        await handle.CopyToAsync(httpContext.Response.Body, ct);
         return Results.Empty;
     }
 
     private static async Task<IResult> HandleDownloadDeviceInstallerAsync(
         int deviceId,
-        string? serverUrl,
-        int? intervalSeconds,
-        string? services,
         HttpContext httpContext,
+        IAntiforgery antiforgery,
         DeviceAssetService deviceSvc,
         OperationsService opsSvc,
         AgentPackageService packageSvc,
         IAuditService audit,
         CancellationToken ct)
     {
+        try
+        {
+            await antiforgery.ValidateRequestAsync(httpContext);
+        }
+        catch (AntiforgeryValidationException)
+        {
+            return Results.BadRequest(new { error = "Mã xác thực Antiforgery không hợp lệ." });
+        }
+
+        string? serverUrl = httpContext.Request.Query["serverUrl"].FirstOrDefault();
+        string? services = httpContext.Request.Query["services"].FirstOrDefault();
+        int? intervalSeconds = int.TryParse(httpContext.Request.Query["intervalSeconds"].FirstOrDefault(), out var qInt) ? qInt : null;
+
+        if (httpContext.Request.HasFormContentType)
+        {
+            var form = await httpContext.Request.ReadFormAsync(ct);
+            if (!string.IsNullOrWhiteSpace(form["serverUrl"]))
+                serverUrl = form["serverUrl"].ToString();
+            if (!string.IsNullOrWhiteSpace(form["services"]))
+                services = form["services"].ToString();
+            if (int.TryParse(form["intervalSeconds"].FirstOrDefault(), out var fInt))
+                intervalSeconds = fInt;
+        }
+
         var detail = await deviceSvc.GetDeviceDetailAsync(deviceId, ct);
         if (detail is null)
             return Results.NotFound(new { error = $"Không tìm thấy thiết bị #{deviceId}." });
+
+        var (effectiveUrl, urlError) = await ResolvePublicServerUrlAsync(serverUrl, httpContext, opsSvc, ct);
+        if (urlError is not null)
+            return Results.BadRequest(new { error = urlError });
 
         if (packageSvc.ResolveTemplatePath() is null)
         {
@@ -418,16 +583,24 @@ public static class AgentEndpoints
         var actor = httpContext.User.Identity?.Name ?? "qtm";
         var role = GetRole(httpContext.User);
         var freshKey = await deviceSvc.RotateAgentKeyAsync(deviceId, actor, role, ct);
-        var effectiveUrl = await ResolvePublicServerUrlAsync(serverUrl, httpContext, opsSvc, ct);
 
         var cfg = new AgentEmbeddedConfig
         {
-            ServerUrl = effectiveUrl,
+            ServerUrl = effectiveUrl!,
             ApiKey = freshKey,
             IntervalSeconds = Math.Clamp(intervalSeconds ?? 20, 5, 300),
             MonitoredServices = ParseServiceList(services),
             AutoUpdateEnabled = true
         };
+
+        await using var handle = await packageSvc.OpenConfiguredInstallerAsync(cfg, ct);
+        if (handle is null)
+        {
+            return Results.NotFound(new
+            {
+                error = "Chưa có file mẫu SmartCampus.Agent.win-x64.exe trên máy chủ. Hãy chạy lệnh '.\\scripts\\build-agent-package.ps1' để tạo gói Agent trước."
+            });
+        }
 
         var safeCode = SanitizeFileToken(detail.AssetCode);
         var fileName = $"SmartCampus-Agent-{safeCode}.exe";
@@ -436,10 +609,10 @@ public static class AgentEndpoints
             $"Tải bộ cài 1-file {fileName} (ServerUrl={effectiveUrl})", ct: ct);
 
         httpContext.Response.ContentType = "application/octet-stream";
-        httpContext.Response.ContentLength = packageSvc.GetConfiguredContentLength(cfg);
+        httpContext.Response.ContentLength = handle.ContentLength;
         httpContext.Response.Headers.ContentDisposition = $"attachment; filename=\"{fileName}\"";
 
-        await packageSvc.StreamConfiguredInstallerAsync(httpContext.Response.Body, cfg, ct);
+        await handle.CopyToAsync(httpContext.Response.Body, ct);
         return Results.Empty;
     }
 
@@ -456,6 +629,10 @@ public static class AgentEndpoints
         IAuditService audit,
         CancellationToken ct)
     {
+        var (effectiveUrl, urlError) = await ResolvePublicServerUrlAsync(serverUrl, httpContext, opsSvc, ct);
+        if (urlError is not null)
+            return Results.BadRequest(new { error = urlError });
+
         if (packageSvc.ResolveTemplatePath() is null)
         {
             return Results.NotFound(new
@@ -467,7 +644,6 @@ public static class AgentEndpoints
         var actor = httpContext.User.Identity?.Name ?? "qtm";
         var role = GetRole(httpContext.User);
         var token = await opsSvc.GetOrCreateEnrollmentTokenAsync(actor, ct);
-        var effectiveUrl = await ResolvePublicServerUrlAsync(serverUrl, httpContext, opsSvc, ct);
 
         var locCode = "LAN";
         if (locationId.HasValue)
@@ -479,7 +655,7 @@ public static class AgentEndpoints
 
         var cfg = new AgentEmbeddedConfig
         {
-            ServerUrl = effectiveUrl,
+            ServerUrl = effectiveUrl!,
             EnrollmentToken = token,
             LocationId = locationId,
             DeviceType = deviceType ?? DeviceType.Workstation,
@@ -488,43 +664,93 @@ public static class AgentEndpoints
             AutoUpdateEnabled = true
         };
 
+        await using var handle = await packageSvc.OpenConfiguredInstallerAsync(cfg, ct);
+        if (handle is null)
+        {
+            return Results.NotFound(new
+            {
+                error = "Chưa có file mẫu SmartCampus.Agent.win-x64.exe trên máy chủ. Hãy chạy lệnh '.\\scripts\\build-agent-package.ps1' để tạo gói Agent trước."
+            });
+        }
+
         var fileName = $"SmartCampus-Agent-AutoEnroll-{locCode}.exe";
         await audit.LogAsync(actor, role, "DownloadAutoEnrollAgentExe", "SystemSetting", SettingKeys.AgentEnrollmentToken,
             $"Tải bộ cài 1-file tự đăng ký {fileName} (Vị trí={locCode}, Loại={cfg.DeviceType}, ServerUrl={effectiveUrl})", ct: ct);
 
         httpContext.Response.ContentType = "application/octet-stream";
-        httpContext.Response.ContentLength = packageSvc.GetConfiguredContentLength(cfg);
+        httpContext.Response.ContentLength = handle.ContentLength;
         httpContext.Response.Headers.ContentDisposition = $"attachment; filename=\"{fileName}\"";
 
-        await packageSvc.StreamConfiguredInstallerAsync(httpContext.Response.Body, cfg, ct);
+        await handle.CopyToAsync(httpContext.Response.Body, ct);
         return Results.Empty;
     }
 
-    private static async Task<string> ResolvePublicServerUrlAsync(
+    private static async Task<(string? Url, string? Error)> ResolvePublicServerUrlAsync(
         string? requestedUrl,
         HttpContext httpContext,
         OperationsService opsSvc,
         CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(requestedUrl))
-            return requestedUrl.Trim().TrimEnd('/');
+        {
+            var normalized = TryNormalizeHttpUrl(requestedUrl);
+            return normalized is not null
+                ? (normalized, null)
+                : (null, "URL máy chủ NOC (serverUrl) không hợp lệ. Chỉ chấp nhận địa chỉ http:// hoặc https://.");
+        }
 
         var configured = await opsSvc.GetSettingAsync(SettingKeys.AgentServerPublicUrl, "", ct);
         if (!string.IsNullOrWhiteSpace(configured))
-            return configured.Trim().TrimEnd('/');
+        {
+            var normalized = TryNormalizeHttpUrl(configured);
+            if (normalized is not null)
+                return (normalized, null);
+        }
 
-        return $"{httpContext.Request.Scheme}://{httpContext.Request.Host}".TrimEnd('/');
+        return ($"{httpContext.Request.Scheme}://{httpContext.Request.Host}".TrimEnd('/'), null);
+    }
+
+    public static string? TryNormalizeHttpUrl(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var trimmed = raw.Trim();
+        if (trimmed.Any(char.IsControl)) return null;
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return null;
+        if (!uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+            && !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (string.IsNullOrWhiteSpace(uri.Host)) return null;
+        return uri.ToString().TrimEnd('/');
     }
 
     private static List<string> ParseServiceList(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
             return ["MSSQLSERVER"];
-        return raw.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        var list = raw.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(IsValidServiceName)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Take(20)
             .ToList();
+        return list.Count > 0 ? list : ["MSSQLSERVER"];
     }
+
+    public static bool IsValidServiceName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var s = name.Trim();
+        if (s.Length is 0 or > 80) return false;
+        if (s[0] == '-') return false;
+        foreach (var ch in s)
+        {
+            if (!(char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' or '@' or ' '))
+                return false;
+        }
+        return true;
+    }
+
+    private static string Truncate(string value, int maxLen) =>
+        value.Length <= maxLen ? value : value[..maxLen];
 
     private static string SanitizeFileToken(string raw)
     {

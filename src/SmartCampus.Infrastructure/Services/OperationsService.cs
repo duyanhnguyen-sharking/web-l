@@ -9,12 +9,14 @@ using SmartCampus.Infrastructure.Data;
 
 namespace SmartCampus.Infrastructure.Services;
 
-public sealed class OperationsService
+public sealed class OperationsService : IDisposable
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly ISecretProtector _protector;
     private readonly IAuditService _audit;
     private readonly IMonitoringEventBus _eventBus;
+    private readonly SemaphoreSlim _enrollTokenLock = new(1, 1);
+    private readonly SemaphoreSlim _ticketCodeLock = new(1, 1);
 
     public OperationsService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -79,6 +81,7 @@ public sealed class OperationsService
             .Include(t => t.Device)
                 .ThenInclude(d => d!.Location)
             .Include(t => t.Alert)
+            .Include(t => t.AssignedShift)
             .AsQueryable();
 
         if (status.HasValue) q = q.Where(t => t.Status == status.Value);
@@ -87,92 +90,173 @@ public sealed class OperationsService
 
     public async Task<IncidentTicket> CreateTicketFromAlertAsync(int alertId, string actor, string? role, CancellationToken ct = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var existing = await db.IncidentTickets
-            .Include(t => t.Device)
-            .FirstOrDefaultAsync(t => t.AlertId == alertId, ct);
-        if (existing is not null)
-            return existing;
-
-        var alert = await db.Alerts
-            .Include(a => a.Device)
-            .FirstAsync(a => a.Id == alertId, ct);
-
-        var code = await GenerateNextTicketCodeAsync(db, ct);
-        var rootNote = alert.AffectedCount > 0
-            ? $"Cảnh báo nguyên nhân gốc (BFS) ảnh hưởng {alert.AffectedCount} thiết bị phụ thuộc: {alert.AffectedSummary}"
-            : "Đang kiểm tra nguyên nhân gốc từ cảnh báo hệ thống.";
-
-        var ticket = new IncidentTicket
+        await _ticketCodeLock.WaitAsync(ct);
+        try
         {
-            TicketCode = code,
-            DeviceId = alert.DeviceId,
-            AlertId = alert.Id,
-            ReportedDate = DateTime.Now,
-            Reporter = $"Hệ thống giám sát / {actor}",
-            SymptomDescription = $"[{alert.Severity}] {alert.Message} (Phát hiện lúc {alert.FirstSeenUtc.ToLocalTime():dd/MM/yyyy HH:mm:ss})",
-            RootCauseAnalysis = rootNote,
-            HandledBy = actor,
-            Status = TicketStatus.Open,
-            CreatedUtc = DateTime.UtcNow
-        };
+            await using var db = await _dbFactory.CreateDbContextAsync(ct);
+            var existing = await db.IncidentTickets
+                .Include(t => t.Device)
+                .FirstOrDefaultAsync(t => t.AlertId == alertId, ct);
+            if (existing is not null)
+                return existing;
 
-        db.IncidentTickets.Add(ticket);
+            var alert = await db.Alerts
+                .Include(a => a.Device)
+                .FirstOrDefaultAsync(a => a.Id == alertId, ct)
+                ?? throw new KeyNotFoundException($"Không tìm thấy cảnh báo #{alertId}.");
 
-        if (alert.State == AlertState.Open)
-        {
-            alert.State = AlertState.Acknowledged;
-            alert.AcknowledgedBy = actor;
-            alert.AcknowledgedUtc = DateTime.UtcNow;
+            var code = await GenerateNextTicketCodeAsync(db, ct);
+            var rootNote = alert.AffectedCount > 0
+                ? $"Cảnh báo nguyên nhân gốc (BFS) ảnh hưởng {alert.AffectedCount} thiết bị phụ thuộc: {alert.AffectedSummary}"
+                : "Đang kiểm tra nguyên nhân gốc từ cảnh báo hệ thống.";
+
+            var activeShifts = await db.OnCallShifts.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.Id).ToListAsync(ct);
+            var localNow = DateTime.Now.TimeOfDay;
+            var matchedShift = activeShifts.FirstOrDefault(sh => CampusAnalyticsService.IsShiftActiveAt(sh, localNow))
+                ?? activeShifts.FirstOrDefault();
+
+            var ticket = new IncidentTicket
+            {
+                TicketCode = code,
+                DeviceId = alert.DeviceId,
+                AlertId = alert.Id,
+                ReportedDate = DateTime.Now,
+                Reporter = $"Hệ thống giám sát / {actor}",
+                SymptomDescription = $"[{alert.Severity}] {alert.Message} (Phát hiện lúc {alert.FirstSeenUtc.ToLocalTime():dd/MM/yyyy HH:mm:ss})",
+                RootCauseAnalysis = rootNote,
+                HandledBy = matchedShift?.StaffName ?? actor,
+                AssignedShiftId = matchedShift?.Id,
+                AssignedStaffEmail = matchedShift?.StaffEmail,
+                AssignedUtc = matchedShift is not null ? DateTime.UtcNow : null,
+                Status = TicketStatus.Open,
+                CreatedUtc = DateTime.UtcNow
+            };
+
+            db.IncidentTickets.Add(ticket);
+
+            if (alert.State == AlertState.Open)
+            {
+                alert.State = AlertState.Acknowledged;
+                alert.AcknowledgedBy = actor;
+                alert.AcknowledgedUtc = DateTime.UtcNow;
+            }
+
+            await db.SaveChangesAsync(ct);
+
+            await _audit.LogAsync(actor, role, "CreateIncidentFromAlert", "IncidentTicket", ticket.Id.ToString(),
+                $"Lập nhanh phiếu sự cố {ticket.TicketCode} từ cảnh báo #{alertId}", ct: ct);
+            _eventBus.Publish(new MonitoringUpdateEvent("Alert", DeviceId: alert.DeviceId, AlertId: alertId));
+            return ticket;
         }
-
-        await db.SaveChangesAsync(ct);
-
-        await _audit.LogAsync(actor, role, "CreateIncidentFromAlert", "IncidentTicket", ticket.Id.ToString(),
-            $"Lập nhanh phiếu sự cố {ticket.TicketCode} từ cảnh báo #{alertId}", ct: ct);
-        _eventBus.Publish(new MonitoringUpdateEvent("Alert", DeviceId: alert.DeviceId, AlertId: alertId));
-        return ticket;
+        finally
+        {
+            _ticketCodeLock.Release();
+        }
     }
 
     public async Task<IncidentTicket> SaveIncidentTicketAsync(IncidentTicket ticket, string actor, string? role, CancellationToken ct = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
         if (ticket.Id == 0)
         {
-            if (string.IsNullOrWhiteSpace(ticket.TicketCode))
-                ticket.TicketCode = await GenerateNextTicketCodeAsync(db, ct);
-            ticket.CreatedUtc = DateTime.UtcNow;
-            db.IncidentTickets.Add(ticket);
-            await db.SaveChangesAsync(ct);
-            await _audit.LogAsync(actor, role, "CreateIncidentTicket", "IncidentTicket", ticket.Id.ToString(),
-                $"Tạo phiếu sự cố {ticket.TicketCode}", ct: ct);
+            await _ticketCodeLock.WaitAsync(ct);
+            try
+            {
+                var autoGenerateCode = string.IsNullOrWhiteSpace(ticket.TicketCode);
+                for (var attempt = 0; attempt < 3; attempt++)
+                {
+                    await using var db = await _dbFactory.CreateDbContextAsync(ct);
+                    if (autoGenerateCode)
+                        ticket.TicketCode = await GenerateNextTicketCodeAsync(db, ct);
+                    else
+                        ticket.TicketCode = ticket.TicketCode.Trim();
+
+                    if (ticket.AssignedShiftId.HasValue)
+                    {
+                        var sh = await db.OnCallShifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == ticket.AssignedShiftId.Value, ct);
+                        if (sh is not null)
+                        {
+                            ticket.AssignedStaffEmail = sh.StaffEmail;
+                            ticket.AssignedUtc ??= DateTime.UtcNow;
+                            if (string.IsNullOrWhiteSpace(ticket.HandledBy))
+                                ticket.HandledBy = sh.StaffName;
+                        }
+                    }
+
+                    ticket.CreatedUtc = DateTime.UtcNow;
+                    db.IncidentTickets.Add(ticket);
+                    try
+                    {
+                        await db.SaveChangesAsync(ct);
+                        await _audit.LogAsync(actor, role, "CreateIncidentTicket", "IncidentTicket", ticket.Id.ToString(),
+                            $"Tạo phiếu sự cố {ticket.TicketCode}", ct: ct);
+                        return ticket;
+                    }
+                    catch (DbUpdateException) when (autoGenerateCode && attempt < 2)
+                    {
+                        ticket.Id = 0;
+                    }
+                }
+            }
+            finally
+            {
+                _ticketCodeLock.Release();
+            }
         }
-        else
+
+        await using var updateDb = await _dbFactory.CreateDbContextAsync(ct);
+        var existing = await updateDb.IncidentTickets.FirstOrDefaultAsync(t => t.Id == ticket.Id, ct)
+            ?? throw new KeyNotFoundException($"Không tìm thấy phiếu sự cố #{ticket.Id}.");
+        existing.DeviceId = ticket.DeviceId;
+        existing.ReportedDate = ticket.ReportedDate;
+        existing.Reporter = ticket.Reporter;
+        existing.SymptomDescription = ticket.SymptomDescription;
+        existing.RootCauseAnalysis = ticket.RootCauseAnalysis;
+        existing.ResolutionAction = ticket.ResolutionAction;
+        existing.HandledBy = ticket.HandledBy;
+        if (existing.AssignedShiftId != ticket.AssignedShiftId)
         {
-            var existing = await db.IncidentTickets.FirstAsync(t => t.Id == ticket.Id, ct);
-            existing.DeviceId = ticket.DeviceId;
-            existing.ReportedDate = ticket.ReportedDate;
-            existing.Reporter = ticket.Reporter;
-            existing.SymptomDescription = ticket.SymptomDescription;
-            existing.RootCauseAnalysis = ticket.RootCauseAnalysis;
-            existing.ResolutionAction = ticket.ResolutionAction;
-            existing.HandledBy = ticket.HandledBy;
-            existing.Status = ticket.Status;
-            existing.ResolvedDate = ticket.Status == TicketStatus.Closed
-                ? (ticket.ResolvedDate ?? DateTime.Now)
-                : ticket.ResolvedDate;
-            await db.SaveChangesAsync(ct);
-            await _audit.LogAsync(actor, role, "UpdateIncidentTicket", "IncidentTicket", ticket.Id.ToString(),
-                $"Cập nhật phiếu sự cố {existing.TicketCode} -> {existing.Status}", ct: ct);
+            existing.AssignedShiftId = ticket.AssignedShiftId;
+            if (ticket.AssignedShiftId.HasValue)
+            {
+                var sh = await updateDb.OnCallShifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == ticket.AssignedShiftId.Value, ct);
+                existing.AssignedStaffEmail = sh?.StaffEmail ?? ticket.AssignedStaffEmail;
+                existing.AssignedUtc = DateTime.UtcNow;
+                if (sh is not null && string.IsNullOrWhiteSpace(existing.HandledBy))
+                    existing.HandledBy = sh.StaffName;
+            }
+            else
+            {
+                existing.AssignedStaffEmail = null;
+                existing.AssignedUtc = null;
+            }
         }
-        return ticket;
+        existing.Status = ticket.Status;
+        existing.ResolvedDate = ticket.Status == TicketStatus.Closed
+            ? (ticket.ResolvedDate ?? DateTime.Now)
+            : ticket.ResolvedDate;
+        await updateDb.SaveChangesAsync(ct);
+        await _audit.LogAsync(actor, role, "UpdateIncidentTicket", "IncidentTicket", ticket.Id.ToString(),
+            $"Cập nhật phiếu sự cố {existing.TicketCode} -> {existing.Status}", ct: ct);
+        return existing;
     }
 
     private static async Task<string> GenerateNextTicketCodeAsync(AppDbContext db, CancellationToken ct)
     {
         var prefix = $"SC-{DateTime.Today:yyyyMMdd}-";
-        var countToday = await db.IncidentTickets.CountAsync(t => t.TicketCode.StartsWith(prefix), ct);
-        return $"{prefix}{(countToday + 1):D3}";
+        var existingCodes = await db.IncidentTickets
+            .AsNoTracking()
+            .Where(t => t.TicketCode.StartsWith(prefix))
+            .Select(t => t.TicketCode)
+            .ToListAsync(ct);
+
+        var maxNum = 0;
+        foreach (var code in existingCodes)
+        {
+            var suffix = code[prefix.Length..];
+            if (int.TryParse(suffix, out var num) && num > maxNum)
+                maxNum = num;
+        }
+        return $"{prefix}{(maxNum + 1):D3}";
     }
 
     // ---------------- MAINTENANCE LOGS ----------------
@@ -203,7 +287,8 @@ public sealed class OperationsService
         }
         else
         {
-            var existing = await db.MaintenanceLogs.FirstAsync(m => m.Id == log.Id, ct);
+            var existing = await db.MaintenanceLogs.FirstOrDefaultAsync(m => m.Id == log.Id, ct)
+                ?? throw new KeyNotFoundException($"Không tìm thấy nhật ký bảo trì #{log.Id}.");
             existing.DeviceId = log.DeviceId;
             existing.ActionType = log.ActionType;
             existing.PerformedDate = log.PerformedDate;
@@ -218,6 +303,7 @@ public sealed class OperationsService
             await db.SaveChangesAsync(ct);
             await _audit.LogAsync(actor, role, "UpdateMaintenanceLog", "MaintenanceLog", log.Id.ToString(),
                 $"Cập nhật nhật ký bảo trì #{log.Id}", ct: ct);
+            return existing;
         }
         return log;
     }
@@ -228,19 +314,22 @@ public sealed class OperationsService
         var soonMaintenance = DateTime.Today.AddDays(14);
         var soonWarranty = DateTime.Today.AddDays(60);
 
-        // Latest log per device with a NextDueDate <= today + 14d
+        // Latest non-cancelled log per active device with NextDueDate <= today + 14d
         var allLogsWithDue = await db.MaintenanceLogs
             .AsNoTracking()
             .Include(m => m.Device)
                 .ThenInclude(d => d!.Location)
-            .Where(m => m.NextDueDate != null)
+            .Where(m => m.Status != MaintenanceStatus.Cancelled
+                     && m.Device != null
+                     && m.Device.AssetStatus != AssetStatus.Decommissioned)
             .OrderByDescending(m => m.PerformedDate)
+            .ThenByDescending(m => m.Id)
             .ToListAsync(ct);
 
         var latestPerDevice = allLogsWithDue
             .GroupBy(m => m.DeviceId)
             .Select(g => g.First())
-            .Where(m => m.NextDueDate <= soonMaintenance)
+            .Where(m => m.NextDueDate != null && m.NextDueDate <= soonMaintenance)
             .OrderBy(m => m.NextDueDate)
             .ToList();
 
@@ -285,7 +374,8 @@ public sealed class OperationsService
             return tpl;
         }
 
-        var existing = await db.MonitoringTemplates.FirstAsync(t => t.Id == tpl.Id, ct);
+        var existing = await db.MonitoringTemplates.FirstOrDefaultAsync(t => t.Id == tpl.Id, ct)
+            ?? throw new KeyNotFoundException($"Không tìm thấy Template #{tpl.Id}.");
         existing.Name = tpl.Name.Trim();
         existing.Description = tpl.Description?.Trim();
         existing.TargetDeviceType = tpl.TargetDeviceType;
@@ -330,17 +420,18 @@ public sealed class OperationsService
         }
         else
         {
-            var existing = await db.TriggerRules.FirstAsync(r => r.Id == rule.Id, ct);
-            existing.Name = rule.Name;
-            existing.MetricKey = rule.MetricKey;
+            var existing = await db.TriggerRules.FirstOrDefaultAsync(r => r.Id == rule.Id, ct)
+                ?? throw new KeyNotFoundException($"Không tìm thấy luật ngưỡng #{rule.Id}.");
+            existing.Name = rule.Name.Trim();
+            existing.MetricKey = rule.MetricKey.Trim();
             existing.Operator = rule.Operator;
             existing.WarningThreshold = rule.WarningThreshold;
             existing.CriticalThreshold = rule.CriticalThreshold;
-            existing.ConsecutiveBreaches = rule.ConsecutiveBreaches;
-            existing.RecoveryCount = rule.RecoveryCount;
-            existing.CooldownMinutes = rule.CooldownMinutes;
+            existing.ConsecutiveBreaches = Math.Max(1, rule.ConsecutiveBreaches);
+            existing.RecoveryCount = Math.Max(1, rule.RecoveryCount);
+            existing.CooldownMinutes = Math.Max(1, rule.CooldownMinutes);
             existing.IsEnabled = rule.IsEnabled;
-            existing.Unit = rule.Unit;
+            existing.Unit = rule.Unit.Trim();
         }
         await db.SaveChangesAsync(ct);
         await _audit.LogAsync(actor, role, isNew ? "CreateTriggerRule" : "SaveTriggerRule", "TriggerRule", rule.Id.ToString(),
@@ -368,8 +459,15 @@ public sealed class OperationsService
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var s = await db.SystemSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Key == SettingKeys.SmtpConfig, ct);
         if (s is null) return new SmtpConfig();
-        var raw = s.IsEncrypted ? _protector.Unprotect(s.Value) : s.Value;
-        return string.IsNullOrWhiteSpace(raw) ? new SmtpConfig() : (JsonSerializer.Deserialize<SmtpConfig>(raw) ?? new SmtpConfig());
+        try
+        {
+            var raw = s.IsEncrypted ? _protector.Unprotect(s.Value) : s.Value;
+            return string.IsNullOrWhiteSpace(raw) ? new SmtpConfig() : (JsonSerializer.Deserialize<SmtpConfig>(raw) ?? new SmtpConfig());
+        }
+        catch
+        {
+            return new SmtpConfig();
+        }
     }
 
     public async Task SaveSmtpConfigAsync(SmtpConfig config, string actor, string? role, CancellationToken ct = default)
@@ -423,75 +521,115 @@ public sealed class OperationsService
             s.UpdatedUtc = DateTime.UtcNow;
         }
         await db.SaveChangesAsync(ct);
-        await _audit.LogAsync(actor, role, "UpdateSetting", "SystemSetting", key, $"Cập nhật {key} = {value}", ct: ct);
+
+        var isSensitive = (s?.IsEncrypted == true)
+            || key.Equals(SettingKeys.SmtpConfig, StringComparison.OrdinalIgnoreCase)
+            || key.Equals(SettingKeys.TelegramConfig, StringComparison.OrdinalIgnoreCase)
+            || key.Equals(SettingKeys.AgentEnrollmentToken, StringComparison.OrdinalIgnoreCase);
+        var auditValue = isSensitive ? "[REDACTED]" : value;
+        await _audit.LogAsync(actor, role, "UpdateSetting", "SystemSetting", key, $"Cập nhật {key} = {auditValue}", ct: ct);
     }
 
     public async Task<string> GetOrCreateEnrollmentTokenAsync(string actor = "system", CancellationToken ct = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var s = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == SettingKeys.AgentEnrollmentToken, ct);
-        if (s is not null)
+        await _enrollTokenLock.WaitAsync(ct);
+        try
         {
-            var decrypted = s.IsEncrypted ? _protector.Unprotect(s.Value) : s.Value;
-            if (!string.IsNullOrWhiteSpace(decrypted))
-                return decrypted;
-        }
-
-        var token = $"scm_enroll_{Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()}";
-        var encrypted = _protector.Protect(token);
-        if (s is null)
-        {
-            db.SystemSettings.Add(new SystemSetting
+            await using var db = await _dbFactory.CreateDbContextAsync(ct);
+            var s = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == SettingKeys.AgentEnrollmentToken, ct);
+            if (s is not null)
             {
-                Key = SettingKeys.AgentEnrollmentToken,
-                Value = encrypted,
-                IsEncrypted = true,
-                Description = "Mã tự động đăng ký SmartCampus.Agent (mã hóa bảo mật)",
-                UpdatedBy = actor,
-                UpdatedUtc = DateTime.UtcNow
-            });
+                var decrypted = s.IsEncrypted ? _protector.Unprotect(s.Value) : s.Value;
+                if (!string.IsNullOrWhiteSpace(decrypted))
+                    return decrypted;
+            }
+
+            var token = $"scm_enroll_{Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()}";
+            var encrypted = _protector.Protect(token);
+            if (s is null)
+            {
+                db.SystemSettings.Add(new SystemSetting
+                {
+                    Key = SettingKeys.AgentEnrollmentToken,
+                    Value = encrypted,
+                    IsEncrypted = true,
+                    Description = "Mã tự động đăng ký SmartCampus.Agent (mã hóa bảo mật)",
+                    UpdatedBy = actor,
+                    UpdatedUtc = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                s.Value = encrypted;
+                s.IsEncrypted = true;
+                s.UpdatedBy = actor;
+                s.UpdatedUtc = DateTime.UtcNow;
+            }
+
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return token;
+            }
+            catch (DbUpdateException)
+            {
+                // Another process inserted concurrently — re-read persisted token
+                await using var retryDb = await _dbFactory.CreateDbContextAsync(ct);
+                var existing = await retryDb.SystemSettings.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.Key == SettingKeys.AgentEnrollmentToken, ct);
+                if (existing is not null)
+                {
+                    var existingToken = existing.IsEncrypted ? _protector.Unprotect(existing.Value) : existing.Value;
+                    if (!string.IsNullOrWhiteSpace(existingToken))
+                        return existingToken;
+                }
+                throw;
+            }
         }
-        else
+        finally
         {
-            s.Value = encrypted;
-            s.IsEncrypted = true;
-            s.UpdatedBy = actor;
-            s.UpdatedUtc = DateTime.UtcNow;
+            _enrollTokenLock.Release();
         }
-        await db.SaveChangesAsync(ct);
-        return token;
     }
 
     public async Task<string> RotateEnrollmentTokenAsync(string actor, string? role, CancellationToken ct = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var token = $"scm_enroll_{Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()}";
-        var encrypted = _protector.Protect(token);
+        await _enrollTokenLock.WaitAsync(ct);
+        try
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(ct);
+            var token = $"scm_enroll_{Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()}";
+            var encrypted = _protector.Protect(token);
 
-        var s = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == SettingKeys.AgentEnrollmentToken, ct);
-        if (s is null)
-        {
-            db.SystemSettings.Add(new SystemSetting
+            var s = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == SettingKeys.AgentEnrollmentToken, ct);
+            if (s is null)
             {
-                Key = SettingKeys.AgentEnrollmentToken,
-                Value = encrypted,
-                IsEncrypted = true,
-                Description = "Mã tự động đăng ký SmartCampus.Agent (mã hóa bảo mật)",
-                UpdatedBy = actor,
-                UpdatedUtc = DateTime.UtcNow
-            });
+                db.SystemSettings.Add(new SystemSetting
+                {
+                    Key = SettingKeys.AgentEnrollmentToken,
+                    Value = encrypted,
+                    IsEncrypted = true,
+                    Description = "Mã tự động đăng ký SmartCampus.Agent (mã hóa bảo mật)",
+                    UpdatedBy = actor,
+                    UpdatedUtc = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                s.Value = encrypted;
+                s.IsEncrypted = true;
+                s.UpdatedBy = actor;
+                s.UpdatedUtc = DateTime.UtcNow;
+            }
+            await db.SaveChangesAsync(ct);
+            await _audit.LogAsync(actor, role, "RotateEnrollmentToken", "SystemSetting", SettingKeys.AgentEnrollmentToken,
+                "Cấp mới mã tự động đăng ký Agent (Enrollment Token)", ct: ct);
+            return token;
         }
-        else
+        finally
         {
-            s.Value = encrypted;
-            s.IsEncrypted = true;
-            s.UpdatedBy = actor;
-            s.UpdatedUtc = DateTime.UtcNow;
+            _enrollTokenLock.Release();
         }
-        await db.SaveChangesAsync(ct);
-        await _audit.LogAsync(actor, role, "RotateEnrollmentToken", "SystemSetting", SettingKeys.AgentEnrollmentToken,
-            "Cấp mới mã tự động đăng ký Agent (Enrollment Token)", ct: ct);
-        return token;
     }
 
     public async Task<List<AuditLog>> GetAuditLogsAsync(int maxRows = 150, CancellationToken ct = default)
@@ -502,6 +640,12 @@ public sealed class OperationsService
             .OrderByDescending(a => a.TimestampUtc)
             .Take(maxRows)
             .ToListAsync(ct);
+    }
+
+    public void Dispose()
+    {
+        _enrollTokenLock.Dispose();
+        _ticketCodeLock.Dispose();
     }
 }
 

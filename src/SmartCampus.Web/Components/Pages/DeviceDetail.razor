@@ -1,5 +1,7 @@
 @page "/devices/{Id:int}"
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
+@implements IAsyncDisposable
+@using System.Net
 @using SmartCampus.Web.Services
 @inject DeviceAssetService DeviceSvc
 @inject LocationService LocationSvc
@@ -23,7 +25,7 @@ else
     <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
         <div>
             <div class="d-flex align-center gap-2 flex-wrap">
-                <MudIconButton Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" Href="/devices" title="Quay lại danh mục" />
+                <MudIconButton Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" Href="/devices" title="Quay lại danh mục" aria-label="Quay lại danh mục thiết bị" />
                 <h1 class="noc-page-title ma-0">
                     <span class="font-mono">@_device.AssetCode</span> — @_device.Name
                 </h1>
@@ -39,12 +41,12 @@ else
         <div class="d-flex gap-2 flex-wrap">
             <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                        StartIcon="@Icons.Material.Outlined.TableChart"
-                       OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/device-profile/{Id}/excel"))">
+                       OnClick="@(() => TriggerSafeDownloadAsync($"/api/exports/device-profile/{Id}/excel"))">
                 Excel
             </MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                        StartIcon="@Icons.Material.Outlined.PictureAsPdf"
-                       OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", $"/api/exports/device-profile/{Id}/pdf"))">
+                       OnClick="@(() => TriggerSafeDownloadAsync($"/api/exports/device-profile/{Id}/pdf"))">
                 PDF
             </MudButton>
             <AuthorizeView Policy="@AppPolicies.Operator">
@@ -73,7 +75,7 @@ else
 
     <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" Class="noc-card" PanelClass="pa-5" ActivePanelIndexChanged="OnTabChangedAsync">
         <!-- TAB 1: PERFORMANCE -->
-        <MudTabPanel Text="Hiệu năng &amp; Chỉ số" Icon="@Icons.Material.Outlined.ShowChart">
+        <MudTabPanel Text="Hiệu năng & Chỉ số" Icon="@Icons.Material.Outlined.ShowChart">
             <MudGrid Spacing="3">
                 <MudItem xs="6" sm="3">
                     <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
@@ -262,54 +264,65 @@ else
                         <MudDivider Class="my-1" />
                         <div class="noc-label mt-1">Cấu hình SNMP (mã hóa bảo mật)</div>
                     </MudItem>
-                    <MudItem xs="12" sm="4">
-                        <MudSelect T="string" @bind-Value="_editSnmp.Version" Label="Phiên bản SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="!_canEdit">
-                            <MudSelectItem Value="@("2c")">SNMP v2c (Community)</MudSelectItem>
-                            <MudSelectItem Value="@("3")">SNMP v3 (USM AuthPriv)</MudSelectItem>
-                        </MudSelect>
-                    </MudItem>
-                    <MudItem xs="6" sm="4">
-                        <MudNumericField @bind-Value="_editSnmp.Port" Label="Cổng UDP SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="65535" ReadOnly="!_canEdit" />
-                    </MudItem>
-                    <MudItem xs="6" sm="4">
-                        <MudNumericField @bind-Value="_editSnmpIfIndex" Label="Uplink Interface Index (ifIndex)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" ReadOnly="!_canEdit" />
-                    </MudItem>
-
-                    @if (_editSnmp.Version == "3")
+                    @if (!_canEdit)
                     {
-                        <MudItem xs="12" sm="4">
-                            <MudTextField @bind-Value="_editSnmp.Username" Label="SNMPv3 Username" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" />
-                        </MudItem>
-                        <MudItem xs="6" sm="4">
-                            <MudSelect T="string" @bind-Value="_editSnmpAuthProto" Label="Xác thực (AuthProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="!_canEdit">
-                                <MudSelectItem Value="@("None")">None (NoAuth)</MudSelectItem>
-                                <MudSelectItem Value="@("MD5")">MD5</MudSelectItem>
-                                <MudSelectItem Value="@("SHA1")">SHA1</MudSelectItem>
-                                <MudSelectItem Value="@("SHA256")">SHA256</MudSelectItem>
-                            </MudSelect>
-                        </MudItem>
-                        <MudItem xs="6" sm="4">
-                            <MudTextField @bind-Value="_editSnmp.AuthPassword" Label="Auth Password" InputType="InputType.Password"
-                                          Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" Disabled="@(!_canEdit || _editSnmpAuthProto == "None")" />
-                        </MudItem>
-                        <MudItem xs="6" sm="6">
-                            <MudSelect T="string" @bind-Value="_editSnmpPrivProto" Label="Mã hóa (PrivProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
-                                       Disabled="@(!_canEdit || _editSnmpAuthProto == "None")">
-                                <MudSelectItem Value="@("None")">None (NoPriv)</MudSelectItem>
-                                <MudSelectItem Value="@("DES")">DES</MudSelectItem>
-                                <MudSelectItem Value="@("AES")">AES-128</MudSelectItem>
-                            </MudSelect>
-                        </MudItem>
-                        <MudItem xs="6" sm="6">
-                            <MudTextField @bind-Value="_editSnmp.PrivPassword" Label="Priv Password" InputType="InputType.Password"
-                                          Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" Disabled="@(!_canEdit || _editSnmpAuthProto == "None" || _editSnmpPrivProto == "None")" />
+                        <MudItem xs="12">
+                            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                                Thông số xác thực SNMP (Community / SNMPv3 AuthPriv) đã được mã hóa bảo mật. Chỉ tài khoản Quản trị mạng (QTM) hoặc Admin mới có quyền xem và chỉnh sửa.
+                            </MudAlert>
                         </MudItem>
                     }
                     else
                     {
-                        <MudItem xs="12">
-                            <MudTextField @bind-Value="_editSnmp.Community" Label="SNMP Community (Read-Only)" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="!_canEdit" />
+                        <MudItem xs="12" sm="4">
+                            <MudSelect T="string" @bind-Value="_editSnmp.Version" Label="Phiên bản SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                                <MudSelectItem Value="@("2c")">SNMP v2c (Community)</MudSelectItem>
+                                <MudSelectItem Value="@("3")">SNMP v3 (USM AuthPriv)</MudSelectItem>
+                            </MudSelect>
                         </MudItem>
+                        <MudItem xs="6" sm="4">
+                            <MudNumericField @bind-Value="_editSnmp.Port" Label="Cổng UDP SNMP" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="65535" />
+                        </MudItem>
+                        <MudItem xs="6" sm="4">
+                            <MudNumericField @bind-Value="_editSnmpIfIndex" Label="Uplink Interface Index (ifIndex)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" />
+                        </MudItem>
+
+                        @if (_editSnmp.Version == "3")
+                        {
+                            <MudItem xs="12" sm="4">
+                                <MudTextField @bind-Value="_editSnmp.Username" Label="SNMPv3 Username" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" sm="4">
+                                <MudSelect T="string" @bind-Value="_editSnmpAuthProto" Label="Xác thực (AuthProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                                    <MudSelectItem Value="@("None")">None (NoAuth)</MudSelectItem>
+                                    <MudSelectItem Value="@("MD5")">MD5</MudSelectItem>
+                                    <MudSelectItem Value="@("SHA1")">SHA1</MudSelectItem>
+                                    <MudSelectItem Value="@("SHA256")">SHA256</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6" sm="4">
+                                <MudTextField @bind-Value="_editSnmp.AuthPassword" Label="Auth Password" InputType="InputType.Password"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(_editSnmpAuthProto == "None")" />
+                            </MudItem>
+                            <MudItem xs="6" sm="6">
+                                <MudSelect T="string" @bind-Value="_editSnmpPrivProto" Label="Mã hóa (PrivProtocol)" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                                           Disabled="@(_editSnmpAuthProto == "None")">
+                                    <MudSelectItem Value="@("None")">None (NoPriv)</MudSelectItem>
+                                    <MudSelectItem Value="@("DES")">DES</MudSelectItem>
+                                    <MudSelectItem Value="@("AES")">AES-128</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6" sm="6">
+                                <MudTextField @bind-Value="_editSnmp.PrivPassword" Label="Priv Password" InputType="InputType.Password"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(_editSnmpAuthProto == "None" || _editSnmpPrivProto == "None")" />
+                            </MudItem>
+                        }
+                        else
+                        {
+                            <MudItem xs="12">
+                                <MudTextField @bind-Value="_editSnmp.Community" Label="SNMP Community (Read-Only)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                        }
                     }
                     <MudItem xs="12"><MudDivider Class="my-1" /></MudItem>
                 }
@@ -444,7 +457,7 @@ else
         <MudTextField Value="_rotatedKey" ReadOnly="true" Variant="Variant.Outlined" Label="X-Api-Key" />
     </DialogContent>
     <DialogActions>
-        <MudButton Variant="Variant.Outlined" OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.copyToClipboard", _rotatedKey))">Sao chép</MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="CopyRotatedKeyAsync">Sao chép</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => _showKeyDialog = false)">Đóng</MudButton>
     </DialogActions>
 </MudDialog>
@@ -489,28 +502,44 @@ else
         }
         <MudGrid Spacing="2">
             <MudItem xs="12">
-                <MudTextField @bind-Value="_dlAgentServerUrl" Label="URL máy chủ NOC (máy đích gọi tới)" Variant="Variant.Outlined" Margin="Margin.Dense"
-                              HelperText="Nên dùng IP LAN hoặc tên miền nội bộ của máy chủ Web" />
+                <MudTextField @bind-Value="_dlAgentServerUrl" Immediate="true" Label="URL máy chủ NOC (máy đích gọi tới)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              HelperText="Nên dùng IP LAN hoặc tên miền nội bộ dạng http:// hoặc https://" />
+                @if (!string.IsNullOrWhiteSpace(_dlAgentServerUrl) && !IsValidHttpUrl(_dlAgentServerUrl))
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error">URL phải bắt đầu bằng http:// hoặc https:// hợp lệ.</MudText>
+                }
             </MudItem>
             <MudItem xs="8">
-                <MudTextField @bind-Value="_dlAgentServices" Label="Dịch vụ Windows giám sát (cách nhau dấu phẩy)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudTextField @bind-Value="_dlAgentServices" Immediate="true" Label="Dịch vụ Windows giám sát (cách nhau dấu phẩy)" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
             <MudItem xs="4">
-                <MudNumericField @bind-Value="_dlAgentInterval" Label="Chu kỳ (giây)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="5" Max="300" />
+                <MudNumericField @bind-Value="_dlAgentInterval" Immediate="true" Label="Chu kỳ (giây)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="5" Max="300" />
             </MudItem>
         </MudGrid>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _showDownloadAgentDialog = false)">Đóng</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Download"
-                   Disabled="@(_agentPkgInfo is null)" OnClick="DownloadDeviceAgentExeAsync">
-            Tải 1 file .exe
+        <MudButton OnClick="@(() => _showDownloadAgentDialog = false)" Disabled="_downloadingAgent">Đóng</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Outlined.Download"
+                   Disabled="@(_downloadingAgent || _agentPkgInfo is null || !IsValidHttpUrl(_dlAgentServerUrl))"
+                   OnClick="DownloadDeviceAgentExeAsync">
+            @(_downloadingAgent ? "Đang tạo file .exe..." : "Tải 1 file .exe")
         </MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
+    private sealed record PostDownloadResult(bool Ok, int Status, string? Error);
+
+    [CascadingParameter(Name = "AntiforgeryRequestToken")]
+    private string? AntiforgeryRequestToken { get; set; }
+
     [Parameter] public int Id { get; set; }
+
+    private int _loadedDeviceId;
+    private int _activeTab;
+    private bool _chartsDirty = true;
+    private volatile bool _disposed;
 
     private Device? _device;
     private Device _editDevice = new();
@@ -535,6 +564,7 @@ else
     private bool _showDeleteDeviceDialog;
 
     private bool _showDownloadAgentDialog;
+    private bool _downloadingAgent;
     private AgentVersionInfo? _agentPkgInfo;
     private string _dlAgentServerUrl = "";
     private string _dlAgentServices = "MSSQLSERVER";
@@ -548,15 +578,50 @@ else
         _currentRole = user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : user.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
 
         _locations = await LocationSvc.GetAllAsync();
-        await LoadDeviceAsync();
+        ThemeState.OnChanged += OnThemeChanged;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id != _loadedDeviceId)
+        {
+            _loadedDeviceId = Id;
+            await LoadDeviceAsync();
+            _chartsDirty = true;
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && _device is not null)
+        if (_disposed || _device is null || _activeTab != 0 || !_chartsDirty) return;
+        _chartsDirty = false;
+        await RenderPerfChartsAsync();
+    }
+
+    private void OnThemeChanged()
+    {
+        if (_disposed) return;
+        _ = SafeInvokeAsync(async () =>
         {
-            await RenderPerfChartsAsync();
+            if (_activeTab == 0 && _device is not null)
+                await RenderPerfChartsAsync();
+        });
+    }
+
+    private async Task SafeInvokeAsync(Func<Task> action)
+    {
+        if (_disposed) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await action();
+            });
         }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore circuit teardown */ }
     }
 
     private async Task LoadDeviceAsync()
@@ -604,31 +669,59 @@ else
             TechnicalNotes = p.TechnicalNotes
         };
 
-        var decryptedSnmp = DeviceSvc.DecryptSnmpConfig(_device.SnmpConfigEncrypted);
-        _editSnmp = decryptedSnmp ?? new SnmpCredentials { Version = "2c", Port = 161, Community = "public", UplinkInterfaceIndex = 1 };
-        _editSnmp.Version = string.Equals(_editSnmp.Version, "3", StringComparison.OrdinalIgnoreCase) ? "3" : "2c";
-        if (_editSnmp.Port <= 0) _editSnmp.Port = 161;
-        _editSnmpIfIndex = _editSnmp.UplinkInterfaceIndex ?? 1;
-        var rawAuth = (_editSnmp.AuthProtocol ?? "").Trim().ToUpperInvariant();
-        _editSnmpAuthProto = rawAuth switch { "MD5" => "MD5", "SHA" or "SHA1" => "SHA1", "SHA256" => "SHA256", _ => "None" };
-        var rawPriv = (_editSnmp.PrivProtocol ?? "").Trim().ToUpperInvariant();
-        _editSnmpPrivProto = rawPriv switch { "DES" => "DES", "AES" or "AES128" => "AES", _ => "None" };
+        // Never decrypt or expose SNMP secrets for read-only Viewer role
+        if (_canEdit)
+        {
+            var decryptedSnmp = DeviceSvc.DecryptSnmpConfig(_device.SnmpConfigEncrypted);
+            _editSnmp = decryptedSnmp ?? new SnmpCredentials { Version = "2c", Port = 161, Community = "public", UplinkInterfaceIndex = 1 };
+            _editSnmp.Version = string.Equals(_editSnmp.Version, "3", StringComparison.OrdinalIgnoreCase) ? "3" : "2c";
+            if (_editSnmp.Port <= 0) _editSnmp.Port = 161;
+            _editSnmpIfIndex = _editSnmp.UplinkInterfaceIndex ?? 1;
+            var rawAuth = (_editSnmp.AuthProtocol ?? "").Trim().ToUpperInvariant();
+            _editSnmpAuthProto = rawAuth switch { "MD5" => "MD5", "SHA" or "SHA1" => "SHA1", "SHA256" => "SHA256", _ => "None" };
+            var rawPriv = (_editSnmp.PrivProtocol ?? "").Trim().ToUpperInvariant();
+            _editSnmpPrivProto = rawPriv switch { "DES" => "DES", "AES" or "AES128" => "AES", _ => "None" };
+        }
+        else
+        {
+            _editSnmp = new SnmpCredentials();
+            _editSnmpAuthProto = "None";
+            _editSnmpPrivProto = "None";
+            _editSnmpIfIndex = 1;
+        }
     }
 
     private async Task OnTabChangedAsync(int idx)
     {
-        if (idx == 0)
+        if (_activeTab == 0 && idx != 0)
         {
-            await Task.Delay(50);
-            await RenderPerfChartsAsync();
+            await DisposePerfChartsAsync();
         }
+        _activeTab = idx;
+        if (_activeTab == 0)
+        {
+            _chartsDirty = true;
+        }
+    }
+
+    private async Task DisposePerfChartsAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("SmartCampusCharts.dispose", "chart-dev-ping");
+            await JS.InvokeVoidAsync("SmartCampusCharts.dispose", "chart-dev-resources");
+        }
+        catch { /* ignore circuit teardown */ }
     }
 
     private async Task RenderPerfChartsAsync()
     {
+        if (_disposed || _activeTab != 0 || _device is null) return;
         try
         {
             var ping = await DeviceSvc.GetRecentMetricsAsync(Id, MetricKeys.PingRttMs, 24, 60);
+            if (_disposed || _activeTab != 0) return;
+
             await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart",
                 "chart-dev-ping",
                 ping.Select(s => s.TimestampUtc.ToLocalTime().ToString("HH:mm")).ToArray(),
@@ -638,24 +731,83 @@ else
             var cpu = await DeviceSvc.GetRecentMetricsAsync(Id, MetricKeys.CpuPercent, 24, 60);
             var ram = await DeviceSvc.GetRecentMetricsAsync(Id, MetricKeys.RamPercent, 24, 60);
             var disk = await DeviceSvc.GetRecentMetricsAsync(Id, MetricKeys.DiskMaxPercent, 24, 60);
-            var labels = (cpu.Count > 0 ? cpu : ram).Select(s => s.TimestampUtc.ToLocalTime().ToString("HH:mm")).ToArray();
+            if (_disposed || _activeTab != 0) return;
+
+            var (labels, cpuAligned, ramAligned, diskAligned) = AlignResourceSeriesByTimestamp(cpu, ram, disk);
 
             await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart",
                 "chart-dev-resources",
                 labels,
                 new object[]
                 {
-                    new { name = "CPU %", color = ThemeState.IsDarkMode ? "#2EA8E6" : "#0369A1", area = true, values = cpu.Select(s => s.Value).ToArray() },
-                    new { name = "RAM %", color = ThemeState.IsDarkMode ? "#9AA3B2" : "#525B6B", area = false, values = ram.Select(s => s.Value).ToArray() },
-                    new { name = "Ổ đĩa %", color = ThemeState.IsDarkMode ? "#D99429" : "#B45309", area = false, values = disk.Select(s => s.Value).ToArray() }
+                    new { name = "CPU %", color = ThemeState.IsDarkMode ? "#2EA8E6" : "#0369A1", area = true, values = cpuAligned },
+                    new { name = "RAM %", color = ThemeState.IsDarkMode ? "#9AA3B2" : "#525B6B", area = false, values = ramAligned },
+                    new { name = "Ổ đĩa %", color = ThemeState.IsDarkMode ? "#D99429" : "#B45309", area = false, values = diskAligned }
                 },
                 "%", ThemeState.IsDarkMode);
         }
-        catch { /* ignore */ }
+        catch { /* ignore circuit teardown */ }
+    }
+
+    private static (string[] Labels, double?[] Cpu, double?[] Ram, double?[] Disk) AlignResourceSeriesByTimestamp(
+        List<MetricSample> cpu,
+        List<MetricSample> ram,
+        List<MetricSample> disk)
+    {
+        static DateTime ToMinuteBucket(DateTime utc) =>
+            new(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, 0, DateTimeKind.Utc);
+
+        static Dictionary<DateTime, double> BucketMap(List<MetricSample> samples)
+        {
+            var map = new Dictionary<DateTime, double>();
+            foreach (var s in samples)
+                map[ToMinuteBucket(s.TimestampUtc)] = s.Value;
+            return map;
+        }
+
+        var cpuMap = BucketMap(cpu);
+        var ramMap = BucketMap(ram);
+        var diskMap = BucketMap(disk);
+
+        var buckets = cpuMap.Keys
+            .Concat(ramMap.Keys)
+            .Concat(diskMap.Keys)
+            .Distinct()
+            .OrderBy(t => t)
+            .TakeLast(60)
+            .ToList();
+
+        var labels = new string[buckets.Count];
+        var cpuVals = new double?[buckets.Count];
+        var ramVals = new double?[buckets.Count];
+        var diskVals = new double?[buckets.Count];
+
+        for (int i = 0; i < buckets.Count; i++)
+        {
+            var b = buckets[i];
+            labels[i] = b.ToLocalTime().ToString("HH:mm");
+            cpuVals[i] = cpuMap.TryGetValue(b, out var cv) ? cv : null;
+            ramVals[i] = ramMap.TryGetValue(b, out var rv) ? rv : null;
+            diskVals[i] = diskMap.TryGetValue(b, out var dv) ? dv : null;
+        }
+
+        return (labels, cpuVals, ramVals, diskVals);
     }
 
     private async Task SaveProfileAsync()
     {
+        if (!_canEdit) return;
+        if (string.IsNullOrWhiteSpace(_editDevice.AssetCode) || string.IsNullOrWhiteSpace(_editDevice.Name))
+        {
+            Snackbar.Add("Vui lòng nhập đầy đủ Mã thiết bị và Tên thiết bị.", Severity.Warning);
+            return;
+        }
+        if (!string.IsNullOrWhiteSpace(_editDevice.IpAddress) && !IPAddress.TryParse(_editDevice.IpAddress.Trim(), out _))
+        {
+            Snackbar.Add("Địa chỉ IP không đúng định dạng.", Severity.Warning);
+            return;
+        }
+
         SnmpCredentials? snmp = null;
         if (_editDevice.MonitoringMode == MonitoringMode.PingAndSnmp)
         {
@@ -681,64 +833,115 @@ else
             snmp = new SnmpCredentials
             {
                 Version = _editSnmp.Version,
-                Port = _editSnmp.Port > 0 ? _editSnmp.Port : 161,
+                Port = Math.Clamp(_editSnmp.Port > 0 ? _editSnmp.Port : 161, 1, 65535),
                 Community = string.IsNullOrWhiteSpace(_editSnmp.Community) ? "public" : _editSnmp.Community.Trim(),
                 Username = _editSnmp.Version == "3" ? _editSnmp.Username?.Trim() : null,
                 AuthProtocol = _editSnmp.Version == "3" && _editSnmpAuthProto != "None" ? _editSnmpAuthProto : null,
                 AuthPassword = _editSnmp.Version == "3" && _editSnmpAuthProto != "None" ? _editSnmp.AuthPassword : null,
                 PrivProtocol = _editSnmp.Version == "3" && _editSnmpAuthProto != "None" && _editSnmpPrivProto != "None" ? _editSnmpPrivProto : null,
                 PrivPassword = _editSnmp.Version == "3" && _editSnmpAuthProto != "None" && _editSnmpPrivProto != "None" ? _editSnmp.PrivPassword : null,
-                UplinkInterfaceIndex = _editSnmpIfIndex
+                UplinkInterfaceIndex = Math.Max(1, _editSnmpIfIndex)
             };
         }
 
-        await DeviceSvc.SaveDeviceAsync(_editDevice, _editProfile, snmp, false, _currentUserName, _currentRole);
-        Snackbar.Add("Đã lưu lý lịch thiết bị và cấu hình giám sát.", Severity.Success);
-        await LoadDeviceAsync();
+        try
+        {
+            await DeviceSvc.SaveDeviceAsync(_editDevice, _editProfile, snmp, false, _currentUserName, _currentRole);
+            Snackbar.Add("Đã lưu lý lịch thiết bị và cấu hình giám sát.", Severity.Success);
+            await LoadDeviceAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu thiết bị (kiểm tra trùng mã thiết bị): {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task DecommissionDeviceAsync()
     {
-        if (_device is null) return;
-        _editDevice.AssetStatus = AssetStatus.Decommissioned;
-        await DeviceSvc.SaveDeviceAsync(_editDevice, _editProfile, null, false, _currentUserName, _currentRole);
-        _showDeleteDeviceDialog = false;
-        Snackbar.Add($"Đã chuyển thiết bị {_device.AssetCode} sang trạng thái Thanh lý.", Severity.Info);
-        await LoadDeviceAsync();
+        if (!_canEdit || _device is null) return;
+        try
+        {
+            _editDevice.AssetStatus = AssetStatus.Decommissioned;
+            await DeviceSvc.SaveDeviceAsync(_editDevice, _editProfile, null, false, _currentUserName, _currentRole);
+            _showDeleteDeviceDialog = false;
+            Snackbar.Add($"Đã chuyển thiết bị {_device.AssetCode} sang trạng thái Thanh lý.", Severity.Info);
+            await LoadDeviceAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể chuyển sang Thanh lý: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task DeleteDevicePermanentlyAsync()
     {
-        if (_device is null) return;
-        var assetCode = _device.AssetCode;
-        var (ok, err) = await DeviceSvc.DeleteDeviceAsync(Id, _currentUserName, _currentRole);
-        _showDeleteDeviceDialog = false;
-        if (!ok)
+        if (!_canEdit || _device is null) return;
+        try
         {
-            Snackbar.Add(err ?? "Không thể xóa thiết bị.", Severity.Warning);
-            return;
+            var assetCode = _device.AssetCode;
+            var (ok, err) = await DeviceSvc.DeleteDeviceAsync(Id, _currentUserName, _currentRole);
+            _showDeleteDeviceDialog = false;
+            if (!ok)
+            {
+                Snackbar.Add(err ?? "Không thể xóa thiết bị.", Severity.Warning);
+                return;
+            }
+            Snackbar.Add($"Đã xóa thiết bị {assetCode} khỏi hệ thống.", Severity.Success);
+            Nav.NavigateTo("/devices");
         }
-        Snackbar.Add($"Đã xóa thiết bị {assetCode} khỏi hệ thống.", Severity.Success);
-        Nav.NavigateTo("/devices");
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi xóa thiết bị: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task ToggleMaintenanceAsync()
     {
-        if (_device is null) return;
-        var enable = _device.OperationalStatus != OperationalStatus.Maintenance;
-        await DeviceSvc.ToggleMaintenanceModeAsync(Id, enable, _currentUserName, _currentRole);
-        Snackbar.Add(enable ? "Đã bật chế độ Bảo trì." : "Đã tắt chế độ Bảo trì.", Severity.Info);
-        await LoadDeviceAsync();
+        if (!_canEdit || _device is null) return;
+        try
+        {
+            var enable = _device.OperationalStatus != OperationalStatus.Maintenance;
+            await DeviceSvc.ToggleMaintenanceModeAsync(Id, enable, _currentUserName, _currentRole);
+            Snackbar.Add(enable ? "Đã bật chế độ Bảo trì." : "Đã tắt chế độ Bảo trì.", Severity.Info);
+            await LoadDeviceAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể cập nhật chế độ bảo trì: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task RotateAgentKeyAsync()
     {
-        _rotatedKey = await DeviceSvc.RotateAgentKeyAsync(Id, _currentUserName, _currentRole);
-        _showKeyDialog = true;
+        if (!_canEdit) return;
+        try
+        {
+            _rotatedKey = await DeviceSvc.RotateAgentKeyAsync(Id, _currentUserName, _currentRole);
+            _showKeyDialog = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể cấp mới Agent Key: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task CopyRotatedKeyAsync()
+    {
+        try
+        {
+            var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", _rotatedKey);
+            Snackbar.Add(ok ? "Đã sao chép API Key vào clipboard." : "Trình duyệt chặn tự động sao chép — hãy chọn và copy thủ công.",
+                ok ? Severity.Info : Severity.Warning);
+        }
+        catch
+        {
+            Snackbar.Add("Không thể truy cập clipboard.", Severity.Warning);
+        }
     }
 
     private async Task OpenDownloadAgentDialogAsync()
     {
+        if (!_canEdit) return;
         _agentPkgInfo = AgentPkgSvc.GetVersionInfo();
         var configuredUrl = await OpsSvc.GetSettingAsync(SettingKeys.AgentServerPublicUrl, "");
         _dlAgentServerUrl = string.IsNullOrWhiteSpace(configuredUrl)
@@ -751,32 +954,130 @@ else
 
     private async Task DownloadDeviceAgentExeAsync()
     {
-        if (string.IsNullOrWhiteSpace(_dlAgentServerUrl))
+        if (!_canEdit || _downloadingAgent) return;
+        if (!IsValidHttpUrl(_dlAgentServerUrl))
         {
-            Snackbar.Add("Vui lòng nhập URL máy chủ NOC.", Severity.Warning);
+            Snackbar.Add("URL máy chủ NOC phải bắt đầu bằng http:// hoặc https:// hợp lệ.", Severity.Warning);
             return;
         }
-        var url = $"/api/agent/installer/device/{Id}?serverUrl={Uri.EscapeDataString(_dlAgentServerUrl.Trim())}&intervalSeconds={Math.Clamp(_dlAgentInterval, 5, 300)}&services={Uri.EscapeDataString(_dlAgentServices.Trim())}";
-        _showDownloadAgentDialog = false;
-        await JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", url);
-        Snackbar.Add($"Đang tải bộ cài 1-file Agent cho {_device?.AssetCode}.", Severity.Info);
+        if (string.IsNullOrEmpty(AntiforgeryRequestToken))
+        {
+            Snackbar.Add("Phiên bảo mật vừa hết hạn — vui lòng tải lại trang (F5) trước khi tải Agent.", Severity.Warning);
+            return;
+        }
+
+        _downloadingAgent = true;
+        try
+        {
+            var fields = new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = AntiforgeryRequestToken,
+                ["serverUrl"] = _dlAgentServerUrl.Trim(),
+                ["intervalSeconds"] = Math.Clamp(_dlAgentInterval, 5, 300).ToString(),
+                ["services"] = (_dlAgentServices ?? string.Empty).Trim()
+            };
+            var fallbackName = $"SmartCampus-Agent-{_device?.AssetCode ?? Id.ToString()}.exe";
+            var res = await JS.InvokeAsync<PostDownloadResult>(
+                "SmartCampusHelpers.postFormDownload",
+                $"/api/agent/installer/device/{Id}",
+                fields,
+                fallbackName);
+
+            if (res.Ok)
+            {
+                _showDownloadAgentDialog = false;
+                Snackbar.Add($"Đang tải bộ cài 1-file Agent cho {_device?.AssetCode}.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add($"Không thể tải bộ cài Agent: {res.Error ?? $"HTTP {res.Status}"}", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi tải bộ cài Agent: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _downloadingAgent = false;
+        }
+    }
+
+    private sealed class JsExportDownloadResult
+    {
+        public bool Ok { get; set; }
+        public int Status { get; set; }
+        public string? FileName { get; set; }
+        public string? Error { get; set; }
+    }
+
+    private bool _downloadingExport;
+
+    private async Task TriggerSafeDownloadAsync(string url)
+    {
+        if (_downloadingExport) return;
+        _downloadingExport = true;
+        try
+        {
+            var res = await JS.InvokeAsync<JsExportDownloadResult>("SmartCampusHelpers.downloadFile", url);
+            if (res is { Ok: true })
+                Snackbar.Add($"Đã tải xuống tệp {res.FileName}.", Severity.Success);
+            else
+                Snackbar.Add($"Xuất tệp thất bại: {res?.Error ?? "Không thể tải tệp từ máy chủ."}", Severity.Error);
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi xuất tệp: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _downloadingExport = false;
+        }
     }
 
     private async Task SaveMaintenanceAsync()
     {
-        _newMaint.PerformedDate = _maintDate ?? DateTime.Today;
-        await OpsSvc.SaveMaintenanceLogAsync(_newMaint, _currentUserName, _currentRole);
-        _showAddMaintDialog = false;
-        Snackbar.Add("Đã ghi nhận nhật ký bảo trì.", Severity.Success);
-        await LoadDeviceAsync();
+        if (!_canEdit) return;
+        if (string.IsNullOrWhiteSpace(_newMaint.Summary))
+        {
+            Snackbar.Add("Vui lòng nhập nội dung bảo trì thực hiện.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            _newMaint.PerformedDate = _maintDate ?? DateTime.Today;
+            await OpsSvc.SaveMaintenanceLogAsync(_newMaint, _currentUserName, _currentRole);
+            _showAddMaintDialog = false;
+            Snackbar.Add("Đã ghi nhận nhật ký bảo trì.", Severity.Success);
+            await LoadDeviceAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu nhật ký bảo trì: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task CreateTicketFromAlertAsync(int alertId)
     {
-        var t = await OpsSvc.CreateTicketFromAlertAsync(alertId, _currentUserName, _currentRole);
-        Snackbar.Add($"Đã tạo phiếu sự cố {t.TicketCode}.", Severity.Success);
-        Nav.NavigateTo("/incidents");
+        if (!_canEdit) return;
+        try
+        {
+            var t = await OpsSvc.CreateTicketFromAlertAsync(alertId, _currentUserName, _currentRole);
+            Snackbar.Add($"Đã tạo phiếu sự cố {t.TicketCode}.", Severity.Success);
+            Nav.NavigateTo("/incidents");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lập phiếu sự cố: {ex.Message}", Severity.Error);
+        }
     }
+
+    private static bool IsValidHttpUrl(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     private static string GetOpTagClass(OperationalStatus s) => s switch
     {
@@ -786,5 +1087,12 @@ else
         OperationalStatus.Maintenance => "status-pill-accent",
         _ => "status-pill-role"
     };
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        ThemeState.OnChanged -= OnThemeChanged;
+        await DisposePerfChartsAsync();
+    }
 }
 

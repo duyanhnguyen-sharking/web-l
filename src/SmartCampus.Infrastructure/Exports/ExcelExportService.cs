@@ -1,5 +1,6 @@
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
+using SmartCampus.Core.Engines;
 using SmartCampus.Core.Enums;
 using SmartCampus.Core.Models;
 using SmartCampus.Infrastructure.Data;
@@ -11,11 +12,16 @@ public sealed class ExcelExportService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly LocationService _locationService;
+    private readonly CampusAnalyticsService? _analyticsService;
 
-    public ExcelExportService(IDbContextFactory<AppDbContext> dbFactory, LocationService locationService)
+    public ExcelExportService(
+        IDbContextFactory<AppDbContext> dbFactory,
+        LocationService locationService,
+        CampusAnalyticsService? analyticsService = null)
     {
         _dbFactory = dbFactory;
         _locationService = locationService;
+        _analyticsService = analyticsService;
     }
 
     public async Task<byte[]> ExportBm01DeviceCatalogAsync(int? locationId = null, CancellationToken ct = default)
@@ -49,14 +55,14 @@ public sealed class ExcelExportService
         {
             var d = devices[i];
             ws.Cell(row, 1).Value = i + 1;
-            ws.Cell(row, 2).Value = d.AssetCode;
-            ws.Cell(row, 3).Value = d.Name;
+            ws.Cell(row, 2).Value = SanitizeExcelText(d.AssetCode);
+            ws.Cell(row, 3).Value = SanitizeExcelText(d.Name);
             ws.Cell(row, 4).Value = d.DeviceType.ToString();
-            ws.Cell(row, 5).Value = $"{d.Profile?.Manufacturer} {d.Profile?.Model}".Trim();
-            ws.Cell(row, 6).Value = d.Profile?.SerialNumber ?? "—";
-            ws.Cell(row, 7).Value = d.IpAddress ?? "—";
-            ws.Cell(row, 8).Value = LocationService.BuildFullPath(d.LocationId, locations);
-            ws.Cell(row, 9).Value = $"{d.Profile?.AssignedDepartment} / {d.Profile?.AssignedPerson}".Trim(' ', '/');
+            ws.Cell(row, 5).Value = SanitizeExcelText($"{d.Profile?.Manufacturer} {d.Profile?.Model}".Trim());
+            ws.Cell(row, 6).Value = SanitizeExcelText(d.Profile?.SerialNumber ?? "—");
+            ws.Cell(row, 7).Value = SanitizeExcelText(d.IpAddress ?? "—");
+            ws.Cell(row, 8).Value = SanitizeExcelText(LocationService.BuildFullPath(d.LocationId, locations));
+            ws.Cell(row, 9).Value = SanitizeExcelText($"{d.Profile?.AssignedDepartment} / {d.Profile?.AssignedPerson}".Trim(' ', '/'));
             ws.Cell(row, 10).Value = FormatAssetStatus(d.AssetStatus);
             ws.Cell(row, 11).Value = FormatOperationalStatus(d.OperationalStatus, d.IsSuppressed);
             row++;
@@ -76,7 +82,11 @@ public sealed class ExcelExportService
         var q = db.MaintenanceLogs.AsNoTracking().Include(m => m.Device).AsQueryable();
         if (deviceId.HasValue) q = q.Where(m => m.DeviceId == deviceId.Value);
         if (from.HasValue) q = q.Where(m => m.PerformedDate >= from.Value.Date);
-        if (to.HasValue) q = q.Where(m => m.PerformedDate <= to.Value.Date);
+        if (to.HasValue)
+        {
+            var toExclusive = to.Value.Date.AddDays(1);
+            q = q.Where(m => m.PerformedDate < toExclusive);
+        }
         var logs = await q.OrderByDescending(m => m.PerformedDate).ToListAsync(ct);
 
         using var wb = new XLWorkbook();
@@ -97,15 +107,15 @@ public sealed class ExcelExportService
             var m = logs[i];
             ws.Cell(row, 1).Value = i + 1;
             ws.Cell(row, 2).Value = m.PerformedDate.ToString("dd/MM/yyyy");
-            ws.Cell(row, 3).Value = m.Device?.AssetCode ?? "—";
-            ws.Cell(row, 4).Value = m.Device?.Name ?? "—";
-            ws.Cell(row, 5).Value = m.Device is not null ? LocationService.BuildFullPath(m.Device.LocationId, locations) : "—";
+            ws.Cell(row, 3).Value = SanitizeExcelText(m.Device?.AssetCode ?? "—");
+            ws.Cell(row, 4).Value = SanitizeExcelText(m.Device?.Name ?? "—");
+            ws.Cell(row, 5).Value = SanitizeExcelText(m.Device is not null ? LocationService.BuildFullPath(m.Device.LocationId, locations) : "—");
             ws.Cell(row, 6).Value = FormatActionType(m.ActionType);
-            ws.Cell(row, 7).Value = m.Summary;
-            ws.Cell(row, 8).Value = m.ReplacedParts ?? "—";
+            ws.Cell(row, 7).Value = SanitizeExcelText(m.Summary);
+            ws.Cell(row, 8).Value = SanitizeExcelText(m.ReplacedParts ?? "—");
             ws.Cell(row, 9).Value = m.Cost ?? 0m;
             ws.Cell(row, 9).Style.NumberFormat.Format = "#,##0";
-            ws.Cell(row, 10).Value = m.PerformedBy;
+            ws.Cell(row, 10).Value = SanitizeExcelText(m.PerformedBy);
             ws.Cell(row, 11).Value = m.NextDueDate?.ToString("dd/MM/yyyy") ?? "—";
             row++;
         }
@@ -123,9 +133,9 @@ public sealed class ExcelExportService
 
         var d = await db.Devices
             .AsNoTracking()
+            .AsSplitQuery()
             .Include(x => x.Profile)
             .Include(x => x.MaintenanceLogs.OrderByDescending(m => m.PerformedDate))
-            .Include(x => x.IncidentTickets.OrderByDescending(t => t.ReportedDate))
             .FirstOrDefaultAsync(x => x.Id == deviceId, ct)
             ?? throw new KeyNotFoundException($"Không tìm thấy thiết bị #{deviceId}");
 
@@ -159,7 +169,7 @@ public sealed class ExcelExportService
             ws.Cell(r, 1).Style.Font.Bold = true;
             ws.Cell(r, 1).Style.Fill.BackgroundColor = XLColor.FromHtml("#F1F5F9");
             ws.Range(r, 1, r, 2).Merge();
-            ws.Cell(r, 3).Value = val;
+            ws.Cell(r, 3).Value = SanitizeExcelText(val);
             ws.Range(r, 3, r, 6).Merge();
             ws.Range(r, 1, r, 6).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
             ws.Range(r, 1, r, 6).Style.Border.InsideBorder = XLBorderStyleValues.Thin;
@@ -178,11 +188,11 @@ public sealed class ExcelExportService
         {
             ws.Cell(r, 1).Value = m.PerformedDate.ToString("dd/MM/yyyy");
             ws.Cell(r, 2).Value = FormatActionType(m.ActionType);
-            ws.Cell(r, 3).Value = m.Summary;
-            ws.Cell(r, 4).Value = m.ReplacedParts ?? "—";
+            ws.Cell(r, 3).Value = SanitizeExcelText(m.Summary);
+            ws.Cell(r, 4).Value = SanitizeExcelText(m.ReplacedParts ?? "—");
             ws.Cell(r, 5).Value = m.Cost ?? 0m;
             ws.Cell(r, 5).Style.NumberFormat.Format = "#,##0";
-            ws.Cell(r, 6).Value = m.PerformedBy;
+            ws.Cell(r, 6).Value = SanitizeExcelText(m.PerformedBy);
             r++;
         }
         StyleTableRange(ws, maintStart, Math.Max(maintStart, r - 1), 6);
@@ -200,8 +210,14 @@ public sealed class ExcelExportService
         var q = db.IncidentTickets.AsNoTracking().Include(t => t.Device).AsQueryable();
         if (ticketId.HasValue) q = q.Where(t => t.Id == ticketId.Value);
         if (from.HasValue) q = q.Where(t => t.ReportedDate >= from.Value.Date);
-        if (to.HasValue) q = q.Where(t => t.ReportedDate <= to.Value.Date.AddDays(1));
+        if (to.HasValue)
+        {
+            var toExclusive = to.Value.Date.AddDays(1);
+            q = q.Where(t => t.ReportedDate < toExclusive);
+        }
         var tickets = await q.OrderByDescending(t => t.ReportedDate).ToListAsync(ct);
+        if (ticketId.HasValue && tickets.Count == 0)
+            throw new KeyNotFoundException($"Không tìm thấy phiếu sự cố #{ticketId.Value}.");
 
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("PhieuSuCo");
@@ -219,15 +235,15 @@ public sealed class ExcelExportService
         {
             var t = tickets[i];
             ws.Cell(row, 1).Value = i + 1;
-            ws.Cell(row, 2).Value = t.TicketCode;
+            ws.Cell(row, 2).Value = SanitizeExcelText(t.TicketCode);
             ws.Cell(row, 3).Value = t.ReportedDate.ToString("dd/MM/yyyy HH:mm");
-            ws.Cell(row, 4).Value = t.Device?.AssetCode ?? "—";
-            ws.Cell(row, 5).Value = t.Device?.Name ?? "—";
-            ws.Cell(row, 6).Value = t.Device is not null ? LocationService.BuildFullPath(t.Device.LocationId, locations) : "—";
-            ws.Cell(row, 7).Value = t.Reporter;
-            ws.Cell(row, 8).Value = t.SymptomDescription;
-            ws.Cell(row, 9).Value = t.RootCauseAnalysis ?? "—";
-            ws.Cell(row, 10).Value = t.ResolutionAction ?? "—";
+            ws.Cell(row, 4).Value = SanitizeExcelText(t.Device?.AssetCode ?? "—");
+            ws.Cell(row, 5).Value = SanitizeExcelText(t.Device?.Name ?? "—");
+            ws.Cell(row, 6).Value = SanitizeExcelText(t.Device is not null ? LocationService.BuildFullPath(t.Device.LocationId, locations) : "—");
+            ws.Cell(row, 7).Value = SanitizeExcelText(t.Reporter);
+            ws.Cell(row, 8).Value = SanitizeExcelText(t.SymptomDescription);
+            ws.Cell(row, 9).Value = SanitizeExcelText(t.RootCauseAnalysis ?? "—");
+            ws.Cell(row, 10).Value = SanitizeExcelText(t.ResolutionAction ?? "—");
             ws.Cell(row, 11).Value = $"{FormatTicketStatus(t.Status)} {(t.ResolvedDate.HasValue ? $"({t.ResolvedDate.Value:dd/MM/yyyy HH:mm})" : "")}".Trim();
             row++;
         }
@@ -236,6 +252,66 @@ public sealed class ExcelExportService
         ws.Columns().AdjustToContents();
         return SaveToBytes(wb);
     }
+
+    public async Task<byte[]> ExportSlaReportAsync(SlaPeriodKind period = SlaPeriodKind.Daily, int daysBack = 30, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var (orgName, deptName) = await LoadOrgHeaderAsync(db, ct);
+
+        List<SlaBucketDto> buckets;
+        if (_analyticsService is not null)
+        {
+            buckets = await _analyticsService.GetSlaReportAsync(period, daysBack, ct);
+        }
+        else
+        {
+            var since = DateTime.UtcNow.AddDays(-Math.Clamp(daysBack, 1, 365));
+            var loss = await db.MetricSamples.AsNoTracking()
+                .Where(s => s.MetricKey == MetricKeys.PingLossPercent && s.TimestampUtc >= since)
+                .Select(s => new SlaSampleInput(s.TimestampUtc, s.Value, null))
+                .ToListAsync(ct);
+            buckets = AcademicSlaCalculator.Compute(loss, period);
+        }
+
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("BaoCaoSLA");
+        var periodLabel = FormatSlaPeriod(period);
+        WriteFormBanner(ws, orgName, deptName, "Báo cáo SLA mạng", $"BÁO CÁO TỶ LỆ HOẠT ĐỘNG MẠNG ({periodLabel.ToUpperInvariant()})", 7);
+
+        var headers = new[]
+        {
+            "STT", "Khung thời gian / Ca học", "Tổng mẫu đo", "Mẫu khả dụng", "Tỷ lệ hoạt động (%)", "Độ trễ TB (ms)", "Xếp loại SLA"
+        };
+        WriteHeaderRow(ws, 6, headers);
+
+        var row = 7;
+        for (var i = 0; i < buckets.Count; i++)
+        {
+            var b = buckets[i];
+            ws.Cell(row, 1).Value = i + 1;
+            ws.Cell(row, 2).Value = SanitizeExcelText(b.BucketLabel);
+            ws.Cell(row, 3).Value = b.TotalSamples;
+            ws.Cell(row, 4).Value = b.HealthySamples;
+            ws.Cell(row, 5).Value = b.UptimePercent;
+            ws.Cell(row, 5).Style.NumberFormat.Format = "0.00";
+            ws.Cell(row, 6).Value = b.AvgLatencyMs.HasValue ? $"{b.AvgLatencyMs.Value:0.#} ms" : "—";
+            ws.Cell(row, 7).Value = SanitizeExcelText(b.SlaGrade);
+            row++;
+        }
+
+        StyleTableRange(ws, 6, Math.Max(6, row - 1), headers.Length);
+        ws.Columns().AdjustToContents();
+        return SaveToBytes(wb);
+    }
+
+    public static string FormatSlaPeriod(SlaPeriodKind p) => p switch
+    {
+        SlaPeriodKind.Daily => "Theo ngày",
+        SlaPeriodKind.Weekly => "Theo tuần",
+        SlaPeriodKind.Monthly => "Theo tháng",
+        SlaPeriodKind.ClassHours => "Theo khung giờ học",
+        _ => p.ToString()
+    };
 
     private static async Task<(string Org, string Dept)> LoadOrgHeaderAsync(AppDbContext db, CancellationToken ct)
     {
@@ -248,7 +324,7 @@ public sealed class ExcelExportService
 
     private static void WriteFormBanner(IXLWorksheet ws, string org, string dept, string reportLabel, string title, int colCount)
     {
-        ws.Cell(1, 1).Value = org;
+        ws.Cell(1, 1).Value = SanitizeExcelText(org);
         ws.Cell(1, 1).Style.Font.Bold = true;
         ws.Range(1, 1, 1, Math.Max(1, colCount - 2)).Merge();
 
@@ -257,7 +333,7 @@ public sealed class ExcelExportService
         ws.Cell(1, colCount - 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
         ws.Range(1, colCount - 1, 1, colCount).Merge();
 
-        ws.Cell(2, 1).Value = dept;
+        ws.Cell(2, 1).Value = SanitizeExcelText(dept);
         ws.Range(2, 1, 2, Math.Max(1, colCount - 2)).Merge();
 
         ws.Cell(2, colCount - 1).Value = $"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}";
@@ -265,11 +341,54 @@ public sealed class ExcelExportService
         ws.Cell(2, colCount - 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
         ws.Range(2, colCount - 1, 2, colCount).Merge();
 
-        ws.Cell(4, 1).Value = title;
+        ws.Cell(4, 1).Value = SanitizeExcelText(title);
         ws.Cell(4, 1).Style.Font.Bold = true;
         ws.Cell(4, 1).Style.Font.FontSize = 14;
         ws.Cell(4, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         ws.Range(4, 1, 4, colCount).Merge();
+    }
+
+    public static string SanitizeExcelText(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return string.Empty;
+
+        // Strip illegal XML 1.0 control characters that break OpenXML (.xlsx) serialization
+        var clean = StripIllegalXmlChars(value);
+        if (clean.Length == 0)
+            return string.Empty;
+
+        var first = clean[0];
+        if (first is '=' or '+' or '-' or '@' or '\t' or '\r' or '\n')
+            return "'" + clean;
+
+        var trimmedStart = clean.TrimStart();
+        if (trimmedStart.Length > 0 && trimmedStart[0] is '=' or '+' or '-' or '@')
+            return "'" + clean;
+
+        return clean;
+    }
+
+    private static string StripIllegalXmlChars(string value)
+    {
+        var needsClean = false;
+        foreach (var ch in value)
+        {
+            if (ch < 0x20 && ch is not ('\t' or '\r' or '\n'))
+            {
+                needsClean = true;
+                break;
+            }
+        }
+        if (!needsClean) return value;
+
+        var sb = new System.Text.StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            if (ch >= 0x20 || ch is '\t' or '\r' or '\n')
+                sb.Append(ch);
+        }
+        return sb.ToString();
     }
 
     private static void WriteHeaderRow(IXLWorksheet ws, int rowIdx, string[] headers)
@@ -321,6 +440,7 @@ public sealed class ExcelExportService
             OperationalStatus.Warning => "Cảnh báo (Warning)",
             OperationalStatus.Critical => "Nghiêm trọng (Critical)",
             OperationalStatus.Maintenance => "Đang bảo trì",
+            OperationalStatus.Stale => "Dữ liệu quá hạn (Stale)",
             _ => "Chưa xác định"
         };
 

@@ -1,8 +1,11 @@
 @page "/lan-monitor"
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
-@implements IDisposable
+@implements IAsyncDisposable
+@using Microsoft.AspNetCore.Http
 @using SmartCampus.Web.Services
 @inject LanMonitorService LanSvc
+@inject NacPolicyService NacSvc
+@inject IHttpContextAccessor HttpContextAccessor
 @inject LocationService LocationSvc
 @inject DeviceAssetService DeviceSvc
 @inject OperationsService OpsSvc
@@ -61,6 +64,13 @@
 </div>
 
 <!-- Filter Bar -->
+@if (LanSvc.IsBlockedByLabMode)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+        Hệ thống đang chạy <strong>Lab Mode (Mô phỏng)</strong> nên đã tạm khóa quét mạng LAN thật và Ping định kỳ để tránh lẫn dữ liệu. Vào <MudLink Href="/settings">Cài đặt (/settings)</MudLink> tắt Lab Mode để giám sát LAN thật.
+    </MudAlert>
+}
+
 <MudPaper Elevation="0" Class="pa-4 noc-card mb-4">
     <MudGrid Spacing="2" Class="align-center">
         <MudItem xs="12" sm="6" md="4">
@@ -155,6 +165,12 @@
             </MudTd>
             <MudTd>
                 <span class="noc-tag font-mono">@context.IpAddress</span>
+                @if (_blockedLookup.IsBlocked(context.IpAddress, context.MacAddress))
+                {
+                    <div class="mt-1">
+                        <span class="noc-tag status-pill-critical" style="font-size:11px;">ĐÃ CHẶN MẠNG (NAC)</span>
+                    </div>
+                }
             </MudTd>
             <MudTd>@context.LocationLabel</MudTd>
             <MudTd>
@@ -163,6 +179,13 @@
                     <span class="noc-tag">
                         <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-text-muted);display:inline-block;"></span>
                         Đã dừng định kỳ
+                    </span>
+                }
+                else if (context.LastPingIsError)
+                {
+                    <span class="noc-tag status-pill-warning" title="@context.LastStatusText">
+                        <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-warning);display:inline-block;"></span>
+                        Lỗi bộ đo Ping
                     </span>
                 }
                 else if (context.LastPingSuccess)
@@ -198,15 +221,15 @@
             <MudTd Style="text-align:right;white-space:nowrap;">
                 <div class="d-inline-flex align-center gap-1 flex-wrap justify-end">
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
-                               OnClick="@(() => OpenHistoryDialogAsync(context.IpAddress))">
+                               OnClick="@(() => OpenHistoryDialog(context.IpAddress))">
                         Lịch sử
                     </MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
-                               Disabled="@(_pingingIps.Contains(context.IpAddress))"
-                               OnClick="@(() => PingOneAsync(context.IpAddress))">
-                        @(_pingingIps.Contains(context.IpAddress) ? "..." : "Ping")
-                    </MudButton>
                     <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                                   Disabled="@(_pingingIps.Contains(context.IpAddress))"
+                                   OnClick="@(() => PingOneAsync(context.IpAddress))">
+                            @(_pingingIps.Contains(context.IpAddress) ? "..." : "Ping")
+                        </MudButton>
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
                                    OnClick="@(() => OpenEditDialog(context))">
                             Sửa
@@ -216,9 +239,17 @@
                             @(context.IsPeriodicPaused ? "Tiếp tục" : "Dừng định kỳ")
                         </MudButton>
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
-                                   OnClick="@(() => DeleteRow(context.IpAddress))">
+                                   OnClick="@(() => RequestDeleteRow(context))">
                             Xóa
                         </MudButton>
+                        @if (!_blockedLookup.IsBlocked(context.IpAddress, context.MacAddress))
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Error"
+                                       StartIcon="@Icons.Material.Outlined.Block"
+                                       OnClick="@(() => RequestBlockHost(context))">
+                                Chặn mạng
+                            </MudButton>
+                        }
                     </AuthorizeView>
                 </div>
             </MudTd>
@@ -232,7 +263,7 @@
 </MudPaper>
 
 <!-- Dialog: Ping History & Chart -->
-<MudDialog @bind-Visible="_showHistoryDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+<MudDialog Visible="_showHistoryDialog" VisibleChanged="OnHistoryDialogVisibleChangedAsync" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
     <TitleContent>
         <div class="d-flex justify-space-between align-center gap-2">
             <div>
@@ -312,12 +343,14 @@
     <DialogActions>
         @if (_historyHost is not null)
         {
-            <MudButton Variant="Variant.Outlined" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.NetworkPing"
-                       OnClick="@(() => PingFromHistoryDialogAsync(_historyHost.IpAddress))">
-                Ping ngay
-            </MudButton>
+            <AuthorizeView Policy="@AppPolicies.Operator">
+                <MudButton Variant="Variant.Outlined" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.NetworkPing"
+                           OnClick="@(() => PingFromHistoryDialogAsync(_historyHost.IpAddress))">
+                    Ping ngay
+                </MudButton>
+            </AuthorizeView>
         }
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => _showHistoryDialog = false)">Đóng</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => OnHistoryDialogVisibleChangedAsync(false))">Đóng</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -369,12 +402,54 @@
         </MudGrid>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _showEditDialog = false)">Hủy</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveHostDialogAsync">Lưu</MudButton>
+        <MudButton OnClick="@(() => _showEditDialog = false)" Disabled="_savingHost">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingHost" OnClick="SaveHostDialogAsync">
+            @(_savingHost ? "Đang kiểm tra..." : "Lưu")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Confirm Delete LAN Host -->
+<MudDialog @bind-Visible="_showDeleteHostDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Xác nhận xóa thiết bị LAN</MudText></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2">
+            Bạn có chắc chắn muốn xóa <strong>@_deleteHostTarget?.DisplayName</strong> (<span class="font-mono">@_deleteHostTarget?.IpAddress</span>) khỏi danh sách theo dõi Ping?
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showDeleteHostDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="ConfirmDeleteRow">Xóa</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Confirm Block Host (NAC) -->
+<MudDialog @bind-Visible="_showBlockDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Color="Color.Error">Xác nhận chặn truy cập mạng (NAC)</MudText></TitleContent>
+    <DialogContent>
+        @if (_blockTarget is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">
+                Chặn mạng thiết bị <strong>@_blockTarget.DisplayName</strong> (<span class="font-mono">@_blockTarget.IpAddress</span>@(!string.IsNullOrWhiteSpace(_blockTarget.MacAddress) ? $" · {_blockTarget.MacAddress}" : ""))?
+            </MudAlert>
+            <MudTextField @bind-Value="_blockReason" Label="Lý do chặn mạng" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showBlockDialog = false)" Disabled="_blockingHost">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_blockingHost" OnClick="ConfirmBlockHostAsync">
+            @(_blockingHost ? "Đang chặn..." : "Xác nhận chặn mạng")
+        </MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
+    private ActiveBlockedLookup _blockedLookup = new([], [], [], []);
+    private string? _operatorClientIp;
+    private bool _showBlockDialog;
+    private LanHostEntry? _blockTarget;
+    private string _blockReason = "Chặn thiết bị trái phép từ Giám sát LAN";
+    private bool _blockingHost;
     private List<ServerNetworkInterfaceDto> _interfaces = [];
     private List<LanHostEntry> _allHosts = [];
     private List<LanHostEntry> _filteredHosts = [];
@@ -391,13 +466,21 @@
     private int _onlineCount;
 
     private readonly HashSet<string> _pingingIps = new(StringComparer.OrdinalIgnoreCase);
-    private bool _disposed;
+    private volatile bool _disposed;
+    private bool _isOperator;
+    private bool _historyChartDirty;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private int _refreshPending;
 
     private bool _showHistoryDialog;
     private LanHostEntry? _historyHost;
 
+    private bool _showDeleteHostDialog;
+    private LanHostEntry? _deleteHostTarget;
+
     private bool _showEditDialog;
     private bool _isNewHost;
+    private bool _savingHost;
     private LanHostEntry? _editHostRef;
     private string _editIp = "";
     private string _editName = "";
@@ -407,7 +490,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        EventBus.OnEvent += OnMonitoringEvent;
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _isOperator = user.IsInRole(AppRoles.Admin) || user.IsInRole(AppRoles.QTM);
+
         _interfaces = LanSvc.GetServerNetworkInterfaces();
         _selectedInterface = LanSvc.ActiveSubnetCidr ?? _interfaces.FirstOrDefault()?.SubnetCidr ?? "";
         _managedLocations = await LocationSvc.GetAllAsync();
@@ -415,6 +500,18 @@
 
         await LanSvc.SyncManagedDevicesAsync();
         ReloadSnapshot();
+
+        EventBus.OnEvent += OnMonitoringEvent;
+        _operatorClientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+        _blockedLookup = await NacSvc.GetActiveBlockedLookupAsync();
+        ThemeState.OnChanged += OnThemeChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_disposed || !_showHistoryDialog || _historyHost is null || !_historyChartDirty) return;
+        _historyChartDirty = false;
+        await RenderHistoryChartAsync();
     }
 
     private void ReloadSnapshot()
@@ -464,38 +561,161 @@
 
     private void OnMonitoringEvent(MonitoringUpdateEvent evt)
     {
-        if (_disposed || evt.EventType != "LanMonitor") return;
-        _ = InvokeAsync(async () =>
+        if (_disposed || (evt.EventType != "LanMonitor" && evt.EventType != "Nac")) return;
+        _ = SafeInvokeAsync(async () =>
         {
-            ReloadSnapshot();
-            StateHasChanged();
-            if (_showHistoryDialog && _historyHost is not null)
-                await RenderHistoryChartAsync();
+            if (evt.EventType == "Nac")
+                _blockedLookup = await NacSvc.GetActiveBlockedLookupAsync();
+            await RunCoalescedRefreshAsync();
         });
+    }
+
+    private void RequestBlockHost(LanHostEntry host)
+    {
+        if (!_isOperator) return;
+        _blockTarget = host;
+        _blockReason = "Chặn thiết bị trái phép từ Giám sát LAN";
+        _showBlockDialog = true;
+    }
+
+    private async Task ConfirmBlockHostAsync()
+    {
+        if (!_isOperator || _blockTarget is null) return;
+        _blockingHost = true;
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var actor = user.Identity?.Name ?? "qtm";
+            var role = user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM;
+
+            var (ok, err, blocked) = await NacSvc.BlockTargetDirectAsync(
+                _blockTarget.IpAddress, _blockTarget.MacAddress, _blockTarget.Hostname ?? _blockTarget.DisplayName,
+                null, null, _blockReason, actor, role, _operatorClientIp);
+
+            if (!ok || blocked is null)
+            {
+                Snackbar.Add(err ?? "Không thể chặn thiết bị này.", Severity.Error);
+                return;
+            }
+
+            _showBlockDialog = false;
+            _blockedLookup = await NacSvc.GetActiveBlockedLookupAsync();
+            Snackbar.Add($"Đã chặn mạng {blocked.IpAddress}: {blocked.EnforcementMessage}",
+                blocked.EnforcementStatus is NacEnforcementStatus.Enforced or NacEnforcementStatus.Simulated ? Severity.Success : Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi chặn mạng: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _blockingHost = false;
+        }
+    }
+
+    private void OnThemeChanged()
+    {
+        if (_disposed) return;
+        _ = SafeInvokeAsync(() =>
+        {
+            if (_showHistoryDialog && _historyHost is not null)
+                _historyChartDirty = true;
+            StateHasChanged();
+            return Task.CompletedTask;
+        });
+    }
+
+    private async Task RunCoalescedRefreshAsync()
+    {
+        if (_disposed) return;
+        bool entered = false;
+        try
+        {
+            entered = await _refreshGate.WaitAsync(0);
+            if (!entered)
+            {
+                Interlocked.Exchange(ref _refreshPending, 1);
+                return;
+            }
+
+            do
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                if (_disposed) return;
+                ReloadSnapshot();
+                if (_showHistoryDialog && _historyHost is not null)
+                    _historyChartDirty = true;
+                StateHasChanged();
+            }
+            while (!_disposed && Interlocked.Exchange(ref _refreshPending, 0) == 1);
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore transient refresh errors */ }
+        finally
+        {
+            if (entered)
+            {
+                try { _refreshGate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private async Task SafeInvokeAsync(Func<Task> action)
+    {
+        if (_disposed) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await action();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore circuit teardown */ }
     }
 
     private async Task ScanSelectedNetworkAsync()
     {
-        var summary = await LanSvc.ScanNetworkAsync(_selectedInterface);
-        ReloadSnapshot();
-        Snackbar.Add($"Quét xong {summary.InterfaceName} ({summary.SubnetCidr}): tìm thấy {summary.TotalFound} thiết bị ({summary.OnlineCount} phản hồi Ping).", Severity.Success);
+        if (!_isOperator) return;
+        try
+        {
+            var summary = await LanSvc.ScanNetworkAsync(_selectedInterface);
+            ReloadSnapshot();
+            Snackbar.Add($"Quét xong {summary.InterfaceName} ({summary.SubnetCidr}): tìm thấy {summary.TotalFound} thiết bị ({summary.OnlineCount} phản hồi Ping).", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi quét mạng LAN: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task RefreshAsync()
     {
-        _interfaces = LanSvc.GetServerNetworkInterfaces();
-        await LanSvc.SyncManagedDevicesAsync();
-        ReloadSnapshot();
+        try
+        {
+            _interfaces = LanSvc.GetServerNetworkInterfaces();
+            await LanSvc.SyncManagedDevicesAsync();
+            ReloadSnapshot();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể làm mới danh sách: {ex.Message}", Severity.Error);
+        }
     }
 
     private void ToggleGlobalPause()
     {
+        if (!_isOperator) return;
         var paused = LanSvc.ToggleGlobalPause();
         Snackbar.Add(paused ? "Đã tạm dừng kiểm tra Ping định kỳ." : "Đã bật lại kiểm tra Ping định kỳ.", Severity.Info);
     }
 
     private async Task PingOneAsync(string ip)
     {
+        if (!_isOperator) return;
         _pingingIps.Add(ip);
         StateHasChanged();
         try
@@ -504,6 +724,10 @@
             ReloadSnapshot();
             if (rec is not null)
                 Snackbar.Add($"{ip}: {rec.StatusText}", rec.Success ? Severity.Success : Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi Ping {ip}: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -514,13 +738,25 @@
 
     private void ToggleRowPeriodic(string ip)
     {
+        if (!_isOperator) return;
         var paused = LanSvc.ToggleHostPeriodicPause(ip);
         ReloadSnapshot();
         Snackbar.Add(paused ? $"Đã dừng ping định kỳ cho {ip}." : $"Đã bật lại ping định kỳ cho {ip}.", Severity.Info);
     }
 
-    private void DeleteRow(string ip)
+    private void RequestDeleteRow(LanHostEntry host)
     {
+        if (!_isOperator) return;
+        _deleteHostTarget = host;
+        _showDeleteHostDialog = true;
+    }
+
+    private void ConfirmDeleteRow()
+    {
+        if (!_isOperator || _deleteHostTarget is null) return;
+        var ip = _deleteHostTarget.IpAddress;
+        _showDeleteHostDialog = false;
+        _deleteHostTarget = null;
         if (LanSvc.RemoveHost(ip))
         {
             ReloadSnapshot();
@@ -528,33 +764,59 @@
         }
     }
 
-    private async Task OpenHistoryDialogAsync(string ip)
+    private void OpenHistoryDialog(string ip)
     {
         _historyHost = LanSvc.GetHostSnapshot(ip);
         if (_historyHost is null) return;
         _showHistoryDialog = true;
-        StateHasChanged();
-        await Task.Delay(80);
-        await RenderHistoryChartAsync();
+        _historyChartDirty = true;
+    }
+
+    private async Task OnHistoryDialogVisibleChangedAsync(bool visible)
+    {
+        _showHistoryDialog = visible;
+        if (!visible)
+        {
+            _historyChartDirty = false;
+            await DisposeHistoryChartAsync();
+        }
+    }
+
+    private async Task DisposeHistoryChartAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("SmartCampusCharts.dispose", "chart-lan-ping-history");
+        }
+        catch { /* ignore circuit teardown */ }
     }
 
     private async Task PingFromHistoryDialogAsync(string ip)
     {
-        await LanSvc.PingSingleHostAsync(ip);
-        _historyHost = LanSvc.GetHostSnapshot(ip);
-        ReloadSnapshot();
-        StateHasChanged();
-        await RenderHistoryChartAsync();
+        if (!_isOperator) return;
+        try
+        {
+            await LanSvc.PingSingleHostAsync(ip);
+            _historyHost = LanSvc.GetHostSnapshot(ip);
+            ReloadSnapshot();
+            _historyChartDirty = true;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi Ping {ip}: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task RenderHistoryChartAsync()
     {
-        if (_historyHost is null) return;
+        if (_disposed || !_showHistoryDialog || _historyHost is null) return;
         try
         {
             var recent = _historyHost.PingHistory.TakeLast(40).ToList();
             var labels = recent.Select(p => p.TimestampUtc.ToLocalTime().ToString("HH:mm:ss")).ToArray();
-            var values = recent.Select(p => p.Success ? (double)(p.RoundtripMs ?? 0) : 0.0).ToArray();
+            // Failed ping samples emit null so ECharts renders an explicit gap instead of fake 0 ms RTT
+            var values = recent.Select(p => p.Success ? (double?)(p.RoundtripMs ?? 0) : null).ToArray();
             await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart",
                 "chart-lan-ping-history",
                 labels,
@@ -566,6 +828,7 @@
 
     private void OpenAddHostDialog()
     {
+        if (!_isOperator) return;
         _isNewHost = true;
         _editHostRef = null;
         _editIp = "";
@@ -578,6 +841,7 @@
 
     private void OpenEditDialog(LanHostEntry host)
     {
+        if (!_isOperator) return;
         _isNewHost = false;
         _editHostRef = host;
         _editIp = host.IpAddress;
@@ -590,6 +854,7 @@
 
     private async Task SaveHostDialogAsync()
     {
+        if (!_isOperator || _savingHost) return;
         if (string.IsNullOrWhiteSpace(_editIp) || !System.Net.IPAddress.TryParse(_editIp.Trim(), out _))
         {
             Snackbar.Add("Địa chỉ IP không hợp lệ.", Severity.Warning);
@@ -601,24 +866,36 @@
             return;
         }
 
-        if (_isNewHost)
+        _savingHost = true;
+        try
         {
-            await LanSvc.AddManualHostAsync(_editIp, _editName, _editSubtitle, _editCategory, _editLocation);
-            Snackbar.Add($"Đã thêm và kiểm tra Ping thiết bị {_editName} ({_editIp}).", Severity.Success);
-        }
-        else
-        {
-            LanSvc.UpdateHostMeta(_editIp, _editName, _editSubtitle, _editCategory, _editLocation);
-            Snackbar.Add($"Đã cập nhật thông tin thiết bị {_editIp}.", Severity.Success);
-        }
+            if (_isNewHost)
+            {
+                await LanSvc.AddManualHostAsync(_editIp, _editName, _editSubtitle, _editCategory, _editLocation);
+                Snackbar.Add($"Đã thêm và kiểm tra Ping thiết bị {_editName} ({_editIp}).", Severity.Success);
+            }
+            else
+            {
+                LanSvc.UpdateHostMeta(_editIp, _editName, _editSubtitle, _editCategory, _editLocation);
+                Snackbar.Add($"Đã cập nhật thông tin thiết bị {_editIp}.", Severity.Success);
+            }
 
-        _showEditDialog = false;
-        ReloadSnapshot();
+            _showEditDialog = false;
+            ReloadSnapshot();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lưu thiết bị LAN: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _savingHost = false;
+        }
     }
 
     private async Task PromoteToManagedDeviceAsync()
     {
-        if (_editHostRef is null || _managedLocations.Count == 0) return;
+        if (!_isOperator || _editHostRef is null || _managedLocations.Count == 0) return;
         try
         {
             var loc = _managedLocations.Last();
@@ -664,9 +941,12 @@
         }
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         _disposed = true;
         EventBus.OnEvent -= OnMonitoringEvent;
+        ThemeState.OnChanged -= OnThemeChanged;
+        await DisposeHistoryChartAsync();
+        _refreshGate.Dispose();
     }
 }

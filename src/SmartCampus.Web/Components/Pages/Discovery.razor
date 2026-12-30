@@ -1,24 +1,35 @@
 @page "/discovery"
 @attribute [Authorize(Policy = AppPolicies.Operator)]
+@implements IDisposable
+@using Microsoft.AspNetCore.Http
+@using SmartCampus.Core.Engines
 @inject TopologyService TopologySvc
 @inject IDiscoveryRunner DiscoveryRunner
+@inject NacPolicyService NacSvc
+@inject ISimulationController SimController
 @inject LocationService LocationSvc
 @inject DeviceAssetService DeviceSvc
 @inject OperationsService OpsSvc
+@inject IMonitoringEventBus EventBus
+@inject IHttpContextAccessor HttpContextAccessor
+@inject IJSRuntime JS
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider AuthState
 
-<PageTitle>Phát hiện Thiết bị mới — Smart Campus Monitor</PageTitle>
+<PageTitle>Phát hiện &amp; Chặn Thiết bị (NAC) — Smart Campus Monitor</PageTitle>
 
 <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
     <div>
-        <h1 class="noc-page-title ma-0">Phát hiện thiết bị mới</h1>
+        <h1 class="noc-page-title ma-0">Phát hiện thiết bị mới &amp; Kiểm soát truy cập (NAC)</h1>
         <div class="noc-meta mt-1">
-            Quét ICMP, ARP và SNMP LLDP/CDP trong dải subnet cho phép trước khi phê duyệt vào sơ đồ
+            Quét ICMP, ARP, SNMP LLDP/CDP — duyệt thiết bị hợp lệ vào sơ đồ hoặc từ chối &amp; chặn mạng thiết bị trái phép
         </div>
     </div>
 
     <div class="d-flex align-center gap-2 flex-wrap">
+        <span class="noc-tag font-mono" title="Chế độ thực thi chặn mạng đang cấu hình">
+            NAC: @GetActiveNacSummary()
+        </span>
         @if (!string.IsNullOrWhiteSpace(_allowedSubnets))
         {
             <span class="noc-tag font-mono">@_allowedSubnets</span>
@@ -30,32 +41,40 @@
     </div>
 </div>
 
-<!-- 3 Compact Summary Cards -->
+<!-- 4 Compact Summary Cards -->
 <MudGrid Spacing="3" Class="mb-6">
     @{
         var pendingCnt = _items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Pending);
+        var activeBlockedCnt = _blockedDevices.Count(x => x.IsActive);
     }
-    <MudItem xs="4">
+    <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
             <div class="noc-label">Chờ QTM duyệt</div>
             <div class="noc-kpi-value mt-2" style="@(pendingCnt > 0 ? "color:var(--noc-warning-text);" : "")">@pendingCnt</div>
         </MudPaper>
     </MudItem>
-    <MudItem xs="4">
+    <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
             <div class="noc-label">Đã duyệt vào sơ đồ</div>
             <div class="noc-kpi-value mt-2">@_items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Approved)</div>
         </MudPaper>
     </MudItem>
-    <MudItem xs="4">
+    <MudItem xs="6" md="3">
         <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
             <div class="noc-label">Đã bỏ qua</div>
             <div class="noc-kpi-value mt-2">@_items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Ignored)</div>
         </MudPaper>
     </MudItem>
+    <MudItem xs="6" md="3">
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-label">Đang chặn mạng (NAC)</div>
+            <div class="noc-kpi-value mt-2" style="@(activeBlockedCnt > 0 ? "color:var(--noc-critical-text);" : "")">@activeBlockedCnt</div>
+        </MudPaper>
+    </MudItem>
 </MudGrid>
 
-<MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+<!-- Discovery Queue -->
+<MudPaper Elevation="0" Class="noc-card mb-6" Style="overflow:hidden;">
     <div class="px-5 py-4" style="border-bottom:1px solid var(--noc-border);">
         <div class="noc-section-title">Hàng đợi thiết bị phát hiện</div>
     </div>
@@ -68,33 +87,155 @@
             <MudTh>Gợi ý nút cha</MudTh>
             <MudTh>Chi tiết</MudTh>
             <MudTh>Trạng thái</MudTh>
-            <MudTh Style="text-align:right;">Phê duyệt</MudTh>
+            <MudTh Style="text-align:right;">Phê duyệt / Chặn mạng</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd Class="tabular-nums"><strong>@context.IpAddress</strong></MudTd>
-            <MudTd Class="tabular-nums">@(context.MacAddress ?? "—")</MudTd>
+            <MudTd Class="tabular-nums font-mono" Style="font-size:12px;">@(context.MacAddress ?? "—")</MudTd>
             <MudTd>@(context.Hostname ?? "—")</MudTd>
             <MudTd><MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">@context.DiscoverySource</MudChip></MudTd>
-            <MudTd>@(context.ParentDevice is not null ? $"{context.ParentDevice.AssetCode} ({context.ParentPort})" : "—")</MudTd>
+            <MudTd>@(context.ParentDevice is not null ? $"{context.ParentDevice.AssetCode} ({context.ParentPort ?? "?"})" : "—")</MudTd>
             <MudTd>@context.Details</MudTd>
             <MudTd>
-                <MudChip T="string" Size="Size.Small" Color="@(context.ReviewStatus == DiscoveryReviewStatus.Pending ? Color.Warning : context.ReviewStatus == DiscoveryReviewStatus.Approved ? Color.Success : Color.Default)">
-                    @context.ReviewStatus
-                </MudChip>
+                @if (context.ReviewStatus == DiscoveryReviewStatus.Blocked)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled">Đã từ chối &amp; Chặn mạng</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="@(context.ReviewStatus == DiscoveryReviewStatus.Pending ? Color.Warning : context.ReviewStatus == DiscoveryReviewStatus.Approved ? Color.Success : Color.Default)">
+                        @GetReviewStatusLabel(context.ReviewStatus)
+                    </MudChip>
+                }
             </MudTd>
-            <MudTd Style="text-align:right;">
+            <MudTd Style="text-align:right;white-space:nowrap;">
                 @if (context.ReviewStatus == DiscoveryReviewStatus.Pending)
                 {
-                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Class="mr-1"
-                               OnClick="@(() => OpenApproveDialogAsync(context))">Duyệt vào Sơ đồ</MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default"
-                               OnClick="@(() => IgnoreAsync(context.Id))">Bỏ qua</MudButton>
+                    <div class="d-inline-flex align-center gap-1 flex-wrap justify-end">
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success"
+                                   OnClick="@(() => OpenApproveDialogAsync(context))">Duyệt vào Sơ đồ</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Error"
+                                   StartIcon="@Icons.Material.Outlined.Block"
+                                   OnClick="@(() => OpenRejectBlockDialog(context))">Từ chối &amp; Chặn mạng</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default"
+                                   OnClick="@(() => IgnoreAsync(context.Id))">Bỏ qua</MudButton>
+                    </div>
+                }
+                else if (context.ReviewStatus == DiscoveryReviewStatus.Approved)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                               StartIcon="@Icons.Material.Outlined.Undo"
+                               OnClick="@(() => OpenRevokeDialog(context))">Hoàn tác duyệt</MudButton>
+                }
+                else if (context.ReviewStatus == DiscoveryReviewStatus.Ignored)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
+                               StartIcon="@Icons.Material.Outlined.Block"
+                               OnClick="@(() => OpenRejectBlockDialog(context))">Chặn mạng</MudButton>
                 }
             </MudTd>
         </RowTemplate>
+        <NoRecordsContent>
+            <div class="pa-5 noc-meta">Chưa có thiết bị mới nào được phát hiện. Nhấn <strong>Quét dải subnet</strong> để bắt đầu.</div>
+        </NoRecordsContent>
     </MudTable>
 </MudPaper>
 
+<!-- NAC Blocked Devices Quarantine List -->
+<MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+    <div class="px-5 py-4 d-flex flex-wrap justify-space-between align-center gap-2" style="border-bottom:1px solid var(--noc-border);">
+        <div>
+            <div class="noc-section-title">Danh sách thiết bị bị chặn mạng (NAC Quarantine)</div>
+            <div class="noc-meta mt-1">Các thiết bị bị từ chối duyệt sẽ bị chặn đăng ký Agent (HTTP 403), cách ly khỏi Discovery và thực thi chặn trên Switch / Router / Firewall đã cấu hình.</div>
+        </div>
+        <MudSwitch T="bool" @bind-Value="_showReleasedBlocked" Color="Color.Primary" Label="Hiện cả lịch sử đã gỡ chặn" />
+    </div>
+    @{
+        var visibleBlocked = _showReleasedBlocked ? _blockedDevices : _blockedDevices.Where(b => b.IsActive).ToList();
+    }
+    <MudTable Items="visibleBlocked" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Địa chỉ IP</MudTh>
+            <MudTh>MAC / Hostname</MudTh>
+            <MudTh>Switch / Cổng</MudTh>
+            <MudTh>Lý do &amp; Kết quả thực thi</MudTh>
+            <MudTh>Thử kết nối lại</MudTh>
+            <MudTh>Trạng thái NAC</MudTh>
+            <MudTh Style="text-align:right;">Thao tác</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd Class="tabular-nums">
+                <strong>@context.IpAddress</strong>
+                <div class="noc-meta font-mono">@context.BlockedUtc.ToLocalTime().ToString("HH:mm dd/MM") · @context.BlockedBy</div>
+            </MudTd>
+            <MudTd>
+                <div class="font-mono" style="font-size:12px;">@(context.MacAddress ?? "—")</div>
+                <div class="noc-meta">@(context.Hostname ?? "—")</div>
+            </MudTd>
+            <MudTd>
+                @if (context.SwitchDevice is not null || !string.IsNullOrWhiteSpace(context.SwitchPort))
+                {
+                    <div>@(context.SwitchDevice?.AssetCode ?? "Switch") · <span class="font-mono">@(context.SwitchPort ?? (context.SwitchIfIndex.HasValue ? $"if#{context.SwitchIfIndex}" : "—"))</span></div>
+                }
+                else
+                {
+                    <span class="noc-meta">—</span>
+                }
+            </MudTd>
+            <MudTd>
+                <div style="font-weight:500;">@context.Reason</div>
+                @if (!string.IsNullOrWhiteSpace(context.EnforcementMessage))
+                {
+                    <div class="noc-meta mt-1">@context.EnforcementMessage</div>
+                }
+            </MudTd>
+            <MudTd Class="tabular-nums">
+                @if (context.AttemptCount > 0)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined">@context.AttemptCount lần</MudChip>
+                    if (context.LastAttemptUtc.HasValue)
+                    {
+                        <div class="noc-meta font-mono">@context.LastAttemptUtc.Value.ToLocalTime().ToString("HH:mm:ss dd/MM")</div>
+                    }
+                }
+                else
+                {
+                    <span class="noc-meta">0</span>
+                }
+            </MudTd>
+            <MudTd>
+                <MudChip T="string" Size="Size.Small" Color="@GetEnforcementColor(context.EnforcementStatus)" Variant="Variant.Filled">
+                    @GetEnforcementStatusLabel(context.EnforcementStatus)
+                </MudChip>
+                <div class="noc-meta font-mono mt-1">@context.EnforcementMode</div>
+            </MudTd>
+            <MudTd Style="text-align:right;white-space:nowrap;">
+                <div class="d-inline-flex align-center gap-1 flex-wrap justify-end">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                               StartIcon="@Icons.Material.Outlined.Terminal"
+                               OnClick="@(() => OpenCliDialog(context))">Lệnh CLI</MudButton>
+                    @if (context.IsActive && context.EnforcementStatus is NacEnforcementStatus.Failed or NacEnforcementStatus.PolicyOnly or NacEnforcementStatus.Pending)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                   Disabled="_busyBlockId == context.Id"
+                                   OnClick="@(() => RetryBlockAsync(context.Id))">Thử chặn lại</MudButton>
+                    }
+                    @if (context.IsActive)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
+                                   Disabled="_busyBlockId == context.Id"
+                                   OnClick="@(() => OpenUnblockDialog(context))">Gỡ chặn</MudButton>
+                    }
+                </div>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="pa-5 noc-meta">Hiện chưa có thiết bị nào bị chặn mạng trong danh sách NAC.</div>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+<!-- Dialog: Approve -->
 <MudDialog @bind-Visible="_showApproveDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6">Phê duyệt thiết bị vào danh mục &amp; sơ đồ mạng</MudText></TitleContent>
     <DialogContent>
@@ -147,13 +288,145 @@
     </DialogActions>
 </MudDialog>
 
+<!-- Dialog: Revoke Approval (Undo) -->
+<MudDialog @bind-Visible="_showRevokeDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Color="Color.Warning">Hoàn tác phê duyệt thiết bị vào mạng</MudText></TitleContent>
+    <DialogContent>
+        @if (_revokeTarget is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                Hoàn tác duyệt cho thiết bị <strong>@_revokeTarget.IpAddress</strong>
+                @(!string.IsNullOrWhiteSpace(_revokeTarget.MacAddress) ? $" (MAC: {_revokeTarget.MacAddress})" : "")?
+                Hệ thống sẽ gỡ thiết bị &amp; liên kết khỏi sơ đồ mạng (hoặc chuyển sang <em>Thanh lý</em> và thu hồi khóa Agent nếu đã có phiếu sự cố) rồi đưa mục này về lại trạng thái <strong>Chờ duyệt</strong>.
+            </MudAlert>
+            <MudCheckBox T="bool" @bind-Value="_revokeAndBlock" Color="Color.Error"
+                         Label="Đồng thời chặn kết nối mạng (NAC) ngay sau khi hoàn tác" />
+            @if (_revokeAndBlock)
+            {
+                <MudTextField @bind-Value="_revokeBlockReason" Label="Lý do chặn mạng (NAC)" Lines="2" Class="mt-2"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showRevokeDialog = false)" Disabled="_submittingRevoke">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="@(_revokeAndBlock ? Color.Error : Color.Warning)"
+                   Disabled="_submittingRevoke" StartIcon="@(_revokeAndBlock ? Icons.Material.Outlined.Block : Icons.Material.Outlined.Undo)"
+                   OnClick="ConfirmRevokeApprovalAsync">
+            @(_submittingRevoke ? "Đang hoàn tác..." : (_revokeAndBlock ? "Hoàn tác & Chặn mạng" : "Xác nhận hoàn tác duyệt"))
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Reject & Block Network (NAC) -->
+<MudDialog @bind-Visible="_showRejectDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Color="Color.Error">Xác nhận Từ chối duyệt &amp; Chặn mạng (NAC)</MudText></TitleContent>
+    <DialogContent>
+        @if (_rejectTarget is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">
+                Thiết bị <strong>@_rejectTarget.IpAddress</strong>
+                @(!string.IsNullOrWhiteSpace(_rejectTarget.MacAddress) ? $" (MAC: {_rejectTarget.MacAddress})" : "")
+                sẽ bị từ chối duyệt và <strong>chặn kết nối mạng</strong> theo cơ chế: <strong>@GetActiveNacSummary()</strong>.
+            </MudAlert>
+            @if (_rejectTarget.ParentDevice is not null || !string.IsNullOrWhiteSpace(_rejectTarget.ParentPort))
+            {
+                <div class="noc-meta mb-2">
+                    Switch cha phát hiện: <strong>@(_rejectTarget.ParentDevice?.AssetCode ?? "—")</strong> · Cổng: <span class="font-mono">@(_rejectTarget.ParentPort ?? "Chưa xác định")</span>
+                    (hệ thống tự động từ chối tắt nếu cổng là Trunk/Uplink có nhiều MAC).
+                </div>
+            }
+            <MudTextField @bind-Value="_rejectReason" Label="Lý do từ chối & chặn mạng" Lines="2"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showRejectDialog = false)" Disabled="_submittingReject">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_submittingReject"
+                   StartIcon="@Icons.Material.Outlined.Block" OnClick="ConfirmRejectAndBlockAsync">
+            @(_submittingReject ? "Đang chặn mạng..." : "Xác nhận Từ chối & Chặn mạng")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Unblock Device -->
+<MudDialog @bind-Visible="_showUnblockDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Gỡ chặn mạng thiết bị (NAC)</MudText></TitleContent>
+    <DialogContent>
+        @if (_unblockTarget is not null)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">
+                Gỡ chặn truy cập mạng cho thiết bị <strong>@_unblockTarget.IpAddress</strong>
+                @(!string.IsNullOrWhiteSpace(_unblockTarget.MacAddress) ? $" ({_unblockTarget.MacAddress})" : "")?
+                Hệ thống sẽ tự động mở lại cổng Switch / xóa luật chặn Router/Firewall (nếu đã thực thi) và đưa thiết bị trở lại trạng thái có thể duyệt lại.
+            </MudText>
+            @if (_unblockTarget.EnforcementStatus == NacEnforcementStatus.ReleaseFailed)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+                    Lần gỡ chặn phần cứng trước đã thất bại: @_unblockTarget.EnforcementMessage
+                </MudAlert>
+                <MudCheckBox T="bool" @bind-Value="_forceReleasePolicy" Color="Color.Warning"
+                             Label="Chỉ gỡ trên hệ thống SmartCampus (tôi đã mở lại cổng/rule thủ công trên thiết bị mạng)" />
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showUnblockDialog = false)" Disabled="_busyBlockId.HasValue">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="_busyBlockId.HasValue" OnClick="ConfirmUnblockAsync">
+            Xác nhận gỡ chặn
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: CLI Block Suggestions -->
+<MudDialog @bind-Visible="_showCliDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Lệnh CLI chặn mạng trực tiếp trên thiết bị mạng</MudText></TitleContent>
+    <DialogContent>
+        @if (_cliSuggestions is not null)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                @_cliSuggestions.Summary — Sao chép lệnh phù hợp nếu router/switch chưa bật SNMP Write hoặc REST API.
+            </MudAlert>
+            <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-3">
+                <MudTabPanel Text="Cisco Switch / IOS">
+                    <pre class="pa-3 font-mono" style="background:var(--noc-surface-elevated);border:1px solid var(--noc-border);border-radius:8px;overflow:auto;font-size:12px;">@_cliSuggestions.CiscoIos</pre>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-2 noc-outline-btn" StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="@(() => CopyTextAsync(_cliSuggestions.CiscoIos, "Cisco IOS"))">Sao chép lệnh Cisco</MudButton>
+                </MudTabPanel>
+                <MudTabPanel Text="MikroTik RouterOS">
+                    <pre class="pa-3 font-mono" style="background:var(--noc-surface-elevated);border:1px solid var(--noc-border);border-radius:8px;overflow:auto;font-size:12px;">@_cliSuggestions.MikroTik</pre>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-2 noc-outline-btn" StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="@(() => CopyTextAsync(_cliSuggestions.MikroTik, "MikroTik"))">Sao chép lệnh MikroTik</MudButton>
+                </MudTabPanel>
+                <MudTabPanel Text="OpenWrt / Linux">
+                    <pre class="pa-3 font-mono" style="background:var(--noc-surface-elevated);border:1px solid var(--noc-border);border-radius:8px;overflow:auto;font-size:12px;">@_cliSuggestions.OpenWrt</pre>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-2 noc-outline-btn" StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="@(() => CopyTextAsync(_cliSuggestions.OpenWrt, "OpenWrt"))">Sao chép lệnh OpenWrt</MudButton>
+                </MudTabPanel>
+                <MudTabPanel Text="Windows Firewall">
+                    <pre class="pa-3 font-mono" style="background:var(--noc-surface-elevated);border:1px solid var(--noc-border);border-radius:8px;overflow:auto;font-size:12px;">@_cliSuggestions.WindowsFirewall</pre>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-2 noc-outline-btn" StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="@(() => CopyTextAsync(_cliSuggestions.WindowsFirewall, "Windows Firewall"))">Sao chép lệnh Windows</MudButton>
+                </MudTabPanel>
+            </MudTabs>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showCliDialog = false)">Đóng</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private List<PendingDiscovery> _items = [];
+    private List<BlockedDevice> _blockedDevices = [];
     private List<Location> _locations = [];
     private List<Device> _existingDevices = [];
     private List<MonitoringTemplate> _templates = [];
+    private NacConfig _nacConfig = new();
+    private bool _labMode;
     private string _allowedSubnets = "";
+    private string? _operatorClientIp;
     private bool _scanning;
+    private bool _showReleasedBlocked;
+    private volatile bool _disposed;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private int _refreshPending;
 
     private bool _showApproveDialog;
     private PendingDiscovery? _selectedPending;
@@ -164,16 +437,144 @@
     private MonitoringMode _approveMode = MonitoringMode.PingOnly;
     private int? _approveParentId;
 
+    private bool _showRejectDialog;
+    private PendingDiscovery? _rejectTarget;
+    private string _rejectReason = "Thiết bị trái phép — từ chối duyệt kết nối mạng";
+    private bool _submittingReject;
+
+    private bool _showRevokeDialog;
+    private PendingDiscovery? _revokeTarget;
+    private bool _revokeAndBlock;
+    private string _revokeBlockReason = "Hoàn tác phê duyệt — chặn truy cập mạng (NAC)";
+    private bool _submittingRevoke;
+
+    private bool _showUnblockDialog;
+    private BlockedDevice? _unblockTarget;
+    private bool _forceReleasePolicy;
+    private int? _busyBlockId;
+
+    private bool _showCliDialog;
+    private NacCliSuggestions? _cliSuggestions;
+
     protected override async Task OnInitializedAsync()
     {
+        _operatorClientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
         _locations = await LocationSvc.GetAllAsync();
         _existingDevices = await DeviceSvc.GetDevicesAsync();
         _templates = await OpsSvc.GetTemplatesAsync();
         _allowedSubnets = await OpsSvc.GetSettingAsync(SettingKeys.AllowedSubnets, "10.10.1.0/24");
+        _labMode = await SimController.IsEnabledAsync();
+        _nacConfig = await NacSvc.GetConfigAsync();
         await LoadAsync();
+        EventBus.OnEvent += OnMonitoringEvent;
     }
 
-    private async Task LoadAsync() => _items = await TopologySvc.GetPendingDiscoveriesAsync();
+    private void OnMonitoringEvent(MonitoringUpdateEvent evt)
+    {
+        if (_disposed || (evt.EventType != "Discovery" && evt.EventType != "Nac")) return;
+        _ = SafeInvokeAsync(RunCoalescedRefreshAsync);
+    }
+
+    private async Task RunCoalescedRefreshAsync()
+    {
+        if (_disposed) return;
+        bool entered = false;
+        try
+        {
+            entered = await _refreshGate.WaitAsync(0);
+            if (!entered)
+            {
+                Interlocked.Exchange(ref _refreshPending, 1);
+                return;
+            }
+
+            do
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                if (_disposed) return;
+                await LoadAsync();
+                if (!_disposed) StateHasChanged();
+            }
+            while (!_disposed && Interlocked.Exchange(ref _refreshPending, 0) == 1);
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore transient refresh errors */ }
+        finally
+        {
+            if (entered)
+            {
+                try { _refreshGate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private async Task SafeInvokeAsync(Func<Task> action)
+    {
+        if (_disposed) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await action();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore circuit teardown */ }
+    }
+
+    private async Task LoadAsync()
+    {
+        _items = await TopologySvc.GetPendingDiscoveriesAsync();
+        _blockedDevices = await NacSvc.GetBlockedDevicesAsync(activeOnly: false);
+    }
+
+    private string GetActiveNacSummary()
+    {
+        if (_labMode) return "Lab Mode (Cô lập mô phỏng)";
+        return _nacConfig.Mode switch
+        {
+            NacEnforcementMode.PolicyOnly => "Chính sách + CLI",
+            NacEnforcementMode.SnmpSwitchPortShutdown => "SNMP Switch Port Shutdown",
+            NacEnforcementMode.MikroTikRestApi => "MikroTik REST API",
+            NacEnforcementMode.GenericWebhook => "NAC Webhook",
+            NacEnforcementMode.LocalWindowsFirewall => "Windows Firewall",
+            _ => "Tự động (SNMP → Router → Firewall)"
+        };
+    }
+
+    private static string GetReviewStatusLabel(DiscoveryReviewStatus st) => st switch
+    {
+        DiscoveryReviewStatus.Pending => "Chờ duyệt",
+        DiscoveryReviewStatus.Approved => "Đã duyệt",
+        DiscoveryReviewStatus.Ignored => "Đã bỏ qua",
+        DiscoveryReviewStatus.Blocked => "Đã chặn mạng",
+        _ => st.ToString()
+    };
+
+    private static string GetEnforcementStatusLabel(NacEnforcementStatus st) => st switch
+    {
+        NacEnforcementStatus.Enforced => "Đã chặn mạng thật",
+        NacEnforcementStatus.Simulated => "Đã cô lập (Lab)",
+        NacEnforcementStatus.PolicyOnly => "Chặn chính sách + CLI",
+        NacEnforcementStatus.Failed => "Lỗi phần cứng (đã chặn NAC)",
+        NacEnforcementStatus.Released => "Đã gỡ chặn",
+        NacEnforcementStatus.ReleaseFailed => "Gỡ phần cứng thất bại",
+        _ => "Đang xử lý"
+    };
+
+    private static Color GetEnforcementColor(NacEnforcementStatus st) => st switch
+    {
+        NacEnforcementStatus.Enforced => Color.Error,
+        NacEnforcementStatus.Simulated => Color.Error,
+        NacEnforcementStatus.PolicyOnly => Color.Warning,
+        NacEnforcementStatus.Failed => Color.Warning,
+        NacEnforcementStatus.ReleaseFailed => Color.Warning,
+        NacEnforcementStatus.Released => Color.Success,
+        _ => Color.Default
+    };
 
     private async Task RunScanNowAsync()
     {
@@ -185,6 +586,10 @@
             Snackbar.Add($"Quét xong {res.SubnetsScanned} subnet: phát hiện mới {res.NewPendingCount}, cập nhật {res.UpdatedPendingCount}.", Severity.Success);
             await LoadAsync();
         }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi quét dải subnet: {ex.Message}", Severity.Error);
+        }
         finally
         {
             _scanning = false;
@@ -193,9 +598,14 @@
 
     private async Task OpenApproveDialogAsync(PendingDiscovery item)
     {
+        if (_locations.Count == 0)
+        {
+            Snackbar.Add("Chưa có vị trí nào — hãy tạo vị trí trên trang Danh mục thiết bị trước.", Severity.Warning);
+            return;
+        }
         _selectedPending = item;
         _approveType = item.DetectedDeviceType;
-        _approveLocationId = _locations.LastOrDefault()?.Id ?? 0;
+        _approveLocationId = _locations.Last().Id;
         _approveName = string.IsNullOrWhiteSpace(item.Hostname) ? $"Thiết bị {item.IpAddress}" : item.Hostname;
         _approveMode = MonitoringMode.PingOnly;
         _approveParentId = item.ParentDeviceId;
@@ -218,30 +628,234 @@
     private async Task ConfirmApproveAsync()
     {
         if (_selectedPending is null) return;
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        var (ok, err, created) = await TopologySvc.ApproveDiscoveryAsync(
-            _selectedPending.Id, _approveAssetCode, _approveName, _approveType, _approveLocationId,
-            _approveMode, _templates.FirstOrDefault()?.Id, _approveParentId,
-            user.Identity?.Name ?? "qtm", user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
-
-        if (!ok)
+        if (string.IsNullOrWhiteSpace(_approveAssetCode) || string.IsNullOrWhiteSpace(_approveName) || _approveLocationId <= 0)
         {
-            Snackbar.Add(err ?? "Duyệt thất bại.", Severity.Error);
+            Snackbar.Add("Vui lòng nhập đầy đủ Mã thiết bị, Tên thiết bị và Vị trí.", Severity.Warning);
             return;
         }
-        _showApproveDialog = false;
-        Snackbar.Add($"Đã duyệt thành thiết bị chính thức {created?.AssetCode} trên sơ đồ mạng.", Severity.Success);
-        _existingDevices = await DeviceSvc.GetDevicesAsync();
-        await LoadAsync();
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var (ok, err, created) = await TopologySvc.ApproveDiscoveryAsync(
+                _selectedPending.Id, _approveAssetCode, _approveName, _approveType, _approveLocationId,
+                _approveMode, _templates.FirstOrDefault()?.Id, _approveParentId,
+                user.Identity?.Name ?? "qtm", user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
+
+            if (!ok)
+            {
+                Snackbar.Add(err ?? "Duyệt thất bại.", Severity.Error);
+                return;
+            }
+            _showApproveDialog = false;
+            Snackbar.Add($"Đã duyệt thành thiết bị chính thức {created?.AssetCode} trên sơ đồ mạng.", Severity.Success);
+            _existingDevices = await DeviceSvc.GetDevicesAsync();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi phê duyệt thiết bị: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void OpenRevokeDialog(PendingDiscovery item)
+    {
+        _revokeTarget = item;
+        _revokeAndBlock = false;
+        _revokeBlockReason = "Hoàn tác phê duyệt — chặn truy cập mạng (NAC)";
+        _showRevokeDialog = true;
+    }
+
+    private async Task ConfirmRevokeApprovalAsync()
+    {
+        if (_revokeTarget is null) return;
+        _submittingRevoke = true;
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var actor = user.Identity?.Name ?? "qtm";
+            var role = user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM;
+
+            var (ok, err, decommissioned, blocked) = await TopologySvc.RevokeApprovalAsync(
+                _revokeTarget.Id, _revokeAndBlock, _revokeBlockReason, actor, role, _operatorClientIp);
+
+            if (!ok)
+            {
+                Snackbar.Add(err ?? "Không thể hoàn tác phê duyệt thiết bị này.", Severity.Error);
+                return;
+            }
+
+            _showRevokeDialog = false;
+            var msg = _revokeAndBlock && blocked is not null
+                ? $"Đã hoàn tác duyệt và chặn mạng {blocked.IpAddress}: {blocked.EnforcementMessage}"
+                : $"Đã hoàn tác duyệt {_revokeTarget.IpAddress} (đưa về Chờ duyệt{(decommissioned ? "; chuyển thiết bị cũ sang Thanh lý để giữ lịch sử sự cố" : " & gỡ khỏi sơ đồ")}).";
+            var sev = _revokeAndBlock && blocked is not null && blocked.EnforcementStatus is not (NacEnforcementStatus.Enforced or NacEnforcementStatus.Simulated)
+                ? Severity.Warning
+                : Severity.Success;
+
+            Snackbar.Add(msg, sev);
+            _existingDevices = await DeviceSvc.GetDevicesAsync();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi hoàn tác phê duyệt: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _submittingRevoke = false;
+        }
+    }
+
+    private void OpenRejectBlockDialog(PendingDiscovery item)
+    {
+        _rejectTarget = item;
+        _rejectReason = "Thiết bị trái phép — từ chối duyệt kết nối mạng";
+        _showRejectDialog = true;
+    }
+
+    private async Task ConfirmRejectAndBlockAsync()
+    {
+        if (_rejectTarget is null) return;
+        _submittingReject = true;
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var actor = user.Identity?.Name ?? "qtm";
+            var role = user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM;
+
+            var (ok, err, blocked) = await NacSvc.RejectAndBlockDiscoveryAsync(
+                _rejectTarget.Id, _rejectReason, actor, role, _operatorClientIp);
+
+            if (!ok || blocked is null)
+            {
+                Snackbar.Add(err ?? "Không thể chặn mạng thiết bị này.", Severity.Error);
+                return;
+            }
+
+            _showRejectDialog = false;
+            var sev = blocked.EnforcementStatus is NacEnforcementStatus.Enforced or NacEnforcementStatus.Simulated
+                ? Severity.Success
+                : Severity.Warning;
+            Snackbar.Add($"Đã từ chối & chặn mạng {blocked.IpAddress}: {blocked.EnforcementMessage}", sev);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi thực thi chặn mạng: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _submittingReject = false;
+        }
+    }
+
+    private async Task RetryBlockAsync(int blockedId)
+    {
+        _busyBlockId = blockedId;
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var (ok, err, blocked) = await NacSvc.RetryEnforcementAsync(
+                blockedId, user.Identity?.Name ?? "qtm",
+                user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
+
+            Snackbar.Add(ok
+                ? $"Đã thực thi chặn mạng thành công cho {blocked?.IpAddress}: {blocked?.EnforcementMessage}"
+                : (err ?? "Thử chặn lại chưa thành công."), ok ? Severity.Success : Severity.Warning);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi thử chặn lại: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busyBlockId = null;
+        }
+    }
+
+    private void OpenUnblockDialog(BlockedDevice item)
+    {
+        _unblockTarget = item;
+        _forceReleasePolicy = false;
+        _showUnblockDialog = true;
+    }
+
+    private async Task ConfirmUnblockAsync()
+    {
+        if (_unblockTarget is null) return;
+        _busyBlockId = _unblockTarget.Id;
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var (ok, err, _) = await NacSvc.UnblockDeviceAsync(
+                _unblockTarget.Id,
+                user.Identity?.Name ?? "qtm",
+                user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM,
+                _forceReleasePolicy);
+
+            if (!ok)
+            {
+                Snackbar.Add(err ?? "Gỡ chặn thất bại.", Severity.Error);
+                await LoadAsync();
+                _unblockTarget = _blockedDevices.FirstOrDefault(b => b.Id == _unblockTarget.Id);
+                return;
+            }
+
+            _showUnblockDialog = false;
+            Snackbar.Add($"Đã gỡ chặn mạng cho {_unblockTarget.IpAddress}.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi gỡ chặn: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busyBlockId = null;
+        }
+    }
+
+    private void OpenCliDialog(BlockedDevice item)
+    {
+        _cliSuggestions = NacSafetyGuard.BuildCliSuggestions(item.IpAddress, item.MacAddress, item.SwitchPort);
+        _showCliDialog = true;
+    }
+
+    private async Task CopyTextAsync(string text, string label)
+    {
+        try
+        {
+            var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", text);
+            Snackbar.Add(ok ? $"Đã sao chép lệnh {label}." : "Trình duyệt không hỗ trợ sao chép tự động — vui lòng bôi đen thủ công.",
+                ok ? Severity.Success : Severity.Warning);
+        }
+        catch
+        {
+            Snackbar.Add("Không thể sao chép vào clipboard.", Severity.Warning);
+        }
     }
 
     private async Task IgnoreAsync(int id)
     {
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        await TopologySvc.IgnoreDiscoveryAsync(id, user.Identity?.Name ?? "qtm",
-            user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
-        Snackbar.Add("Đã bỏ qua mục phát hiện.", Severity.Info);
-        await LoadAsync();
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            await TopologySvc.IgnoreDiscoveryAsync(id, user.Identity?.Name ?? "qtm",
+                user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM);
+            Snackbar.Add("Đã bỏ qua mục phát hiện (không chặn mạng).", Severity.Info);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi cập nhật trạng thái: {ex.Message}", Severity.Error);
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        EventBus.OnEvent -= OnMonitoringEvent;
+        _refreshGate.Dispose();
     }
 }
-

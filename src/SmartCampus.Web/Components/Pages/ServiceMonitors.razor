@@ -1,0 +1,483 @@
+@page "/service-monitors"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@implements IDisposable
+@inject ServiceMonitorService SvcMonitor
+@inject ServiceProbeCollectorService ProbeCollector
+@inject ISimulationController SimController
+@inject IMonitoringEventBus EventBus
+@inject UiThemeState ThemeState
+@inject AuthenticationStateProvider AuthState
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Giám sát DNS &amp; Web Đào tạo — Smart Campus Monitor</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
+    <div>
+        <h1 class="noc-page-title ma-0">Giám sát DNS, HTTP/HTTPS &amp; Website Đào tạo</h1>
+        <div class="noc-meta mt-1">
+            Kiểm tra liên tục độ phản hồi, mã HTTP, chứng chỉ SSL và phân giải DNS các dịch vụ trọng yếu của Học viện
+        </div>
+    </div>
+    <div class="d-flex align-center gap-2 flex-wrap">
+        <AuthorizeView Policy="@AppPolicies.Operator">
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                       StartIcon="@Icons.Material.Outlined.PlayArrow" Disabled="_checkingAll" OnClick="RunAllChecksAsync">
+                @(_checkingAll ? "Đang kiểm tra..." : "Kiểm tra tất cả")
+            </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                       StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenAddDialog">
+                Thêm dịch vụ giám sát
+            </MudButton>
+        </AuthorizeView>
+        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="noc-outline-btn"
+                       OnClick="LoadDataAsync" aria-label="Làm mới danh sách dịch vụ" />
+    </div>
+</div>
+
+<!-- KPI Summary Strip -->
+<MudGrid Spacing="3" Class="mb-6">
+    <MudItem xs="6" sm="3">
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-label">Tổng mục giám sát</div>
+            <div class="noc-kpi-value my-2">@_targets.Count</div>
+            <div class="noc-meta">Đang bật: @_targets.Count(t => t.IsEnabled)</div>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="6" sm="3">
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-label">Hoạt động ổn định</div>
+            <div class="noc-kpi-value my-2" style="color:var(--noc-online-text);">@_targets.Count(t => t.LastStatus == OperationalStatus.Online)</div>
+            <div class="noc-meta">Phản hồi đúng chuẩn</div>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="6" sm="3">
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-label">Cảnh báo / Lỗi</div>
+            <div class="noc-kpi-value my-2" style="@(_problemCount > 0 ? "color:var(--noc-critical-text);" : "")">@_problemCount</div>
+            <div class="noc-meta">Chậm, lỗi HTTP hoặc DNS</div>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="6" sm="3">
+        <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+            <div class="noc-label">Uptime 24h trung bình</div>
+            <div class="noc-kpi-value my-2 font-mono">@(_avgUptime24h.HasValue ? $"{_avgUptime24h.Value:0.##}%" : "—")</div>
+            <div class="noc-meta">@(_isLabMode ? "Chế độ Lab (Mô phỏng)" : "Đo thực tế Live")</div>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<!-- Filter Toolbar -->
+<MudPaper Elevation="0" Class="pa-4 noc-card mb-4">
+    <MudGrid Spacing="2" Class="align-center">
+        <MudItem xs="12" sm="5">
+            <MudTextField @bind-Value="_search" Placeholder="Tìm tên dịch vụ, URL hoặc tên miền DNS..."
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Outlined.Search" Immediate="true" />
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudSelect T="ServiceCheckType?" @bind-Value="_filterType" Label="Loại kiểm tra"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                <MudSelectItem T="ServiceCheckType?" Value="ServiceCheckType.Dns">DNS Resolution</MudSelectItem>
+                <MudSelectItem T="ServiceCheckType?" Value="ServiceCheckType.Http">HTTP</MudSelectItem>
+                <MudSelectItem T="ServiceCheckType?" Value="ServiceCheckType.Https">HTTPS + SSL</MudSelectItem>
+                <MudSelectItem T="ServiceCheckType?" Value="ServiceCheckType.TrainingPortal">Website Đào tạo</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="4" Class="d-flex justify-end">
+            <span class="noc-meta">Hiển thị @FilteredTargets.Count() / @_targets.Count dịch vụ</span>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+<!-- Targets Table -->
+<MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+    <MudTable Items="@FilteredTargets" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Trạng thái</MudTh>
+            <MudTh>Dịch vụ / Địa chỉ</MudTh>
+            <MudTh>Loại</MudTh>
+            <MudTh>Phản hồi</MudTh>
+            <MudTh>Kết quả / SSL</MudTh>
+            <MudTh>Uptime 24h</MudTh>
+            <MudTh>Kiểm tra lúc</MudTh>
+            <MudTh Style="text-align:right;">Thao tác</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Trạng thái">
+                <span class="@GetStatusPillClass(context.LastStatus)">@FormatStatus(context.LastStatus)</span>
+            </MudTd>
+            <MudTd DataLabel="Dịch vụ">
+                <div style="font-weight:600;color:var(--noc-text-primary);">@context.Name</div>
+                <div class="noc-meta font-mono" style="font-size:12px;">@context.TargetHostOrUrl</div>
+                @if (!string.IsNullOrWhiteSpace(context.LastErrorMessage))
+                {
+                    <div style="font-size:12px;color:var(--noc-critical-text);">@context.LastErrorMessage</div>
+                }
+            </MudTd>
+            <MudTd DataLabel="Loại">
+                <span class="noc-tag font-mono">@FormatCheckType(context.CheckType)</span>
+                <div class="noc-meta" style="font-size:11px;">@context.Category</div>
+            </MudTd>
+            <MudTd DataLabel="Phản hồi">
+                <span class="font-mono" style="font-weight:600;">
+                    @(context.LastLatencyMs.HasValue ? $"{context.LastLatencyMs.Value:0.#} ms" : "—")
+                </span>
+            </MudTd>
+            <MudTd DataLabel="Kết quả / SSL">
+                @if (context.CheckType == ServiceCheckType.Dns)
+                {
+                    <span class="font-mono">@(context.LastResolvedIp ?? "—")</span>
+                }
+                else
+                {
+                    <span class="font-mono">HTTP @(context.LastStatusCode?.ToString() ?? "—")</span>
+                    @if (context.SslDaysRemaining.HasValue)
+                    {
+                        <div class="noc-meta font-mono" style="font-size:11px;">SSL còn @context.SslDaysRemaining ngày</div>
+                    }
+                }
+            </MudTd>
+            <MudTd DataLabel="Uptime 24h">
+                <span class="font-mono" style="font-weight:600;color:@(context.Uptime24hPercent >= 99 ? "var(--noc-online-text)" : context.Uptime24hPercent >= 95 ? "var(--noc-warning-text)" : "var(--noc-critical-text)");">
+                    @(context.Uptime24hPercent.HasValue ? $"{context.Uptime24hPercent.Value:0.##}%" : "—")
+                </span>
+            </MudTd>
+            <MudTd DataLabel="Kiểm tra lúc">
+                <span class="noc-meta font-mono" style="font-size:12px;">
+                    @(context.LastCheckedUtc.HasValue ? context.LastCheckedUtc.Value.ToLocalTime().ToString("HH:mm:ss") : "Chưa đo")
+                </span>
+            </MudTd>
+            <MudTd DataLabel="Thao tác" Style="text-align:right;white-space:nowrap;">
+                <MudTooltip Text="Xem biểu đồ lịch sử phản hồi">
+                    <MudIconButton Icon="@Icons.Material.Outlined.Timeline" Size="Size.Small" OnClick="@(() => OpenHistoryDialogAsync(context))" aria-label="Xem biểu đồ lịch sử" />
+                </MudTooltip>
+                <AuthorizeView Policy="@AppPolicies.Operator" Context="opCtx">
+                    <MudTooltip Text="Kiểm tra ngay">
+                        <MudIconButton Icon="@Icons.Material.Outlined.PlayCircleOutline" Size="Size.Small" Color="Color.Primary"
+                                       Disabled="_busyTargetId == context.Id" OnClick="@(() => CheckSingleAsync(context))" aria-label="Kiểm tra ngay" />
+                    </MudTooltip>
+                    @if (_isLabMode)
+                    {
+                        var simDown = ProbeCollector.IsSimulatedOutage(context.Id);
+                        <MudTooltip Text="@(simDown ? "Khôi phục dịch vụ (Lab)" : "Giả lập sự cố dịch vụ (Lab)")">
+                            <MudIconButton Icon="@(simDown ? Icons.Material.Outlined.CheckCircleOutline : Icons.Material.Outlined.BugReport)"
+                                           Size="Size.Small" Color="@(simDown ? Color.Success : Color.Warning)"
+                                           OnClick="@(() => ToggleSimOutageAsync(context))" aria-label="Giả lập sự cố Lab" />
+                        </MudTooltip>
+                    }
+                    <MudTooltip Text="Chỉnh sửa">
+                        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" OnClick="@(() => OpenEditDialog(context))" aria-label="Chỉnh sửa" />
+                    </MudTooltip>
+                    <MudTooltip Text="Xóa mục giám sát">
+                        <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteTargetAsync(context))" aria-label="Xóa" />
+                    </MudTooltip>
+                </AuthorizeView>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="pa-6 text-center noc-meta">Chưa có dịch vụ DNS / Website nào phù hợp bộ lọc.</div>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+<!-- Add / Edit Service Target Dialog -->
+<MudDialog @bind-Visible="_showEditDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editing.Id == 0 ? "Thêm mục giám sát DNS / Web" : "Chỉnh sửa mục giám sát")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_editing.Name" Label="Tên dịch vụ" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="ServiceCheckType" @bind-Value="_editing.CheckType" Label="Giao thức kiểm tra" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem Value="ServiceCheckType.Dns">DNS Resolution</MudSelectItem>
+                    <MudSelectItem Value="ServiceCheckType.Http">HTTP</MudSelectItem>
+                    <MudSelectItem Value="ServiceCheckType.Https">HTTPS (Kiểm tra SSL)</MudSelectItem>
+                    <MudSelectItem Value="ServiceCheckType.TrainingPortal">Website Đào tạo</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editing.Category" Label="Nhóm dịch vụ" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_editing.TargetHostOrUrl"
+                              Label="@(_editing.CheckType == ServiceCheckType.Dns ? "Tên miền cần phân giải (VD: daotao.campus.local)" : "Địa chỉ URL (VD: https://daotao.campus.local)")"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            @if (_editing.CheckType == ServiceCheckType.Dns)
+            {
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_editing.ExpectedDnsIp" Label="IP phân giải mong đợi (tùy chọn)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            }
+            else
+            {
+                <MudItem xs="6">
+                    <MudNumericField @bind-Value="_editing.ExpectedStatusCode" Label="Mã HTTP mong đợi" Variant="Variant.Outlined" Margin="Margin.Dense" Min="100" Max="599" />
+                </MudItem>
+                <MudItem xs="6">
+                    <MudTextField @bind-Value="_editing.ExpectedKeyword" Label="Từ khóa kiểm tra nội dung" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            }
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="_editing.IntervalSeconds" Label="Chu kỳ kiểm tra (giây)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="10" Max="3600" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="_editing.TimeoutMs" Label="Timeout (ms)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="500" Max="30000" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudSwitch @bind-Value="_editing.IsEnabled" Color="Color.Primary" Label="Bật giám sát tự động" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showEditDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving" OnClick="SaveTargetAsync">
+            @(_saving ? "Đang lưu..." : "Lưu cấu hình")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- History Trend Dialog -->
+<MudDialog @bind-Visible="_showHistoryDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">Lịch sử phản hồi: @_historyTarget?.Name</MudText>
+    </TitleContent>
+    <DialogContent>
+        <div id="service-history-chart" style="width:100%;height:260px;"></div>
+        <MudTable Items="@_historyRows.AsEnumerable().Reverse().Take(10)" Dense="true" Elevation="0" Class="mt-3">
+            <HeaderContent>
+                <MudTh>Thời điểm</MudTh>
+                <MudTh>Kết quả</MudTh>
+                <MudTh>Độ trễ</MudTh>
+                <MudTh>Chi tiết</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd Class="font-mono">@context.TimestampUtc.ToLocalTime().ToString("HH:mm:ss dd/MM")</MudTd>
+                <MudTd>
+                    <span class="@(context.Success ? "noc-pill noc-pill-online" : "noc-pill noc-pill-critical")">
+                        @(context.Success ? "Thành công" : "Thất bại")
+                    </span>
+                </MudTd>
+                <MudTd Class="font-mono">@context.LatencyMs.ToString("0.#") ms</MudTd>
+                <MudTd>@(context.ErrorMessage ?? (context.StatusCode.HasValue ? $"HTTP {context.StatusCode}" : context.ResolvedIp ?? "OK"))</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showHistoryDialog = false)">Đóng</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<ServiceCheckTarget> _targets = [];
+    private string _search = string.Empty;
+    private ServiceCheckType? _filterType;
+    private bool _isLabMode;
+    private bool _checkingAll;
+    private int? _busyTargetId;
+    private bool _showEditDialog;
+    private bool _saving;
+    private ServiceCheckTarget _editing = new();
+
+    private bool _showHistoryDialog;
+    private ServiceCheckTarget? _historyTarget;
+    private List<ServiceCheckResult> _historyRows = [];
+    private bool _pendingHistoryChart;
+    private volatile bool _disposed;
+
+    private int _problemCount => _targets.Count(t => t.LastStatus is OperationalStatus.Warning or OperationalStatus.Critical);
+    private double? _avgUptime24h => _targets.Any(t => t.Uptime24hPercent.HasValue)
+        ? Math.Round(_targets.Where(t => t.Uptime24hPercent.HasValue).Average(t => t.Uptime24hPercent!.Value), 2)
+        : null;
+
+    private IEnumerable<ServiceCheckTarget> FilteredTargets => _targets.Where(t =>
+        (!_filterType.HasValue || t.CheckType == _filterType.Value)
+        && (string.IsNullOrWhiteSpace(_search)
+            || t.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || t.TargetHostOrUrl.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || t.Category.Contains(_search, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+        EventBus.OnEvent += HandleEvent;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_pendingHistoryChart && _showHistoryDialog && !_disposed)
+        {
+            _pendingHistoryChart = false;
+            try
+            {
+                var labels = _historyRows.Select(r => r.TimestampUtc.ToLocalTime().ToString("HH:mm")).ToArray();
+                var values = _historyRows.Select(r => r.LatencyMs).ToArray();
+                await JS.InvokeVoidAsync("SmartCampusCharts.renderDeviceMetricsChart", "service-history-chart", labels,
+                    new[] { new { name = "Thời gian phản hồi", values, color = "#2EA8E6", area = true } }, "ms", ThemeState.IsDarkMode);
+            }
+            catch { /* ignore JS teardown */ }
+        }
+    }
+
+    private void HandleEvent(MonitoringUpdateEvent evt)
+    {
+        if (_disposed || evt.EventType is not ("ServiceMonitor" or "Simulation")) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed) return;
+            await LoadDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _isLabMode = await SimController.IsEnabledAsync();
+        _targets = await SvcMonitor.GetTargetsAsync();
+    }
+
+    private async Task RunAllChecksAsync()
+    {
+        _checkingAll = true;
+        try
+        {
+            var count = await ProbeCollector.RunAllChecksAsync();
+            await LoadDataAsync();
+            Snackbar.Add($"Đã hoàn tất kiểm tra {count} dịch vụ DNS / Website.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi kiểm tra dịch vụ: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _checkingAll = false;
+        }
+    }
+
+    private async Task CheckSingleAsync(ServiceCheckTarget t)
+    {
+        _busyTargetId = t.Id;
+        try
+        {
+            var res = await ProbeCollector.CheckSingleAsync(t.Id);
+            await LoadDataAsync();
+            Snackbar.Add(res.Success
+                ? $"{t.Name}: OK ({res.LatencyMs:0.#} ms)"
+                : $"{t.Name}: Thất bại — {res.Error}", res.Success ? Severity.Success : Severity.Warning);
+        }
+        finally
+        {
+            _busyTargetId = null;
+        }
+    }
+
+    private async Task ToggleSimOutageAsync(ServiceCheckTarget t)
+    {
+        var next = !ProbeCollector.IsSimulatedOutage(t.Id);
+        ProbeCollector.SetSimulatedOutage(t.Id, next);
+        await ProbeCollector.CheckSingleAsync(t.Id);
+        if (next) await ProbeCollector.CheckSingleAsync(t.Id); // 2nd probe escalates to Critical cleanly
+        await LoadDataAsync();
+        Snackbar.Add(next ? $"Đã giả lập sự cố cho {t.Name}." : $"Đã khôi phục {t.Name}.", next ? Severity.Warning : Severity.Success);
+    }
+
+    private void OpenAddDialog()
+    {
+        _editing = new ServiceCheckTarget { CheckType = ServiceCheckType.Https, Category = "Website Đào tạo", ExpectedStatusCode = 200, TimeoutMs = 5000, IntervalSeconds = 60, IsEnabled = true };
+        _showEditDialog = true;
+    }
+
+    private void OpenEditDialog(ServiceCheckTarget t)
+    {
+        _editing = new ServiceCheckTarget
+        {
+            Id = t.Id, Name = t.Name, CheckType = t.CheckType, TargetHostOrUrl = t.TargetHostOrUrl,
+            Category = t.Category, ExpectedStatusCode = t.ExpectedStatusCode, ExpectedKeyword = t.ExpectedKeyword,
+            ExpectedDnsIp = t.ExpectedDnsIp, TimeoutMs = t.TimeoutMs, IntervalSeconds = t.IntervalSeconds, IsEnabled = t.IsEnabled
+        };
+        _showEditDialog = true;
+    }
+
+    private async Task SaveTargetAsync()
+    {
+        _saving = true;
+        try
+        {
+            var (actor, role) = await GetActorAsync();
+            await SvcMonitor.SaveTargetAsync(_editing, actor, role);
+            _showEditDialog = false;
+            await LoadDataAsync();
+            Snackbar.Add("Đã lưu cấu hình giám sát dịch vụ.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu mục giám sát: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteTargetAsync(ServiceCheckTarget t)
+    {
+        var (actor, role) = await GetActorAsync();
+        if (await SvcMonitor.DeleteTargetAsync(t.Id, actor, role))
+        {
+            await LoadDataAsync();
+            Snackbar.Add($"Đã xóa {t.Name}.", Severity.Info);
+        }
+    }
+
+    private async Task OpenHistoryDialogAsync(ServiceCheckTarget t)
+    {
+        _historyTarget = t;
+        _historyRows = await SvcMonitor.GetRecentResultsAsync(t.Id, 24);
+        _showHistoryDialog = true;
+        _pendingHistoryChart = true;
+    }
+
+    private async Task<(string Actor, string Role)> GetActorAsync()
+    {
+        var u = (await AuthState.GetAuthenticationStateAsync()).User;
+        var role = u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : u.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
+        return (u.Identity?.Name ?? "operator", role);
+    }
+
+    private static string FormatCheckType(ServiceCheckType t) => t switch
+    {
+        ServiceCheckType.Dns => "DNS",
+        ServiceCheckType.Http => "HTTP",
+        ServiceCheckType.Https => "HTTPS",
+        ServiceCheckType.TrainingPortal => "Đào tạo",
+        _ => t.ToString()
+    };
+
+    private static string FormatStatus(OperationalStatus s) => s switch
+    {
+        OperationalStatus.Online => "Hoạt động",
+        OperationalStatus.Warning => "Cảnh báo",
+        OperationalStatus.Critical => "Mất kết nối",
+        OperationalStatus.Stale => "Dữ liệu cũ",
+        _ => "Chưa đo"
+    };
+
+    private static string GetStatusPillClass(OperationalStatus s) => s switch
+    {
+        OperationalStatus.Online => "noc-pill noc-pill-online",
+        OperationalStatus.Warning => "noc-pill noc-pill-warning",
+        OperationalStatus.Critical => "noc-pill noc-pill-critical",
+        _ => "noc-pill noc-pill-neutral"
+    };
+
+    public void Dispose()
+    {
+        _disposed = true;
+        EventBus.OnEvent -= HandleEvent;
+    }
+}

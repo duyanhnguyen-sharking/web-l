@@ -1,10 +1,13 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,6 +20,7 @@ using SmartCampus.Infrastructure.Data;
 using SmartCampus.Infrastructure.Email;
 using SmartCampus.Infrastructure.Services;
 using SmartCampus.Tests.Helpers;
+using SmartCampus.Web.Endpoints;
 
 namespace SmartCampus.Tests.Integration;
 
@@ -25,10 +29,23 @@ public class EndToEndAcceptanceTests
     private sealed class E2EWebFactory : WebApplicationFactory<Program>
     {
         private readonly string _dbName = $"E2E_{Guid.NewGuid():N}";
+        private readonly string? _templatePath;
+
+        public E2EWebFactory(string? templatePath = null) => _templatePath = templatePath;
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
+            if (!string.IsNullOrWhiteSpace(_templatePath))
+            {
+                builder.ConfigureAppConfiguration((_, cfg) =>
+                {
+                    cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["AgentDeployment:TemplatePath"] = _templatePath
+                    });
+                });
+            }
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IDbContextFactory<AppDbContext>>();
@@ -185,6 +202,167 @@ public class EndToEndAcceptanceTests
         var settingsForAdmin = await adminClient.GetAsync("/settings");
         settingsForAdmin.StatusCode.Should().Be(HttpStatusCode.OK);
         (await settingsForAdmin.Content.ReadAsStringAsync()).Should().NotContain("Không có quyền truy cập");
+    }
+
+    [Fact]
+    public async Task AuthHardening_OpenRedirectBlocked_LogoutRequiresPostWithAntiforgery_DeactivatedSessionRevoked_AndExportErrorsReturn404And400()
+    {
+        // 1. Open Redirect guard
+        AccountEndpoints.IsSafeLocalUrl("/").Should().BeTrue();
+        AccountEndpoints.IsSafeLocalUrl("/devices/1?tab=metrics").Should().BeTrue();
+        AccountEndpoints.IsSafeLocalUrl("/\\evil.com").Should().BeFalse();
+        AccountEndpoints.IsSafeLocalUrl(" //evil.com").Should().BeFalse();
+        AccountEndpoints.IsSafeLocalUrl("//evil.com").Should().BeFalse();
+        AccountEndpoints.IsSafeLocalUrl("https://evil.com").Should().BeFalse();
+        AccountEndpoints.IsSafeLocalUrl("/ok\r\nSet-Cookie: a=b").Should().BeFalse();
+
+        await using var factory = new E2EWebFactory();
+        await SeedFullDatabaseAsync(factory.Services);
+
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
+
+        // 2. GET /account/logout is rejected (405) & POST without antiforgery returns 400
+        var getLogout = await client.GetAsync("/account/logout");
+        getLogout.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+
+        var postLogoutNoToken = await client.PostAsync("/account/logout", new FormUrlEncodedContent(new Dictionary<string, string>()));
+        postLogoutNoToken.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 3. Login as QTM with malicious returnUrl -> redirected safely to "/"
+        var loginResp = await client.PostAsync("/account/login-submit", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["email"] = "qtm@campus.local",
+            ["password"] = "Qtm@123",
+            ["returnUrl"] = "/\\evil.com"
+        }));
+        loginResp.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        loginResp.Headers.Location!.ToString().Should().Be("/");
+
+        // 4. GET /api/agent/installer/device/1 is rejected (405) & POST without antiforgery returns 400
+        var getInstaller = await client.GetAsync("/api/agent/installer/device/1");
+        getInstaller.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+
+        var postInstallerNoToken = await client.PostAsync("/api/agent/installer/device/1", new FormUrlEncodedContent(new Dictionary<string, string>()));
+        postInstallerNoToken.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 5. Export edge cases: nonexistent device -> 404, invalid format -> 400
+        var missingProfile = await client.GetAsync("/api/exports/device-profile/99999/pdf");
+        missingProfile.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var invalidFormat = await client.GetAsync("/api/exports/devices/csv");
+        invalidFormat.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 6. Deactivating user immediately revokes existing session cookie on next request
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var userMgr = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var qtmUser = await userMgr.FindByEmailAsync("qtm@campus.local");
+            qtmUser!.IsActive = false;
+            await userMgr.UpdateAsync(qtmUser);
+            await userMgr.UpdateSecurityStampAsync(qtmUser);
+        }
+
+        var afterLockExport = await client.GetAsync("/api/exports/devices/excel");
+        afterLockExport.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        afterLockExport.Headers.Location!.ToString().Should().Contain("/Account/Login");
+
+        // 7. Account lockout after 5 failed attempts on lanhdao@campus.local
+        var bruteClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        HttpResponseMessage? lastLogin = null;
+        for (int i = 0; i < 5; i++)
+        {
+            lastLogin = await bruteClient.PostAsync("/account/login-submit", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["email"] = "lanhdao@campus.local",
+                ["password"] = "WrongPass@999"
+            }));
+        }
+        lastLogin!.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        lastLogin.Headers.Location!.ToString().Should().Contain("error=locked");
+    }
+
+    [Fact]
+    public async Task AntiforgeryPositiveFlow_HomeIssuesCookie_DeviceInstallerAndLogoutPostSucceedWithValidToken()
+    {
+        var tempTemplate = Path.Combine(Path.GetTempPath(), $"scm-e2e-installer-{Guid.NewGuid():N}.exe");
+        var basePayload = new byte[8192];
+        RandomNumberGenerator.Fill(basePayload);
+        await File.WriteAllBytesAsync(tempTemplate, basePayload);
+
+        try
+        {
+            await using var factory = new E2EWebFactory(tempTemplate);
+            await SeedFullDatabaseAsync(factory.Services);
+
+            var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            int serverId;
+            await using (var db = await dbFactory.CreateDbContextAsync())
+            {
+                serverId = (await db.Devices.SingleAsync(d => d.AssetCode == "SRV-A1-01")).Id;
+            }
+
+            var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false,
+                HandleCookies = true
+            });
+
+            // 1. Login as Operator (QTM)
+            var login = await client.PostAsync("/account/login-submit", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["email"] = "qtm@campus.local",
+                ["password"] = "Qtm@123"
+            }));
+            login.StatusCode.Should().Be(HttpStatusCode.Redirect);
+
+            // 2. GET / (InteractiveServerRenderMode prerender:false) MUST emit both Antiforgery cookie and csrf-token
+            var homeResp = await client.GetAsync("/");
+            homeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            homeResp.Headers.TryGetValues("Set-Cookie", out var homeCookies).Should().BeTrue();
+            homeCookies!.Should().Contain(c => c.Contains(".AspNetCore.Antiforgery.", StringComparison.Ordinal));
+
+            var homeHtml = await homeResp.Content.ReadAsStringAsync();
+            var match = Regex.Match(homeHtml, "name=\"csrf-token\"\\s+content=\"([^\"]+)\"");
+            match.Success.Should().BeTrue("GET / must expose non-empty csrf-token even with prerender:false");
+            var requestToken = WebUtility.HtmlDecode(match.Groups[1].Value);
+
+            // 4. Positive POST /api/agent/installer/device/{id} with valid Antiforgery token -> 200 .exe with embedded config
+            var installerResp = await client.PostAsync($"/api/agent/installer/device/{serverId}", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = requestToken,
+                ["serverUrl"] = "http://10.10.1.10:5080",
+                ["intervalSeconds"] = "15",
+                ["services"] = "MSSQLSERVER,Spooler"
+            }));
+            installerResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            installerResp.Content.Headers.ContentType!.MediaType.Should().Be("application/octet-stream");
+            var exeBytes = await installerResp.Content.ReadAsByteArrayAsync();
+            exeBytes.Length.Should().BeGreaterThan(basePayload.Length);
+            using (var ms = new MemoryStream(exeBytes))
+            {
+                var embedded = AgentConfigTrailer.TryReadFromStream(ms);
+                embedded.Should().NotBeNull();
+                embedded!.ServerUrl.Should().Be("http://10.10.1.10:5080");
+                embedded.ApiKey.Should().StartWith("scm_");
+                embedded.IntervalSeconds.Should().Be(15);
+            }
+
+            // 5. Positive POST /account/logout with valid Antiforgery token -> 302 /Account/Login and session cleared
+            var logoutResp = await client.PostAsync("/account/logout", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = requestToken
+            }));
+            logoutResp.StatusCode.Should().Be(HttpStatusCode.Redirect);
+            logoutResp.Headers.Location!.ToString().Should().Be("/Account/Login");
+
+            var afterLogout = await client.GetAsync("/api/exports/devices/excel");
+            afterLogout.StatusCode.Should().Be(HttpStatusCode.Redirect);
+            afterLogout.Headers.Location!.ToString().Should().Contain("/Account/Login");
+        }
+        finally
+        {
+            if (File.Exists(tempTemplate)) File.Delete(tempTemplate);
+        }
     }
 }
 

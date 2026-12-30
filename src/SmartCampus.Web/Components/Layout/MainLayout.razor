@@ -2,150 +2,237 @@
 @implements IDisposable
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.Extensions.DependencyInjection
+@using System.Text.Json
 @inject UiThemeState ThemeState
 @inject DashboardQueryService DashboardSvc
 @inject ISimulationController SimController
 @inject IMonitoringEventBus EventBus
 @inject IServiceScopeFactory ScopeFactory
+@inject ISecretProtector Protector
+@inject IApiKeyHasher KeyHasher
 @inject IAuditService AuditSvc
+@inject IJSRuntime JS
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider AuthState
-@inject NavigationManager Nav
 
-<MudThemeProvider Theme="CampusTheme.Theme" IsDarkMode="@ThemeState.IsDarkMode" />
-<MudPopoverProvider />
-<MudDialogProvider MaxWidth="MaxWidth.Medium" FullWidth="true" />
-<MudSnackbarProvider />
+<div class="@(ThemeState.IsDarkMode ? "noc-theme-dark" : "noc-theme-light")">
+    <MudThemeProvider Theme="CampusTheme.Theme" IsDarkMode="@ThemeState.IsDarkMode" />
+    <MudPopoverProvider />
+    <MudDialogProvider MaxWidth="MaxWidth.Medium" FullWidth="true" />
+    <MudSnackbarProvider />
 
-<MudLayout Class="@(ThemeState.IsDarkMode ? "noc-theme-dark" : "noc-theme-light")">
-    <MudAppBar Elevation="0" Dense="false" Class="noc-appbar" Style="height:56px;">
-        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleDrawer" Class="d-lg-none mr-1" />
+    <MudLayout>
+        <MudAppBar Elevation="0" Dense="false" Class="noc-appbar" Style="height:56px;">
+            <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                           OnClick="ToggleDrawer" Class="d-lg-none mr-1" aria-label="Mở hoặc đóng thanh điều hướng" />
 
-        <!-- Signature Live Telemetry Indicator -->
-        <div class="d-flex align-center gap-2">
-            <span class="live-dot" title="Kết nối thời gian thực đang hoạt động"></span>
-            <span class="font-mono d-none d-sm-inline" style="font-size:12px;color:var(--noc-text-secondary);font-weight:500;">Trực tuyến</span>
-        </div>
+            <!-- Signature Live Telemetry Indicator -->
+            <div class="d-flex align-center gap-2" style="flex-shrink:0;">
+                <span class="live-dot" title="Kết nối thời gian thực đang hoạt động"></span>
+                <span class="font-mono d-none d-sm-inline" style="font-size:12px;color:var(--noc-text-secondary);font-weight:500;">Trực tuyến</span>
+            </div>
 
-        <div class="d-none d-sm-block mx-3 noc-divider-v"></div>
+            <div class="d-none d-sm-block mx-3 noc-divider-v"></div>
 
-        <!-- Official Academy Brand -->
-        <a href="/" class="d-flex align-center gap-2" style="text-decoration:none;color:var(--noc-text-primary);">
-            <img src="images/academy-logo.png" alt="Học viện Kỹ thuật và Công nghệ An ninh"
-                 style="height:32px;width:32px;object-fit:contain;flex-shrink:0;" />
-            <span style="font-size:14px;font-weight:500;letter-spacing:0;white-space:nowrap;">
-                Học viện Kỹ thuật và Công nghệ An ninh
-            </span>
-        </a>
+            <!-- Official Academy Brand -->
+            <a href="/" class="d-flex align-center gap-2 noc-brand-link" style="text-decoration:none;color:var(--noc-text-primary);">
+                <img src="images/academy-logo.png" alt="Học viện Kỹ thuật và Công nghệ An ninh" width="32" height="32"
+                     style="height:32px;width:32px;object-fit:contain;flex-shrink:0;" />
+                <span class="noc-brand-title">
+                    Học viện Kỹ thuật và Công nghệ An ninh
+                </span>
+            </a>
 
-        @if (_isLabMode)
-        {
-            <span class="noc-tag status-pill-lab font-mono ml-3 d-none d-md-inline-flex">
-                Lab Mode
-            </span>
-        }
+            @if (_isLabMode)
+            {
+                <span class="noc-tag status-pill-lab font-mono ml-3 d-none d-md-inline-flex" style="flex-shrink:0;">
+                    Lab Mode
+                </span>
+            }
 
-        <MudSpacer />
+            <MudSpacer />
 
-        <MudTooltip Text="Mở màn hình trực NOC">
-            <MudIconButton Icon="@Icons.Material.Filled.Fullscreen" Color="Color.Inherit" Href="/noc" Size="Size.Small" Class="mx-1" />
-        </MudTooltip>
+            <MudTooltip Text="Mở màn hình trực NOC">
+                <MudIconButton Icon="@Icons.Material.Filled.Fullscreen" Color="Color.Inherit" Href="/noc" Size="Size.Small"
+                               Class="mx-1" aria-label="Mở màn hình trực NOC" />
+            </MudTooltip>
 
-        <MudTooltip Text="Cảnh báo nguyên nhân gốc đang mở">
-            <MudBadge Content="@_openAlertCount" Visible="@(_openAlertCount > 0)" Color="Color.Error" Overlap="true" Class="mx-1">
-                <MudIconButton Icon="@Icons.Material.Filled.NotificationsNone" Color="@(_openAlertCount > 0 ? Color.Error : Color.Inherit)" Href="/alerts" Size="Size.Small" />
-            </MudBadge>
-        </MudTooltip>
+            <MudTooltip Text="Cảnh báo nguyên nhân gốc đang mở">
+                <MudBadge Content="@_openAlertCount" Visible="@(_openAlertCount > 0)" Color="Color.Error" Overlap="true" Class="mx-1">
+                    <MudIconButton Icon="@Icons.Material.Filled.NotificationsNone" Color="@(_openAlertCount > 0 ? Color.Error : Color.Inherit)"
+                                   Href="/alerts" Size="Size.Small" aria-label="Xem cảnh báo nguyên nhân gốc đang mở" />
+                </MudBadge>
+            </MudTooltip>
 
-        <MudTooltip Text="@(ThemeState.IsDarkMode ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối")">
-            <MudIconButton Icon="@(ThemeState.IsDarkMode ? Icons.Material.Filled.DarkMode : Icons.Material.Filled.LightMode)"
-                           Color="Color.Inherit" OnClick="ToggleTheme" Size="Size.Small" Class="mx-1" />
-        </MudTooltip>
+            <MudTooltip Text="@(ThemeState.IsDarkMode ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối")">
+                <MudIconButton Icon="@(ThemeState.IsDarkMode ? Icons.Material.Filled.DarkMode : Icons.Material.Filled.LightMode)"
+                               Color="Color.Inherit" OnClick="ToggleThemeAsync" Size="Size.Small" Class="mx-1"
+                               aria-label="@(ThemeState.IsDarkMode ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối")" />
+            </MudTooltip>
 
-        <div class="d-none d-sm-block mx-2 noc-divider-v"></div>
+            <div class="d-none d-sm-block mx-2 noc-divider-v"></div>
 
-        <AuthorizeView>
-            <Authorized>
-                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-                    <ActivatorContent>
-                        <div class="d-flex align-center gap-2 px-2 py-1" style="cursor:pointer;border-radius:8px;">
-                            <div style="width:28px;height:28px;border-radius:50%;background:var(--noc-surface-raised);border:1px solid var(--noc-border-strong);display:flex;align-items:center;justify-content:center;">
-                                <MudIcon Icon="@Icons.Material.Outlined.Person" Size="Size.Small" Style="color:var(--noc-text-secondary);font-size:16px;" />
+            <AuthorizeView>
+                <Authorized>
+                    <form id="noc-logout-form" method="post" action="/account/logout" style="display:none;">
+                        @if (!string.IsNullOrEmpty(AntiforgeryRequestToken))
+                        {
+                            <input type="hidden" name="__RequestVerificationToken" value="@AntiforgeryRequestToken" />
+                        }
+                        else
+                        {
+                            <AntiforgeryToken />
+                        }
+                    </form>
+                    <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <ActivatorContent>
+                            <div class="d-flex align-center gap-2 px-2 py-1" style="cursor:pointer;border-radius:8px;" role="button" tabindex="0" aria-label="Menu tài khoản người dùng">
+                                <div style="width:28px;height:28px;border-radius:50%;background:var(--noc-surface-raised);border:1px solid var(--noc-border-strong);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                                    <MudIcon Icon="@Icons.Material.Outlined.Person" Size="Size.Small" Style="color:var(--noc-text-secondary);font-size:16px;" />
+                                </div>
+                                <span class="d-none d-md-inline" style="font-size:13px;color:var(--noc-text-primary);">@context.User.Identity?.Name</span>
+                                <span class="noc-tag status-pill-role font-mono d-none d-sm-inline-flex">@GetRoleLabel(context.User)</span>
                             </div>
-                            <span class="d-none d-md-inline" style="font-size:13px;color:var(--noc-text-primary);">@context.User.Identity?.Name</span>
-                            <span class="noc-tag status-pill-role font-mono">@GetRoleLabel(context.User)</span>
-                        </div>
-                    </ActivatorContent>
-                    <ChildContent>
-                        <MudMenuItem Disabled="true">
-                            <MudText Typo="Typo.caption">Vai trò: @GetRoleLabel(context.User)</MudText>
-                        </MudMenuItem>
-                        <MudDivider />
-                        <MudMenuItem Icon="@Icons.Material.Outlined.LockReset" OnClick="OpenChangePasswordDialog">
-                            Đổi mật khẩu
-                        </MudMenuItem>
-                        <MudMenuItem Icon="@Icons.Material.Outlined.Logout" OnClick="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))">
-                            Đăng xuất
-                        </MudMenuItem>
-                    </ChildContent>
-                </MudMenu>
-            </Authorized>
-        </AuthorizeView>
-    </MudAppBar>
+                        </ActivatorContent>
+                        <ChildContent>
+                            <MudMenuItem Disabled="true">
+                                <MudText Typo="Typo.caption">Vai trò: @GetRoleLabel(context.User)</MudText>
+                            </MudMenuItem>
+                            <MudDivider />
+                            <MudMenuItem Icon="@Icons.Material.Outlined.LockReset" OnClick="OpenChangePasswordDialog">
+                                Đổi mật khẩu
+                            </MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Outlined.Security" OnClick="Open2FaDialogAsync">
+                                Xác thực 2 lớp (2FA)
+                            </MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Outlined.Logout" OnClick="SubmitLogoutAsync">
+                                Đăng xuất
+                            </MudMenuItem>
+                        </ChildContent>
+                    </MudMenu>
+                </Authorized>
+            </AuthorizeView>
+        </MudAppBar>
 
-    <MudDrawer @bind-Open="_drawerOpen" Elevation="0" ClipMode="DrawerClipMode.Always" Variant="DrawerVariant.Responsive" Class="noc-drawer">
-        <NavMenu PendingDiscoveryCount="@_pendingDiscoveryCount" OpenAlertCount="@_openAlertCount" LastSyncMs="@_lastSyncMs" />
-    </MudDrawer>
+        <MudDrawer @bind-Open="_drawerOpen" Elevation="0" ClipMode="DrawerClipMode.Always" Variant="DrawerVariant.Responsive" Class="noc-drawer">
+            <NavMenu PendingDiscoveryCount="@_pendingDiscoveryCount" OpenAlertCount="@_openAlertCount" LastSyncMs="@_lastSyncMs" />
+        </MudDrawer>
 
-    <MudMainContent>
-        <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-6 px-6" Style="max-width:1560px;">
-            @Body
-        </MudContainer>
-    </MudMainContent>
-</MudLayout>
+        <MudMainContent>
+            <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-4 py-sm-6 px-3 px-sm-6" Style="max-width:1560px;">
+                @Body
+            </MudContainer>
+        </MudMainContent>
+    </MudLayout>
 
-<!-- Dialog: Self-Service Change Password -->
-<MudDialog @bind-Visible="_showChangePwdDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-    <TitleContent>
-        <div class="d-flex align-center gap-2">
-            <MudIcon Icon="@Icons.Material.Filled.LockReset" Color="Color.Primary" />
-            <MudText Typo="Typo.h6">Đổi mật khẩu cá nhân</MudText>
-        </div>
-    </TitleContent>
-    <DialogContent>
-        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-            Mật khẩu mới tối thiểu <strong>6 ký tự</strong>, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.
-        </MudAlert>
-        <MudGrid Spacing="2">
-            <MudItem xs="12">
-                <MudTextField @bind-Value="_pwdCurrent" Label="Mật khẩu hiện tại" InputType="InputType.Password"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
-            </MudItem>
-            <MudItem xs="12">
-                <MudTextField @bind-Value="_pwdNew" Label="Mật khẩu mới" InputType="InputType.Password"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
-            </MudItem>
-            <MudItem xs="12">
-                <MudTextField @bind-Value="_pwdConfirm" Label="Xác nhận mật khẩu mới" InputType="InputType.Password"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
-            </MudItem>
-        </MudGrid>
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="@(() => _showChangePwdDialog = false)" Disabled="_changingPwd">Hủy</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_changingPwd" OnClick="SubmitChangePasswordAsync">
-            @(_changingPwd ? "Đang lưu..." : "Cập nhật mật khẩu")
-        </MudButton>
-    </DialogActions>
-</MudDialog>
+    <!-- Dialog: Self-Service Change Password -->
+    <MudDialog @bind-Visible="_showChangePwdDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent>
+            <div class="d-flex align-center gap-2">
+                <MudIcon Icon="@Icons.Material.Filled.LockReset" Color="Color.Primary" />
+                <MudText Typo="Typo.h6">Đổi mật khẩu cá nhân</MudText>
+            </div>
+        </TitleContent>
+        <DialogContent>
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Mật khẩu mới tối thiểu <strong>6 ký tự</strong>, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.
+            </MudAlert>
+            <MudGrid Spacing="2">
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_pwdCurrent" Label="Mật khẩu hiện tại" InputType="InputType.Password"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_pwdNew" Label="Mật khẩu mới" InputType="InputType.Password"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_pwdConfirm" Label="Xác nhận mật khẩu mới" InputType="InputType.Password"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                </MudItem>
+            </MudGrid>
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _showChangePwdDialog = false)" Disabled="_changingPwd">Hủy</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_changingPwd" OnClick="SubmitChangePasswordAsync">
+                @(_changingPwd ? "Đang lưu..." : "Cập nhật mật khẩu")
+            </MudButton>
+        </DialogActions>
+    </MudDialog>
+
+    <!-- Dialog: Self-Service Two-Factor Authentication (RFC 6238 TOTP) -->
+    <MudDialog @bind-Visible="_show2FaDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+        <TitleContent>
+            <div class="d-flex align-center gap-2">
+                <MudIcon Icon="@Icons.Material.Filled.Security" Color="Color.Primary" />
+                <MudText Typo="Typo.h6">Xác thực hai lớp (2FA · TOTP)</MudText>
+            </div>
+        </TitleContent>
+        <DialogContent>
+            @if (_twoFaRecoveryCodes.Count > 0)
+            {
+                <MudAlert Severity="Severity.Success" Dense="true" Class="mb-3">
+                    Đã bật xác thực 2 lớp thành công! Hãy lưu lại <strong>6 mã khôi phục dùng một lần</strong> bên dưới (chỉ hiển thị duy nhất 1 lần):
+                </MudAlert>
+                <div class="pa-3 mb-3 font-mono" style="background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-radius:8px;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;font-size:13px;">
+                    @foreach (var rc in _twoFaRecoveryCodes)
+                    {
+                        <div>@rc</div>
+                    }
+                </div>
+            }
+            else if (_twoFaEnabled)
+            {
+                <MudAlert Severity="Severity.Success" Dense="true" Class="mb-3">
+                    Tài khoản của bạn đang được bảo vệ bằng <strong>Xác thực hai lớp (TOTP)</strong>.
+                </MudAlert>
+                <MudTextField @bind-Value="_twoFaDisablePassword" Label="Nhập mật khẩu hiện tại để tắt 2FA" InputType="InputType.Password"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                    Mở ứng dụng <strong>Google Authenticator</strong> hoặc <strong>Microsoft Authenticator</strong>, chọn <em>Nhập khóa thiết lập (Enter a setup key)</em> và dán mã bí mật dưới đây:
+                </MudAlert>
+                <MudTextField Value="@TotpAuthenticator.FormatSecretForManualEntry(_twoFaPendingSecret)" Label="Khóa bí mật TOTP (Base32)"
+                              ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2 font-mono" />
+                <MudTextField Value="@_twoFaOtpUri" Label="Đường dẫn cấu hình (otpauth:// URI)" ReadOnly="true"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3 font-mono" />
+                <MudTextField @bind-Value="_twoFaVerifyCode" Label="Nhập mã 6 chữ số từ ứng dụng Authenticator để kích hoạt"
+                              Placeholder="123456" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="8" />
+            }
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _show2FaDialog = false)" Disabled="_twoFaBusy">Đóng</MudButton>
+            @if (_twoFaRecoveryCodes.Count == 0 && !_twoFaEnabled)
+            {
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="Copy2FaSecretAsync">Sao chép khóa</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_twoFaBusy" OnClick="Enable2FaAsync">
+                    @(_twoFaBusy ? "Đang kích hoạt..." : "Kích hoạt 2FA")
+                </MudButton>
+            }
+            else if (_twoFaEnabled && _twoFaRecoveryCodes.Count == 0)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_twoFaBusy" OnClick="Disable2FaAsync">
+                    @(_twoFaBusy ? "Đang tắt..." : "Tắt xác thực 2 lớp")
+                </MudButton>
+            }
+        </DialogActions>
+    </MudDialog>
+</div>
 
 @code {
+    [CascadingParameter(Name = "AntiforgeryRequestToken")]
+    private string? AntiforgeryRequestToken { get; set; }
+
     private bool _drawerOpen = true;
     private int _openAlertCount;
     private int _pendingDiscoveryCount;
     private bool _isLabMode;
     private int _lastSyncMs = 14;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private int _refreshPending;
 
     private bool _showChangePwdDialog;
     private string _pwdCurrent = string.Empty;
@@ -153,28 +240,113 @@
     private string _pwdConfirm = string.Empty;
     private bool _changingPwd;
 
+    private bool _show2FaDialog;
+    private bool _twoFaEnabled;
+    private bool _twoFaBusy;
+    private string _twoFaPendingSecret = string.Empty;
+    private string _twoFaOtpUri = string.Empty;
+    private string _twoFaVerifyCode = string.Empty;
+    private string _twoFaDisablePassword = string.Empty;
+    private List<string> _twoFaRecoveryCodes = [];
+
     protected override async Task OnInitializedAsync()
     {
+        await RefreshHeaderStatsAsync();
         ThemeState.OnChanged += HandleThemeChanged;
         EventBus.OnEvent += HandleMonitoringEvent;
-        await RefreshHeaderStatsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_disposed)
+        {
+            await SyncRootThemeClassAsync();
+        }
     }
 
     private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
-    private void ToggleTheme() => ThemeState.Toggle();
-    private void HandleThemeChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task ToggleThemeAsync()
+    {
+        ThemeState.Toggle();
+        await SyncRootThemeClassAsync();
+    }
+
+    private async Task SyncRootThemeClassAsync()
+    {
+        if (_disposed) return;
+        try
+        {
+            await JS.InvokeVoidAsync("SmartCampusHelpers.setThemeClass", ThemeState.IsDarkMode);
+        }
+        catch { /* ignore JS disconnected */ }
+    }
+
+    private void HandleThemeChanged()
+    {
+        if (_disposed) return;
+        _ = SafeInvokeAsync(async () =>
+        {
+            await SyncRootThemeClassAsync();
+            StateHasChanged();
+        });
+    }
 
     private void HandleMonitoringEvent(MonitoringUpdateEvent evt)
     {
         if (_disposed) return;
         if (evt.EventType is "Alert" or "Simulation" or "Discovery" or "Topology")
         {
-            _ = InvokeAsync(async () =>
+            _ = SafeInvokeAsync(RunCoalescedHeaderRefreshAsync);
+        }
+    }
+
+    private async Task RunCoalescedHeaderRefreshAsync()
+    {
+        if (_disposed) return;
+        bool entered = false;
+        try
+        {
+            entered = await _refreshGate.WaitAsync(0);
+            if (!entered)
             {
+                Interlocked.Exchange(ref _refreshPending, 1);
+                return;
+            }
+
+            do
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                if (_disposed) return;
                 await RefreshHeaderStatsAsync();
-                StateHasChanged();
+                if (!_disposed) StateHasChanged();
+            }
+            while (!_disposed && Interlocked.Exchange(ref _refreshPending, 0) == 1);
+        }
+        catch (ObjectDisposedException) { }
+        finally
+        {
+            if (entered)
+            {
+                try { _refreshGate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private async Task SafeInvokeAsync(Func<Task> action)
+    {
+        if (_disposed) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await action();
             });
         }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore circuit teardown */ }
     }
 
     private async Task RefreshHeaderStatsAsync()
@@ -183,6 +355,7 @@
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var summary = await DashboardSvc.GetSummaryAsync();
+            if (_disposed) return;
             _openAlertCount = summary.OpenRootAlertsCount;
             _pendingDiscoveryCount = summary.PendingDiscoveriesCount;
             _isLabMode = await SimController.IsEnabledAsync();
@@ -190,6 +363,15 @@
             _lastSyncMs = Math.Max(4, (int)sw.ElapsedMilliseconds);
         }
         catch { /* ignore transient during shutdown */ }
+    }
+
+    private async Task SubmitLogoutAsync()
+    {
+        try
+        {
+            await JS.InvokeAsync<bool>("SmartCampusHelpers.submitForm", "noc-logout-form");
+        }
+        catch { /* ignore circuit teardown */ }
     }
 
     private static string GetRoleLabel(ClaimsPrincipal user)
@@ -206,6 +388,126 @@
         _pwdNew = string.Empty;
         _pwdConfirm = string.Empty;
         _showChangePwdDialog = true;
+    }
+
+    private async Task Open2FaDialogAsync()
+    {
+        _twoFaRecoveryCodes = [];
+        _twoFaVerifyCode = string.Empty;
+        _twoFaDisablePassword = string.Empty;
+
+        var principal = (await AuthState.GetAuthenticationStateAsync()).User;
+        var userName = principal.Identity?.Name;
+        if (string.IsNullOrWhiteSpace(userName)) return;
+
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await userManager.FindByNameAsync(userName) ?? await userManager.FindByEmailAsync(userName);
+        if (user is null) return;
+
+        _twoFaEnabled = user.TwoFactorEnabled && !string.IsNullOrWhiteSpace(user.TotpSecretEncrypted);
+        if (!_twoFaEnabled)
+        {
+            _twoFaPendingSecret = TotpAuthenticator.GenerateBase32Secret();
+            _twoFaOtpUri = TotpAuthenticator.BuildOtpAuthUri(user.Email ?? userName, _twoFaPendingSecret);
+        }
+        _show2FaDialog = true;
+    }
+
+    private async Task Copy2FaSecretAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("SmartCampusHelpers.copyText", _twoFaPendingSecret);
+            Snackbar.Add("Đã sao chép khóa bí mật TOTP.", Severity.Success);
+        }
+        catch { }
+    }
+
+    private async Task Enable2FaAsync()
+    {
+        if (!TotpAuthenticator.VerifyCode(_twoFaPendingSecret, _twoFaVerifyCode))
+        {
+            Snackbar.Add("Mã xác thực 6 chữ số không đúng. Vui lòng kiểm tra đồng hồ thiết bị và thử lại.", Severity.Warning);
+            return;
+        }
+
+        _twoFaBusy = true;
+        try
+        {
+            var principal = (await AuthState.GetAuthenticationStateAsync()).User;
+            var userName = principal.Identity?.Name;
+            if (string.IsNullOrWhiteSpace(userName)) return;
+
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await userManager.FindByNameAsync(userName) ?? await userManager.FindByEmailAsync(userName);
+            if (user is null) return;
+
+            var codes = TotpAuthenticator.GenerateRecoveryCodes(6);
+            var hashes = codes.Select(c => KeyHasher.ComputeSha256(c.ToUpperInvariant())).ToList();
+            user.TotpSecretEncrypted = Protector.Protect(_twoFaPendingSecret);
+            user.RecoveryCodesHashJson = JsonSerializer.Serialize(hashes);
+            user.TwoFactorEnabled = true;
+
+            var res = await userManager.UpdateAsync(user);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add("Không thể bật 2FA: " + FormatIdentityErrors(res.Errors), Severity.Error);
+                return;
+            }
+
+            _twoFaEnabled = true;
+            _twoFaRecoveryCodes = codes;
+            await AuditSvc.LogAsync(user.Email ?? userName, GetRoleLabel(principal), "Enable2FA", "User", user.Id, "Kích hoạt xác thực 2 lớp (TOTP)");
+            Snackbar.Add("Đã bật xác thực 2 lớp (2FA) thành công.", Severity.Success);
+        }
+        finally
+        {
+            _twoFaBusy = false;
+        }
+    }
+
+    private async Task Disable2FaAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_twoFaDisablePassword))
+        {
+            Snackbar.Add("Vui lòng nhập mật khẩu hiện tại để tắt 2FA.", Severity.Warning);
+            return;
+        }
+
+        _twoFaBusy = true;
+        try
+        {
+            var principal = (await AuthState.GetAuthenticationStateAsync()).User;
+            var userName = principal.Identity?.Name;
+            if (string.IsNullOrWhiteSpace(userName)) return;
+
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await userManager.FindByNameAsync(userName) ?? await userManager.FindByEmailAsync(userName);
+            if (user is null) return;
+
+            if (!await userManager.CheckPasswordAsync(user, _twoFaDisablePassword))
+            {
+                Snackbar.Add("Mật khẩu hiện tại không đúng.", Severity.Error);
+                return;
+            }
+
+            user.TwoFactorEnabled = false;
+            user.TotpSecretEncrypted = null;
+            user.RecoveryCodesHashJson = null;
+            await userManager.UpdateAsync(user);
+
+            _twoFaEnabled = false;
+            _show2FaDialog = false;
+            await AuditSvc.LogAsync(user.Email ?? userName, GetRoleLabel(principal), "Disable2FA", "User", user.Id, "Người dùng tự tắt xác thực 2 lớp (TOTP)");
+            Snackbar.Add("Đã tắt xác thực 2 lớp.", Severity.Info);
+        }
+        finally
+        {
+            _twoFaBusy = false;
+        }
     }
 
     private async Task SubmitChangePasswordAsync()
@@ -244,7 +546,7 @@
             var result = await userManager.ChangePasswordAsync(user, _pwdCurrent, _pwdNew);
             if (!result.Succeeded)
             {
-                var errMsg = string.Join("; ", result.Errors.Select(e => e.Description));
+                var errMsg = FormatIdentityErrors(result.Errors);
                 Snackbar.Add($"Đổi mật khẩu thất bại: {errMsg}", Severity.Error);
                 return;
             }
@@ -258,7 +560,11 @@
             _pwdCurrent = string.Empty;
             _pwdNew = string.Empty;
             _pwdConfirm = string.Empty;
-            Snackbar.Add("Đã cập nhật mật khẩu", Severity.Success);
+            Snackbar.Add("Đã cập nhật mật khẩu.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể cập nhật mật khẩu: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -266,10 +572,22 @@
         }
     }
 
+    private static string FormatIdentityErrors(IEnumerable<IdentityError> errors) =>
+        string.Join("; ", errors.Select(e => e.Code switch
+        {
+            "PasswordMismatch" => "Mật khẩu hiện tại không đúng.",
+            "PasswordTooShort" => "Mật khẩu mới phải có ít nhất 6 ký tự.",
+            "PasswordRequiresDigit" => "Mật khẩu mới phải chứa ít nhất 1 chữ số (0–9).",
+            "PasswordRequiresLower" => "Mật khẩu mới phải chứa ít nhất 1 chữ thường (a–z).",
+            "PasswordRequiresUpper" => "Mật khẩu mới phải chứa ít nhất 1 chữ hoa (A–Z).",
+            _ => e.Description
+        }).Distinct());
+
     public void Dispose()
     {
         _disposed = true;
         ThemeState.OnChanged -= HandleThemeChanged;
         EventBus.OnEvent -= HandleMonitoringEvent;
+        _refreshGate.Dispose();
     }
 }

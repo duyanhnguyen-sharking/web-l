@@ -117,32 +117,55 @@ public static class MacVendorLookup
         if (hostLower.Contains("printer") || hostLower.Contains("canon") || hostLower.Contains("epson") || hostLower.Contains("brother") || hostLower.Contains("hp-print"))
             return (LookupVendorOnly(macAddress), "Máy in");
 
-        if (!string.IsNullOrWhiteSpace(macAddress))
+        var normalized = NormalizeMacAddress(macAddress);
+        if (normalized is not null)
         {
-            var normalized = macAddress.Trim().Replace('-', ':').ToUpperInvariant();
-            if (normalized.Length >= 8)
-            {
-                var prefix = normalized[..8];
-                if (OuiTable.TryGetValue(prefix, out var match))
-                    return match;
+            var prefix = normalized[..8];
+            if (OuiTable.TryGetValue(prefix, out var match))
+                return match;
 
-                // Locally administered MAC address (bit 1 of first octet set) — common on modern iOS/Android Private Wi-Fi Address
-                if (byte.TryParse(normalized[..2], System.Globalization.NumberStyles.HexNumber, null, out var firstByte)
-                    && (firstByte & 0x02) != 0)
-                {
-                    return ("MAC ngẫu nhiên (Di động)", "Điện thoại / Di động");
-                }
+            // Locally administered MAC address (bit 1 of first octet set) — common on modern iOS/Android Private Wi-Fi Address
+            if (byte.TryParse(normalized[..2], System.Globalization.NumberStyles.HexNumber, null, out var firstByte)
+                && (firstByte & 0x02) != 0)
+            {
+                return ("MAC ngẫu nhiên (Di động)", "Điện thoại / Di động");
             }
         }
 
         return (null, "Thiết bị LAN");
     }
 
-    private static string? LookupVendorOnly(string? macAddress)
+    public static string? NormalizeMacAddress(string? macAddress)
     {
         if (string.IsNullOrWhiteSpace(macAddress)) return null;
-        var normalized = macAddress.Trim().Replace('-', ':').ToUpperInvariant();
-        if (normalized.Length >= 8 && OuiTable.TryGetValue(normalized[..8], out var match))
+
+        var hexChars = macAddress.Trim()
+            .Where(Uri.IsHexDigit)
+            .Select(char.ToUpperInvariant)
+            .ToArray();
+
+        if (hexChars.Length >= 6)
+        {
+            if (hexChars.Length == 12)
+            {
+                return $"{hexChars[0]}{hexChars[1]}:{hexChars[2]}{hexChars[3]}:{hexChars[4]}{hexChars[5]}:{hexChars[6]}{hexChars[7]}:{hexChars[8]}{hexChars[9]}:{hexChars[10]}{hexChars[11]}";
+            }
+
+            // Support OUI-only or partial colon/hyphen formats
+            var fallback = macAddress.Trim().Replace('-', ':').ToUpperInvariant();
+            if (fallback.Length >= 8 && fallback[2] == ':' && fallback[5] == ':')
+                return fallback;
+
+            return $"{hexChars[0]}{hexChars[1]}:{hexChars[2]}{hexChars[3]}:{hexChars[4]}{hexChars[5]}";
+        }
+
+        return null;
+    }
+
+    private static string? LookupVendorOnly(string? macAddress)
+    {
+        var normalized = NormalizeMacAddress(macAddress);
+        if (normalized is not null && normalized.Length >= 8 && OuiTable.TryGetValue(normalized[..8], out var match))
             return match.Vendor;
         return null;
     }

@@ -16,6 +16,9 @@ public static class MetricKeys
     public const string LinkInMbps = "link_in_mbps";
     public const string LinkOutMbps = "link_out_mbps";
     public const string AgentHeartbeatAgeSec = "agent_heartbeat_age_sec";
+    public const string ApConnectedClients = "ap_connected_clients";
+    public const string ApSignalDbm = "ap_signal_dbm";
+    public const string ApChannelUtilPercent = "ap_channel_util_pct";
     public const string ServiceStatusPrefix = "service_status:";
 
     public static string GetDisplayName(string key) => key switch
@@ -31,6 +34,9 @@ public static class MetricKeys
         LinkInMbps => "Băng thông vào (Mbps)",
         LinkOutMbps => "Băng thông ra (Mbps)",
         AgentHeartbeatAgeSec => "Độ trễ Heartbeat Agent (s)",
+        ApConnectedClients => "Thiết bị kết nối Wi-Fi (Clients)",
+        ApSignalDbm => "Cường độ tín hiệu Wi-Fi (dBm)",
+        ApChannelUtilPercent => "Tải kênh Wi-Fi (%)",
         _ when key.StartsWith(DiskPrefix, StringComparison.OrdinalIgnoreCase) => $"Ổ đĩa {key[DiskPrefix.Length..]} (%)",
         _ when key.StartsWith(ServiceStatusPrefix, StringComparison.OrdinalIgnoreCase) => $"Dịch vụ {key[ServiceStatusPrefix.Length..]}",
         _ => key
@@ -48,5 +54,8 @@ public static class SettingKeys
     public const string DepartmentName = "Organization.Department";
     public const string AgentEnrollmentToken = "Agent.EnrollmentToken";
     public const string AgentServerPublicUrl = "Agent.ServerPublicUrl";
+    public const string NacConfig = "Nac.Config";
+    public const string TelegramConfig = "Telegram.Config";
+    public const string BackupConfig = "Backup.Config";
 }
 

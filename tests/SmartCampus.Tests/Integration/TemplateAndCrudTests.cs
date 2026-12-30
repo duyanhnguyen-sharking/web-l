@@ -138,4 +138,80 @@ public class TemplateAndCrudTests
             childAlert.RootCauseAlertId.Should().BeNull();
         }
     }
+
+    [Fact]
+    public async Task LocationService_SaveAsync_BlocksSelfAndDescendantCycles()
+    {
+        var dbFactory = new InMemoryDbContextFactory();
+        var locSvc = new LocationService(dbFactory, new AuditService(dbFactory));
+
+        var building = await locSvc.SaveAsync(new Location { Code = "B1", Name = "Tòa B1", Type = LocationType.Building }, "admin", AppRoles.Admin);
+        var floor = await locSvc.SaveAsync(new Location { Code = "B1-F1", Name = "Tầng 1", Type = LocationType.Floor, ParentId = building.Id }, "admin", AppRoles.Admin);
+
+        var selfParent = async () => await locSvc.SaveAsync(new Location { Id = building.Id, Code = "B1", Name = "Tòa B1", Type = LocationType.Building, ParentId = building.Id }, "admin", AppRoles.Admin);
+        await selfParent.Should().ThrowAsync<InvalidOperationException>();
+
+        var descendantParent = async () => await locSvc.SaveAsync(new Location { Id = building.Id, Code = "B1", Name = "Tòa B1", Type = LocationType.Building, ParentId = floor.Id }, "admin", AppRoles.Admin);
+        await descendantParent.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task DashboardOverdueMaintenance_UsesLatestNonCancelledLog_AndTicketCodeHandlesGapsAndConcurrentEnrollToken()
+    {
+        var dbFactory = new InMemoryDbContextFactory();
+        var audit = new AuditService(dbFactory);
+        var bus = new MonitoringEventBus(NullLogger<MonitoringEventBus>.Instance);
+        var ops = new OperationsService(dbFactory, new PassthroughSecretProtector(), audit, bus);
+        var dashboard = new DashboardQueryService(dbFactory);
+
+        int devId;
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var loc = new Location { Code = "R1", Name = "Phòng 1", Type = LocationType.Room };
+            db.Locations.Add(loc);
+            await db.SaveChangesAsync();
+
+            var dev = new Device { AssetCode = "UPS-01", Name = "UPS 01", DeviceType = DeviceType.UPS, LocationId = loc.Id, OperationalStatus = OperationalStatus.Online };
+            db.Devices.Add(dev);
+            await db.SaveChangesAsync();
+            devId = dev.Id;
+
+            // Old overdue log superseded by a newer maintenance with future NextDueDate
+            db.MaintenanceLogs.AddRange(
+                new MaintenanceLog { DeviceId = devId, ActionType = MaintenanceActionType.PeriodicInspection, PerformedDate = DateTime.Today.AddDays(-90), NextDueDate = DateTime.Today.AddDays(-10), Summary = "Cũ", PerformedBy = "QTM", Status = MaintenanceStatus.Completed },
+                new MaintenanceLog { DeviceId = devId, ActionType = MaintenanceActionType.PeriodicInspection, PerformedDate = DateTime.Today.AddDays(-1), NextDueDate = DateTime.Today.AddDays(60), Summary = "Mới", PerformedBy = "QTM", Status = MaintenanceStatus.Completed });
+
+            // Existing ticket with gap (005)
+            db.IncidentTickets.Add(new IncidentTicket { TicketCode = $"SC-{DateTime.Today:yyyyMMdd}-005", DeviceId = devId, Reporter = "qtm", SymptomDescription = "Gap test" });
+            await db.SaveChangesAsync();
+        }
+
+        var summary = await dashboard.GetSummaryAsync();
+        summary.OverdueMaintenanceCount.Should().Be(0);
+
+        var createdTicket = await ops.SaveIncidentTicketAsync(new IncidentTicket { DeviceId = devId, Reporter = "qtm", SymptomDescription = "Next code" }, "qtm", AppRoles.QTM);
+        createdTicket.TicketCode.Should().Be($"SC-{DateTime.Today:yyyyMMdd}-006");
+
+        // Concurrent GetOrCreateEnrollmentTokenAsync must converge on the same token without PK collision
+        var tokens = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => ops.GetOrCreateEnrollmentTokenAsync("system")));
+        tokens.Distinct().Should().ContainSingle();
+
+        // SaveSettingAsync redacts sensitive keys in AuditLog, and TopologyService.SaveNodePositionAsync ignores NaN/Infinity
+        await ops.SaveSettingAsync(SettingKeys.AgentEnrollmentToken, "super_secret_token", "admin", AppRoles.Admin);
+        var logs = await ops.GetAuditLogsAsync(5);
+        logs.First(l => l.EntityId == SettingKeys.AgentEnrollmentToken).Details.Should().Contain("[REDACTED]").And.NotContain("super_secret_token");
+
+        var locSvc = new LocationService(dbFactory, audit);
+        var devSvc = new DeviceAssetService(dbFactory, new PassthroughSecretProtector(), new Sha256ApiKeyHasher(), audit, bus, locSvc);
+        var topoSvc = new TopologyService(dbFactory, locSvc, devSvc, audit, bus);
+        await topoSvc.SaveNodePositionAsync(devId, 250.5, 320.2);
+        await topoSvc.SaveNodePositionAsync(devId, double.NaN, double.PositiveInfinity);
+
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var dev = await db.Devices.SingleAsync(d => d.Id == devId);
+            dev.PosX.Should().Be(250.5);
+            dev.PosY.Should().Be(320.2);
+        }
+    }
 }

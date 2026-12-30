@@ -7,17 +7,39 @@ namespace SmartCampus.Collector.EventBus;
 public sealed class MonitoringEventBus : IMonitoringEventBus
 {
     private readonly ILogger<MonitoringEventBus> _logger;
+    private readonly object _subLock = new();
+    private Action<MonitoringUpdateEvent>? _onEvent;
 
     public MonitoringEventBus(ILogger<MonitoringEventBus> logger)
     {
         _logger = logger;
     }
 
-    public event Action<MonitoringUpdateEvent>? OnEvent;
+    public event Action<MonitoringUpdateEvent>? OnEvent
+    {
+        add
+        {
+            if (value is null) return;
+            lock (_subLock)
+            {
+                Volatile.Write(ref _onEvent, _onEvent + value);
+            }
+        }
+        remove
+        {
+            if (value is null) return;
+            lock (_subLock)
+            {
+                Volatile.Write(ref _onEvent, _onEvent - value);
+            }
+        }
+    }
 
     public void Publish(MonitoringUpdateEvent evt)
     {
-        var handlers = OnEvent;
+        ArgumentNullException.ThrowIfNull(evt);
+
+        var handlers = Volatile.Read(ref _onEvent);
         if (handlers is null) return;
 
         var stamped = evt with { TimestampUtc = evt.TimestampUtc ?? DateTime.UtcNow };
@@ -34,4 +56,3 @@ public sealed class MonitoringEventBus : IMonitoringEventBus
         }
     }
 }
-

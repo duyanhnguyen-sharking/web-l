@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SmartCampus.Core.Entities;
+using SmartCampus.Core.Enums;
 using SmartCampus.Core.Interfaces;
 using SmartCampus.Core.Models;
 using SmartCampus.Infrastructure.Data;
@@ -12,12 +13,19 @@ public sealed class RetentionJob : BackgroundService, IRetentionRunner
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly ILogger<RetentionJob> _logger;
+    private readonly SemaphoreSlim _runGate = new(1, 1);
     private const int BatchSize = 5000;
 
     public RetentionJob(IDbContextFactory<AppDbContext> dbFactory, ILogger<RetentionJob> logger)
     {
         _dbFactory = dbFactory;
         _logger = logger;
+    }
+
+    public override void Dispose()
+    {
+        _runGate.Dispose();
+        base.Dispose();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -49,80 +57,122 @@ public sealed class RetentionJob : BackgroundService, IRetentionRunner
 
     public async Task<RetentionRunResult> RunRetentionAsync(CancellationToken ct = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-
-        var rawDays = await GetIntSettingAsync(db, SettingKeys.RawRetentionDays, 30, ct);
-        var hourlyDays = await GetIntSettingAsync(db, SettingKeys.HourlyRetentionDays, 365, ct);
-
-        var nowUtc = DateTime.UtcNow;
-        var currentHourFloor = new DateTime(nowUtc.Year, nowUtc.Month, nowUtc.Day, nowUtc.Hour, 0, 0, DateTimeKind.Utc);
-        var rawCutoff = nowUtc.AddDays(-rawDays);
-        var hourlyCutoff = nowUtc.AddDays(-hourlyDays);
-
-        // 1. Aggregate completed hours (samples < currentHourFloor) into MetricHourlyRollups
-        var samplesToAggregate = await db.MetricSamples
-            .AsNoTracking()
-            .Where(s => s.TimestampUtc < currentHourFloor)
-            .ToListAsync(ct);
-
-        var grouped = samplesToAggregate
-            .GroupBy(s => new
-            {
-                s.DeviceId,
-                s.MetricKey,
-                s.Unit,
-                HourBucket = new DateTime(s.TimestampUtc.Year, s.TimestampUtc.Month, s.TimestampUtc.Day, s.TimestampUtc.Hour, 0, 0, DateTimeKind.Utc)
-            })
-            .ToList();
-
-        var rollupsUpserted = 0;
-        foreach (var g in grouped)
+        await _runGate.WaitAsync(ct);
+        try
         {
-            var existing = await db.MetricHourlyRollups.FirstOrDefaultAsync(r =>
-                r.DeviceId == g.Key.DeviceId &&
-                r.MetricKey == g.Key.MetricKey &&
-                r.HourBucketUtc == g.Key.HourBucket, ct);
+            await using var db = await _dbFactory.CreateDbContextAsync(ct);
 
-            if (existing is null)
-            {
-                db.MetricHourlyRollups.Add(new MetricHourlyRollup
+            var rawDays = await GetIntSettingAsync(db, SettingKeys.RawRetentionDays, 30, ct);
+            var hourlyDays = await GetIntSettingAsync(db, SettingKeys.HourlyRetentionDays, 365, ct);
+
+            var nowUtc = DateTime.UtcNow;
+            var currentHourFloor = new DateTime(nowUtc.Year, nowUtc.Month, nowUtc.Day, nowUtc.Hour, 0, 0, DateTimeKind.Utc);
+            var rawCutoffExact = nowUtc.AddDays(-rawDays);
+            // Align raw cutoff to the start of the hour so retention never slices an hour bucket in half.
+            var rawCutoffFloor = new DateTime(rawCutoffExact.Year, rawCutoffExact.Month, rawCutoffExact.Day, rawCutoffExact.Hour, 0, 0, DateTimeKind.Utc);
+            var hourlyCutoff = nowUtc.AddDays(-hourlyDays);
+
+            // 1. DB-side GROUP BY aggregation separated by EnvironmentKind so Lab and Live rollups never mix
+            var grouped = await db.MetricSamples
+                .AsNoTracking()
+                .Where(s => s.TimestampUtc >= rawCutoffFloor && s.TimestampUtc < currentHourFloor)
+                .GroupBy(s => new
                 {
-                    DeviceId = g.Key.DeviceId,
-                    MetricKey = g.Key.MetricKey,
-                    Unit = g.Key.Unit,
-                    HourBucketUtc = g.Key.HourBucket,
-                    MinValue = Math.Round(g.Min(x => x.Value), 3),
-                    AvgValue = Math.Round(g.Average(x => x.Value), 3),
-                    MaxValue = Math.Round(g.Max(x => x.Value), 3),
+                    s.DeviceId,
+                    s.EnvironmentKind,
+                    s.MetricKey,
+                    s.TimestampUtc.Year,
+                    s.TimestampUtc.Month,
+                    s.TimestampUtc.Day,
+                    s.TimestampUtc.Hour
+                })
+                .Select(g => new
+                {
+                    g.Key.DeviceId,
+                    g.Key.EnvironmentKind,
+                    g.Key.MetricKey,
+                    g.Key.Year,
+                    g.Key.Month,
+                    g.Key.Day,
+                    g.Key.Hour,
+                    Unit = g.Min(x => x.Unit),
+                    MinValue = g.Min(x => x.Value),
+                    AvgValue = g.Average(x => x.Value),
+                    MaxValue = g.Max(x => x.Value),
                     SampleCount = g.Count()
-                });
-            }
-            else
+                })
+                .ToListAsync(ct);
+
+            // Batch-load existing rollups for the window instead of N+1 queries
+            var existingRollups = await db.MetricHourlyRollups
+                .Where(r => r.HourBucketUtc >= rawCutoffFloor && r.HourBucketUtc < currentHourFloor)
+                .ToListAsync(ct);
+
+            var rollupLookup = new Dictionary<(int DeviceId, MonitoringEnvironment Env, string MetricKey, DateTime HourBucketUtc), MetricHourlyRollup>();
+            foreach (var r in existingRollups)
             {
-                existing.MinValue = Math.Round(g.Min(x => x.Value), 3);
-                existing.AvgValue = Math.Round(g.Average(x => x.Value), 3);
-                existing.MaxValue = Math.Round(g.Max(x => x.Value), 3);
-                existing.SampleCount = g.Count();
+                var normalizedBucket = DateTime.SpecifyKind(r.HourBucketUtc, DateTimeKind.Utc);
+                rollupLookup[(r.DeviceId, r.EnvironmentKind, r.MetricKey, normalizedBucket)] = r;
             }
-            rollupsUpserted++;
-        }
 
-        if (rollupsUpserted > 0)
+            var rollupsUpserted = 0;
+            foreach (var g in grouped)
+            {
+                var hourBucket = new DateTime(g.Year, g.Month, g.Day, g.Hour, 0, 0, DateTimeKind.Utc);
+                var key = (g.DeviceId, g.EnvironmentKind, g.MetricKey, hourBucket);
+                var unit = g.Unit ?? string.Empty;
+
+                if (!rollupLookup.TryGetValue(key, out var existing))
+                {
+                    var created = new MetricHourlyRollup
+                    {
+                        DeviceId = g.DeviceId,
+                        EnvironmentKind = g.EnvironmentKind,
+                        MetricKey = g.MetricKey,
+                        Unit = unit,
+                        HourBucketUtc = hourBucket,
+                        MinValue = Math.Round(g.MinValue, 3),
+                        AvgValue = Math.Round(g.AvgValue, 3),
+                        MaxValue = Math.Round(g.MaxValue, 3),
+                        SampleCount = g.SampleCount
+                    };
+                    db.MetricHourlyRollups.Add(created);
+                    rollupLookup[key] = created;
+                    rollupsUpserted++;
+                }
+                else if (g.SampleCount >= existing.SampleCount)
+                {
+                    // Never overwrite a complete hourly rollup with a smaller/partial sample count
+                    existing.Unit = string.IsNullOrWhiteSpace(unit) ? existing.Unit : unit;
+                    existing.MinValue = Math.Round(g.MinValue, 3);
+                    existing.AvgValue = Math.Round(g.AvgValue, 3);
+                    existing.MaxValue = Math.Round(g.MaxValue, 3);
+                    existing.SampleCount = g.SampleCount;
+                    rollupsUpserted++;
+                }
+            }
+
+            if (rollupsUpserted > 0)
+            {
+                await db.SaveChangesAsync(ct);
+            }
+
+            // 2. Delete expired raw samples in batches of TOP (5000) to avoid SQL Express table locks & log bloat
+            var rawDeleted = await DeleteInBatchesAsync(db, isRawTable: true, rawCutoffFloor, ct);
+
+            // 3. Delete expired hourly rollups in batches of TOP (5000)
+            var hourlyDeleted = await DeleteInBatchesAsync(db, isRawTable: false, hourlyCutoff, ct);
+
+            _logger.LogInformation(
+                "RetentionJob hoàn tất: tổng hợp {Rollups} bản ghi giờ, xóa {Raw} mẫu raw (> {RawDays}d), xóa {Hourly} mẫu giờ (> {HourlyDays}d).",
+                rollupsUpserted, rawDeleted, rawDays, hourlyDeleted, hourlyDays);
+
+            return new RetentionRunResult(rollupsUpserted, rawDeleted, hourlyDeleted, nowUtc);
+        }
+        finally
         {
-            await db.SaveChangesAsync(ct);
+            _runGate.Release();
         }
-
-        // 2. Delete expired raw samples in batches of TOP (5000) to avoid SQL Express table locks & log bloat
-        var rawDeleted = await DeleteInBatchesAsync(db, isRawTable: true, rawCutoff, ct);
-
-        // 3. Delete expired hourly rollups in batches of TOP (5000)
-        var hourlyDeleted = await DeleteInBatchesAsync(db, isRawTable: false, hourlyCutoff, ct);
-
-        _logger.LogInformation(
-            "RetentionJob hoàn tất: tổng hợp {Rollups} bản ghi giờ, xóa {Raw} mẫu raw (> {RawDays}d), xóa {Hourly} mẫu giờ (> {HourlyDays}d).",
-            rollupsUpserted, rawDeleted, rawDays, hourlyDeleted, hourlyDays);
-
-        return new RetentionRunResult(rollupsUpserted, rawDeleted, hourlyDeleted, nowUtc);
     }
 
     private static async Task<int> DeleteInBatchesAsync(AppDbContext db, bool isRawTable, DateTime cutoffUtc, CancellationToken ct)
@@ -171,4 +221,3 @@ public sealed class RetentionJob : BackgroundService, IRetentionRunner
         return int.TryParse(setting?.Value, out var val) && val > 0 ? val : fallback;
     }
 }
-

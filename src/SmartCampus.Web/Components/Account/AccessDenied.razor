@@ -5,19 +5,34 @@
 <PageTitle>Không có quyền truy cập — Smart Campus Monitor</PageTitle>
 
 <div class="noc-theme-dark" style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--noc-canvas);color:var(--noc-text-primary);padding:24px;">
-    <div style="width:100%;max-width:440px;background:var(--noc-surface);border:1px solid var(--noc-border);border-radius:16px;padding:32px;">
+    <main style="width:100%;max-width:440px;background:var(--noc-surface);border:1px solid var(--noc-border);border-radius:16px;padding:32px;">
         <div style="width:44px;height:44px;border-radius:10px;background:var(--noc-surface-raised);border:1px solid var(--noc-border);display:flex;align-items:center;justify-content:center;color:var(--noc-text-secondary);margin-bottom:20px;">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
         </div>
-        <h2 style="margin:0 0 8px 0;font-size:20px;font-weight:500;letter-spacing:-0.01em;">Không có quyền truy cập</h2>
+        <h1 style="margin:0 0 8px 0;font-size:20px;font-weight:500;letter-spacing:-0.01em;">Không có quyền truy cập</h1>
         <p style="margin:0;color:var(--noc-text-secondary);font-size:14px;line-height:1.55;">
-            Tài khoản hiện tại không có quyền mở chức năng này. Trang Cài đặt và Phân quyền chỉ dành cho vai trò Admin hệ thống.
+            Tài khoản hiện tại không có quyền mở chức năng này. Trang Cài đặt &amp; Phân quyền chỉ dành cho Admin hệ thống, và các chức năng phát hiện/vận hành thiết bị yêu cầu vai trò Quản trị mạng (QTM) hoặc Admin.
         </p>
-        <div style="margin-top:24px;display:flex;gap:12px;">
+        <div style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap;">
             <a href="/" style="height:36px;padding:0 16px;border-radius:8px;background:var(--noc-text-primary);color:var(--noc-chrome);text-decoration:none;font-weight:500;font-size:14px;display:inline-flex;align-items:center;">Về trang tổng quan</a>
-            <a href="/account/logout" style="height:36px;padding:0 16px;border-radius:8px;border:1px solid var(--noc-border-strong);color:var(--noc-text-primary);text-decoration:none;font-weight:500;font-size:14px;display:inline-flex;align-items:center;">Đổi tài khoản</a>
+            <form method="post" action="/account/logout" style="margin:0;">
+                @if (!string.IsNullOrEmpty(AntiforgeryRequestToken))
+                {
+                    <input type="hidden" name="__RequestVerificationToken" value="@AntiforgeryRequestToken" />
+                }
+                else
+                {
+                    <AntiforgeryToken />
+                }
+                <button type="submit" style="height:36px;padding:0 16px;border-radius:8px;border:1px solid var(--noc-border-strong);background:transparent;color:var(--noc-text-primary);font-weight:500;font-size:14px;display:inline-flex;align-items:center;cursor:pointer;">Đổi tài khoản</button>
+            </form>
         </div>
-    </div>
+    </main>
 </div>
+
+@code {
+    [CascadingParameter(Name = "AntiforgeryRequestToken")]
+    private string? AntiforgeryRequestToken { get; set; }
+}

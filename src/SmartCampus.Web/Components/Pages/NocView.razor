@@ -14,16 +14,16 @@
         <div class="d-flex align-center gap-3">
             <span class="live-dot" style="width:10px;height:10px;"></span>
             <div>
-                <h1 class="ma-0" style="font-size:22px;font-weight:500;letter-spacing:-0.015em;color:#EDF0F5;">
+                <h1 class="ma-0" style="font-size:22px;font-weight:500;letter-spacing:-0.015em;color:var(--noc-text-primary);">
                     Màn hình trực NOC
                 </h1>
-                <div class="font-mono mt-1" style="font-size:12px;color:#9AA3B2;">
-                    Học viện Kỹ thuật và Công nghệ An ninh · Cập nhật @_clock.ToString("HH:mm:ss dd/MM/yyyy")
+                <div class="font-mono mt-1" style="font-size:12px;color:var(--noc-text-secondary);">
+                    Học viện Kỹ thuật và Công nghệ An ninh · Chế độ @_summary.ActiveEnvironment · Dữ liệu đo: @(_summary.LastDataUpdatedUtc.HasValue ? _summary.LastDataUpdatedUtc.Value.ToLocalTime().ToString("HH:mm:ss dd/MM/yyyy") : "Chưa có phép đo hợp lệ")
                 </div>
             </div>
         </div>
 
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
             <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                        Href="/" StartIcon="@Icons.Material.Outlined.ArrowBack">
                 Tổng quan
@@ -42,39 +42,42 @@
     <!-- Calm high-contrast NOC summary strip -->
     <MudGrid Spacing="3" Class="mb-6">
         <MudItem xs="6" md="3">
-            <div style="background:#161A20;border:1px solid rgba(237,240,245,0.08);border-radius:12px;padding:20px;">
-                <div style="font-size:12px;font-weight:500;color:#9AA3B2;">Sức khỏe hạ tầng</div>
-                <div class="tabular-nums mt-2" style="@($"font-size:40px;font-weight:500;line-height:1.1;color:{(_summary.HealthPercent >= 90 ? "#5ED4A1" : _summary.HealthPercent >= 70 ? "#F0B44C" : "#F28080")};")">
-                    @_summary.HealthPercent.ToString("0.0")%
+            <div style="background:var(--noc-surface);border:1px solid var(--noc-border);border-radius:12px;padding:20px;">
+                <div style="font-size:12px;font-weight:500;color:var(--noc-text-secondary);">Sức khỏe hạ tầng</div>
+                <div class="tabular-nums mt-2" style="@($"font-size:{(_summary.HealthPercent.HasValue ? "40px" : "24px")};font-weight:500;line-height:1.2;color:{(_summary.HealthPercent is >= 90 ? "var(--noc-online-text)" : _summary.HealthPercent is >= 70 ? "var(--noc-warning-text)" : _summary.HealthPercent.HasValue ? "var(--noc-critical-text)" : "var(--noc-text-secondary)")};")">
+                    @_summary.HealthLabel
+                </div>
+                <div class="font-mono mt-1" style="font-size:11px;color:var(--noc-text-muted);">
+                    Bao phủ @_summary.ValidMonitoredCount/@_summary.ExpectedMonitoredCount (@(_summary.CoveragePercent.HasValue ? $"{_summary.CoveragePercent.Value:0.0}%" : "—"))@(_summary.StaleCount > 0 ? $" · Quá hạn {_summary.StaleCount}" : "")
                 </div>
             </div>
         </MudItem>
         <MudItem xs="6" md="3">
-            <div style="background:#161A20;border:1px solid rgba(237,240,245,0.08);border-radius:12px;padding:20px;">
-                <div style="font-size:12px;font-weight:500;color:#9AA3B2;">Đang hoạt động</div>
-                <div class="tabular-nums mt-2" style="font-size:40px;font-weight:500;line-height:1.1;color:#EDF0F5;">@_summary.OnlineCount</div>
+            <div style="background:var(--noc-surface);border:1px solid var(--noc-border);border-radius:12px;padding:20px;">
+                <div style="font-size:12px;font-weight:500;color:var(--noc-text-secondary);">Đang hoạt động</div>
+                <div class="tabular-nums mt-2" style="font-size:40px;font-weight:500;line-height:1.1;color:var(--noc-text-primary);">@_summary.OnlineCount</div>
             </div>
         </MudItem>
         <MudItem xs="6" md="3">
-            <div style="@($"background:{(_summary.CriticalCount > 0 ? "#241618" : "#161A20")};border:1px solid {(_summary.CriticalCount > 0 ? "rgba(224,82,82,0.36)" : "rgba(237,240,245,0.08)")};border-radius:12px;padding:20px;")">
-                <div style="font-size:12px;font-weight:500;color:#9AA3B2;">Sự cố gốc</div>
-                <div class="tabular-nums mt-2" style="@($"font-size:40px;font-weight:500;line-height:1.1;color:{(_summary.CriticalCount > 0 ? "#F28080" : "#EDF0F5")};")">@_summary.CriticalCount</div>
+            <div style="@($"background:{(_summary.CriticalCount > 0 ? "var(--noc-critical-bg)" : "var(--noc-surface)")};border:1px solid {(_summary.CriticalCount > 0 ? "var(--noc-critical-border)" : "var(--noc-border)")};border-radius:12px;padding:20px;")">
+                <div style="font-size:12px;font-weight:500;color:var(--noc-text-secondary);">Sự cố gốc</div>
+                <div class="tabular-nums mt-2" style="@($"font-size:40px;font-weight:500;line-height:1.1;color:{(_summary.CriticalCount > 0 ? "var(--noc-critical-text)" : "var(--noc-text-primary)")};")">@_summary.CriticalCount</div>
             </div>
         </MudItem>
         <MudItem xs="6" md="3">
-            <div style="@($"background:{(_summary.SuppressedCount > 0 ? "#241B15" : "#161A20")};border:1px solid {(_summary.SuppressedCount > 0 ? "rgba(224,123,57,0.36)" : "rgba(237,240,245,0.08)")};border-radius:12px;padding:20px;")">
-                <div style="font-size:12px;font-weight:500;color:#9AA3B2;">Bị cô lập (BFS)</div>
-                <div class="tabular-nums mt-2" style="@($"font-size:40px;font-weight:500;line-height:1.1;color:{(_summary.SuppressedCount > 0 ? "#F3A26B" : "#EDF0F5")};")">@_summary.SuppressedCount</div>
+            <div style="@($"background:{(_summary.SuppressedCount > 0 ? "var(--noc-suppressed-bg)" : "var(--noc-surface)")};border:1px solid {(_summary.SuppressedCount > 0 ? "var(--noc-suppressed-border)" : "var(--noc-border)")};border-radius:12px;padding:20px;")">
+                <div style="font-size:12px;font-weight:500;color:var(--noc-text-secondary);">Bị cô lập (BFS)</div>
+                <div class="tabular-nums mt-2" style="@($"font-size:40px;font-weight:500;line-height:1.1;color:{(_summary.SuppressedCount > 0 ? "var(--noc-suppressed-text)" : "var(--noc-text-primary)")};")">@_summary.SuppressedCount</div>
             </div>
         </MudItem>
     </MudGrid>
 
     <MudGrid Spacing="3">
         <MudItem xs="12" lg="8">
-            <div style="background:#161A20;border:1px solid rgba(237,240,245,0.08);border-radius:12px;padding:20px;">
+            <div style="background:var(--noc-surface);border:1px solid var(--noc-border);border-radius:12px;padding:20px;">
                 <div class="d-flex justify-space-between align-center mb-4">
-                    <span style="font-size:15px;font-weight:500;color:#EDF0F5;">Trạng thái thiết bị</span>
-                    <span class="font-mono" style="font-size:12px;color:#9AA3B2;">@_devices.Count thiết bị</span>
+                    <span style="font-size:15px;font-weight:500;color:var(--noc-text-primary);">Trạng thái thiết bị</span>
+                    <span class="font-mono" style="font-size:12px;color:var(--noc-text-secondary);">@_devices.Count thiết bị</span>
                 </div>
                 <MudGrid Spacing="2">
                     @foreach (var d in _devices)
@@ -84,13 +87,13 @@
                             <a href="@($"/devices/{d.Id}")" style="text-decoration:none;display:block;height:100%;">
                                 <div style="@($"background:{bg};border:1px solid {border};border-radius:8px;padding:12px;height:100%;")">
                                     <div class="d-flex justify-space-between align-center">
-                                        <span class="font-mono" style="font-weight:500;font-size:13px;color:#EDF0F5;">@d.AssetCode</span>
+                                        <span class="font-mono" style="font-weight:500;font-size:13px;color:var(--noc-text-primary);">@d.AssetCode</span>
                                         <span style="@($"width:8px;height:8px;border-radius:50%;background:{dot};display:inline-block;")"></span>
                                     </div>
-                                    <div style="font-size:12px;color:#9AA3B2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" class="mt-1">
+                                    <div style="font-size:12px;color:var(--noc-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" class="mt-1">
                                         @d.Name
                                     </div>
-                                    <div style="font-size:11px;color:#70798A;" class="tabular-nums mt-1">
+                                    <div style="font-size:11px;color:var(--noc-text-muted);" class="tabular-nums mt-1">
                                         @(d.IpAddress ?? "—") · @d.DeviceType
                                     </div>
                                 </div>
@@ -102,15 +105,15 @@
         </MudItem>
 
         <MudItem xs="12" lg="4">
-            <div style="background:#161A20;border:1px solid rgba(237,240,245,0.08);border-radius:12px;padding:20px;height:100%;">
+            <div style="background:var(--noc-surface);border:1px solid var(--noc-border);border-radius:12px;padding:20px;height:100%;">
                 <div class="d-flex justify-space-between align-center mb-4">
-                    <span style="font-size:15px;font-weight:500;color:#EDF0F5;">Cảnh báo đang mở</span>
-                    <span class="font-mono" style="font-size:12px;color:#9AA3B2;">@_alerts.Count sự kiện</span>
+                    <span style="font-size:15px;font-weight:500;color:var(--noc-text-primary);">Cảnh báo đang mở</span>
+                    <span class="font-mono" style="font-size:12px;color:var(--noc-text-secondary);">@_alerts.Count sự kiện</span>
                 </div>
                 @if (_alerts.Count == 0)
                 {
-                    <div class="d-flex align-center justify-center gap-2" style="padding:24px;color:#5ED4A1;border:1px solid rgba(52,179,126,0.24);background:rgba(52,179,126,0.08);border-radius:8px;font-size:13px;">
-                        <MudIcon Icon="@Icons.Material.Outlined.CheckCircle" Size="Size.Small" Style="color:#5ED4A1;" />
+                    <div class="d-flex align-center justify-center gap-2" style="padding:24px;color:var(--noc-online-text);border:1px solid var(--noc-online-border);background:var(--noc-online-bg);border-radius:8px;font-size:13px;">
+                        <MudIcon Icon="@Icons.Material.Outlined.CheckCircle" Size="Size.Small" Style="color:var(--noc-online-text);" />
                         <span>Hệ thống ổn định, không có cảnh báo</span>
                     </div>
                 }
@@ -119,20 +122,20 @@
                     <div class="d-flex flex-column gap-2">
                         @foreach (var a in _alerts.Take(10))
                         {
-                            var borderCol = a.State == AlertState.Suppressed ? "#E07B39" : (a.Severity == AlertSeverity.Critical ? "#E05252" : "#D99429");
-                            <div style="@($"background:#181C22;border:1px solid rgba(237,240,245,0.08);border-left:3px solid {borderCol};border-radius:8px;padding:12px;")">
+                            var borderCol = a.State == AlertState.Suppressed ? "var(--noc-suppressed)" : (a.Severity == AlertSeverity.Critical ? "var(--noc-critical)" : "var(--noc-warning)");
+                            <div style="@($"background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-left:3px solid {borderCol};border-radius:8px;padding:12px;")">
                                 <div class="d-flex justify-space-between align-baseline gap-2">
-                                    <span class="font-mono" style="font-weight:500;font-size:13px;color:#EDF0F5;">@a.Device?.AssetCode</span>
-                                    <span style="font-size:11px;color:#70798A;" class="tabular-nums">@a.FirstSeenUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                    <span class="font-mono" style="font-weight:500;font-size:13px;color:var(--noc-text-primary);">@a.Device?.AssetCode</span>
+                                    <span style="font-size:11px;color:var(--noc-text-muted);" class="tabular-nums">@a.FirstSeenUtc.ToLocalTime().ToString("HH:mm:ss")</span>
                                 </div>
-                                <div style="font-size:12px;color:#9AA3B2;" class="mt-1">@a.Message</div>
+                                <div style="font-size:12px;color:var(--noc-text-secondary);" class="mt-1">@a.Message</div>
                                 @if (a.State == AlertState.Suppressed)
                                 {
-                                    <div style="font-size:12px;color:#F3A26B;" class="mt-1">Đã nén (BFS) do nút gốc @a.RootCauseAlert?.Device?.AssetCode</div>
+                                    <div style="font-size:12px;color:var(--noc-suppressed-text);" class="mt-1">Đã nén (BFS) do nút gốc @a.RootCauseAlert?.Device?.AssetCode</div>
                                 }
                                 else if (a.AffectedCount > 0)
                                 {
-                                    <div style="font-size:12px;color:#F28080;" class="mt-1">Nguyên nhân gốc · ảnh hưởng @a.AffectedCount thiết bị con</div>
+                                    <div style="font-size:12px;color:var(--noc-critical-text);" class="mt-1">Nguyên nhân gốc · ảnh hưởng @a.AffectedCount thiết bị con</div>
                                 }
                             </div>
                         }
@@ -144,17 +147,20 @@
 </div>
 
 @code {
-    private DashboardSummaryDto _summary = new(0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0);
+    private DashboardSummaryDto _summary = new(0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0);
     private List<Device> _devices = [];
     private List<Alert> _alerts = [];
     private DateTime _clock = DateTime.Now;
     private PeriodicTimer? _timer;
     private readonly CancellationTokenSource _cts = new();
+    private volatile bool _disposed;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private int _refreshPending;
 
     protected override async Task OnInitializedAsync()
     {
-        EventBus.OnEvent += HandleEvent;
         await LoadAsync();
+        EventBus.OnEvent += HandleEvent;
         _timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         _ = RunClockLoopAsync();
     }
@@ -163,53 +169,115 @@
     {
         try
         {
-            while (_timer is not null && await _timer.WaitForNextTickAsync(_cts.Token))
+            while (!_disposed && _timer is not null && await _timer.WaitForNextTickAsync(_cts.Token))
             {
-                await InvokeAsync(async () =>
-                {
-                    await LoadAsync();
-                    StateHasChanged();
-                });
+                await SafeInvokeAsync(RunCoalescedRefreshAsync);
             }
         }
         catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
     }
 
     private void HandleEvent(MonitoringUpdateEvent evt)
     {
-        if (evt.EventType is "Alert" or "Topology" or "DeviceStatus")
-            _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+        if (_disposed) return;
+        if (evt.EventType is "Alert" or "Topology" or "DeviceStatus" or "Simulation")
+            _ = SafeInvokeAsync(RunCoalescedRefreshAsync);
+    }
+
+    private async Task RunCoalescedRefreshAsync()
+    {
+        if (_disposed) return;
+        bool entered = false;
+        try
+        {
+            entered = await _refreshGate.WaitAsync(0);
+            if (!entered)
+            {
+                Interlocked.Exchange(ref _refreshPending, 1);
+                return;
+            }
+
+            do
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                if (_disposed) return;
+                await LoadAsync();
+                if (!_disposed) StateHasChanged();
+            }
+            while (!_disposed && Interlocked.Exchange(ref _refreshPending, 0) == 1);
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* Keep periodic timer alive despite transient DB errors */ }
+        finally
+        {
+            if (entered)
+            {
+                try { _refreshGate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private async Task SafeInvokeAsync(Func<Task> action)
+    {
+        if (_disposed) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await action();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore circuit teardown */ }
     }
 
     private async Task LoadAsync()
     {
-        _summary = await DashboardSvc.GetSummaryAsync();
-        _devices = await DeviceSvc.GetDevicesAsync();
-        _alerts = await OpsSvc.GetAlertsAsync(includeResolved: false, maxRows: 20);
-        _clock = DateTime.Now;
+        try
+        {
+            _summary = await DashboardSvc.GetSummaryAsync();
+            _devices = await DeviceSvc.GetDevicesAsync();
+            _alerts = await OpsSvc.GetAlertsAsync(includeResolved: false, maxRows: 20);
+            _clock = DateTime.Now;
+        }
+        catch { /* ignore transient query error */ }
     }
 
-    private Task ToggleFullscreenAsync() =>
-        JS.InvokeVoidAsync("SmartCampusHelpers.toggleFullscreen", "noc-wallboard-root").AsTask();
+    private async Task ToggleFullscreenAsync()
+    {
+        if (_disposed) return;
+        try
+        {
+            await JS.InvokeVoidAsync("SmartCampusHelpers.toggleFullscreen", "noc-wallboard-root");
+        }
+        catch { /* ignore circuit teardown */ }
+    }
 
     private static (string Bg, string Border, string Dot) GetTileStyle(Device d)
     {
-        if (d.IsSuppressed) return ("#251B15", "rgba(224,123,57,0.38)", "#E07B39");
+        if (d.IsSuppressed) return ("var(--noc-suppressed-bg)", "var(--noc-suppressed-border)", "var(--noc-suppressed)");
         return d.OperationalStatus switch
         {
-            OperationalStatus.Online => ("#181C22", "rgba(237,240,245,0.08)", "#34B37E"),
-            OperationalStatus.Warning => ("#241E14", "rgba(217,148,41,0.34)", "#D99429"),
-            OperationalStatus.Critical => ("#291618", "rgba(224,82,82,0.44)", "#E05252"),
-            OperationalStatus.Maintenance => ("#17202E", "rgba(76,139,245,0.30)", "#4C8BF5"),
-            _ => ("#181C22", "rgba(237,240,245,0.08)", "#70798A")
+            OperationalStatus.Online => ("var(--noc-surface-raised)", "var(--noc-border)", "var(--noc-online)"),
+            OperationalStatus.Warning => ("var(--noc-warning-bg)", "var(--noc-warning-border)", "var(--noc-warning)"),
+            OperationalStatus.Critical => ("var(--noc-critical-bg)", "var(--noc-critical-border)", "var(--noc-critical)"),
+            OperationalStatus.Maintenance => ("var(--noc-info-bg)", "var(--noc-info-border)", "var(--noc-info)"),
+            OperationalStatus.Stale => ("var(--noc-surface-raised)", "var(--noc-border)", "#94A3B8"),
+            _ => ("var(--noc-surface-raised)", "var(--noc-border)", "var(--noc-text-muted)")
         };
     }
 
     public void Dispose()
     {
+        _disposed = true;
         EventBus.OnEvent -= HandleEvent;
-        _cts.Cancel();
+        try { _cts.Cancel(); } catch { }
         _timer?.Dispose();
         _cts.Dispose();
+        _refreshGate.Dispose();
     }
 }

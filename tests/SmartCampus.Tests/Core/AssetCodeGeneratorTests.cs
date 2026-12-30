@@ -17,5 +17,25 @@ public class AssetCodeGeneratorTests
         nextPc.Should().Be("PC-A201-04");
         nextAp.Should().Be("AP-A2-01");
     }
+
+    [Theory]
+    [InlineData("---")]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void SuggestNext_WithDashesOrBlankLocationCode_FallsBackToGenWithoutCrashing(string locationCode)
+    {
+        var code = AssetCodeGenerator.SuggestNext(DeviceType.Workstation, locationCode, []);
+        code.Should().Be("PC-GEN-01");
+    }
+
+    [Fact]
+    public void MacVendorLookup_HandlesBare12HexAndDotSeparatedFormats()
+    {
+        MacVendorLookup.NormalizeMacAddress("001cb3112233").Should().Be("00:1C:B3:11:22:33");
+        MacVendorLookup.NormalizeMacAddress("001c.b311.2233").Should().Be("00:1C:B3:11:22:33");
+
+        var (vendor, _) = MacVendorLookup.Classify("001cb3112233", null, "10.10.1.50");
+        vendor.Should().Be("Apple");
+    }
 }
 

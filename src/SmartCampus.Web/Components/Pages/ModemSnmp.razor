@@ -1,8 +1,12 @@
 @page "/modem-snmp"
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
-@implements IDisposable
+@implements IAsyncDisposable
+@using System.Net
+@using Microsoft.AspNetCore.Http
 @using SmartCampus.Web.Services
 @inject ModemSnmpService ModemSvc
+@inject NacPolicyService NacSvc
+@inject IHttpContextAccessor HttpContextAccessor
 @inject DeviceAssetService DeviceSvc
 @inject LocationService LocationSvc
 @inject OperationsService OpsSvc
@@ -47,10 +51,12 @@
                 }
             </MudSelect>
 
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-                       Disabled="_isPolling" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="PollSelectedNowAsync">
-                @(_isPolling ? "Đang đọc SNMP..." : "Quét SNMP ngay")
-            </MudButton>
+            <AuthorizeView Policy="@AppPolicies.Operator">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           Disabled="_isPolling" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="PollSelectedNowAsync">
+                    @(_isPolling ? "Đang đọc SNMP..." : "Quét SNMP ngay")
+                </MudButton>
+            </AuthorizeView>
         }
 
         <AuthorizeView Policy="@AppPolicies.Operator">
@@ -74,7 +80,7 @@
                     @(_selectedProfile.IsPeriodicPaused ? "Tiếp tục" : "Tạm dừng")
                 </MudButton>
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
-                           StartIcon="@Icons.Material.Outlined.DeleteOutline" OnClick="DeleteSelectedModem">
+                           StartIcon="@Icons.Material.Outlined.DeleteOutline" OnClick="@(() => _showDeleteModemDialog = true)">
                     Xóa
                 </MudButton>
             }
@@ -86,6 +92,13 @@
         </MudButton>
     </div>
 </div>
+
+@if (ModemSvc.IsBlockedByLabMode)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+        Hệ thống đang chạy <strong>Lab Mode (Mô phỏng)</strong> nên đã tạm khóa truy vấn SNMP thật tới Modem/Router. Vào <MudLink Href="/settings">Cài đặt (/settings)</MudLink> tắt Lab Mode để bật quét SNMP thật.
+    </MudAlert>
+}
 
 @if (_profiles.Count == 0)
 {
@@ -343,6 +356,12 @@ else if (_selectedProfile is not null)
                         {
                             <span class="noc-meta">Chỉ có Layer-2</span>
                         }
+                        @if (_blockedLookup.IsBlocked(context.IpAddress, context.MacAddress))
+                        {
+                            <div class="mt-1">
+                                <span class="noc-tag status-pill-critical" style="font-size:11px;">ĐÃ CHẶN MẠNG (NAC)</span>
+                            </div>
+                        }
                     </MudTd>
                     <MudTd>
                         <span class="font-mono" style="font-size:12px;">@context.MacAddress</span>
@@ -385,10 +404,18 @@ else if (_selectedProfile is not null)
                                 Lịch sử Ping
                             </MudButton>
                             <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
-                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn mr-1"
                                            OnClick="@(() => OpenPromoteDialog(context))">
                                     Đưa vào Danh mục
                                 </MudButton>
+                                @if (!_blockedLookup.IsBlocked(context.IpAddress, context.MacAddress))
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Error"
+                                               StartIcon="@Icons.Material.Outlined.Block"
+                                               OnClick="@(() => RequestBlockClient(context))">
+                                        Chặn mạng
+                                    </MudButton>
+                                }
                             </AuthorizeView>
                         }
                     </MudTd>
@@ -496,7 +523,7 @@ else if (_selectedProfile is not null)
         </MudTabPanel>
 
         <!-- TAB 3: BANDWIDTH & CLIENT HISTORY CHARTS + SYSTEM MIB -->
-        <MudTabPanel Text="Biểu đồ &amp; Thông tin Modem" Icon="@Icons.Material.Outlined.ShowChart">
+        <MudTabPanel Text="Biểu đồ & Thông tin Modem" Icon="@Icons.Material.Outlined.ShowChart">
             <MudGrid Spacing="3">
                 <MudItem xs="12" lg="7">
                     <MudPaper Elevation="0" Class="pa-4" Style="background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-radius:8px;">
@@ -730,7 +757,7 @@ else if (_selectedProfile is not null)
             <div>
                 <div style="font-weight:600;color:var(--noc-text-primary);" class="mb-1">3. Trường hợp chưa có Router phụ (đang dùng thẳng Modem FPT gia đình)</div>
                 <div class="noc-meta" style="line-height:1.65;">
-                    • Để vẫn giám sát được toàn bộ điện thoại, laptop, PC đang nối vào Modem FPT ngay lập tức mà không cần SNMP từ Modem, hãy dùng mục <strong>Thiết bị cùng mạng</strong> (<code>/lan-monitor</code>) ngay phía trên trên menu trái (tự quét toàn bộ thiết bị cùng Wi-Fi/LAN và ghi biểu đồ lịch sử Ping).<br />
+                    • Để vẫn giám sát được toàn bộ điện thoại, laptop, PC đang nối vào Modem FPT ngay lập tức mà không cần SNMP từ Modem, hãy dùng mục <strong>Thiết bị cùng mạng</strong> (<code>/lan-monitor</code>) ngay phía trên trong menu trái (tự quét toàn bộ thiết bị cùng Wi-Fi/LAN và ghi biểu đồ lịch sử Ping).<br />
                     • Nếu muốn kiểm thử giao diện <strong>Giám sát Modem (SNMP)</strong> này ngay trên Windows: bật <em>Simple Network Management Protocol (SNMP)</em> trong <em>Optional Features</em> của Windows, cấu hình Community <code>public</code> trong <code>services.msc → SNMP Service</code> rồi thêm IP <code>127.0.0.1</code> tại đây.
                 </div>
             </div>
@@ -741,7 +768,51 @@ else if (_selectedProfile is not null)
     </DialogActions>
 </MudDialog>
 
+<!-- DIALOG: CONFIRM DELETE MODEM -->
+<MudDialog @bind-Visible="_showDeleteModemDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Xác nhận xóa Modem SNMP</MudText></TitleContent>
+    <DialogContent>
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+            Hành động này sẽ xóa cấu hình SNMP và toàn bộ lịch sử thu thập của Modem khỏi danh sách giám sát.
+        </MudAlert>
+        <MudText Typo="Typo.body2">
+            Bạn có chắc chắn muốn xóa <strong>@_selectedProfile?.Name</strong> (<span class="font-mono">@_selectedProfile?.IpAddress</span>)?
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => _showDeleteModemDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="ConfirmDeleteSelectedModemAsync">Xóa Modem</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Confirm Block Client (NAC) -->
+<MudDialog @bind-Visible="_showBlockClientDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Color="Color.Error">Xác nhận chặn mạng thiết bị kết nối (NAC)</MudText></TitleContent>
+    <DialogContent>
+        @if (_blockClientTarget is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">
+                Chặn mạng thiết bị <span class="font-mono"><strong>@_blockClientTarget.IpAddress</strong></span>
+                @(!string.IsNullOrWhiteSpace(_blockClientTarget.MacAddress) ? $" (MAC: {_blockClientTarget.MacAddress})" : "")?
+            </MudAlert>
+            <MudTextField @bind-Value="_blockClientReason" Label="Lý do chặn mạng" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showBlockClientDialog = false)" Disabled="_blockingClient">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_blockingClient" OnClick="ConfirmBlockClientAsync">
+            @(_blockingClient ? "Đang chặn..." : "Xác nhận chặn mạng")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
+    private ActiveBlockedLookup _blockedLookup = new([], [], [], []);
+    private string? _operatorClientIp;
+    private bool _showBlockClientDialog;
+    private ModemClientEntry? _blockClientTarget;
+    private string _blockClientReason = "Chặn thiết bị trái phép từ Giám sát Modem SNMP";
+    private bool _blockingClient;
     private List<ModemProfileConfig> _profiles = [];
     private List<GatewayCandidateDto> _gateways = [];
     private List<Location> _locations = [];
@@ -750,10 +821,14 @@ else if (_selectedProfile is not null)
     private ModemProfileConfig? _selectedProfile;
     private ModemPollSnapshot _snapshot = new();
 
-    private bool _disposed;
+    private volatile bool _disposed;
+    private bool _isOperator;
     private bool _isPolling;
     private int _activeTab;
+    private bool _chartsDirty;
     private bool _hideVirtualInterfaces = true;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private int _refreshPending;
 
     // Client filters
     private string _clientSearch = string.Empty;
@@ -764,6 +839,7 @@ else if (_selectedProfile is not null)
 
     // Add / Edit Modem dialog
     private bool _showModemDialog;
+    private bool _showDeleteModemDialog;
     private string? _editingModemId;
     private string _formName = string.Empty;
     private string _formLocation = "Cổng mạng chính";
@@ -792,6 +868,11 @@ else if (_selectedProfile is not null)
 
     protected override async Task OnInitializedAsync()
     {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _isOperator = user.IsInRole(AppRoles.Admin) || user.IsInRole(AppRoles.QTM);
+        _operatorClientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+        _blockedLookup = await NacSvc.GetActiveBlockedLookupAsync();
+
         _gateways = ModemSvc.DetectDefaultGateways();
         _locations = await LocationSvc.GetAllAsync();
         if (_locations.Count > 0) _promoteLocationId = _locations[0].Id;
@@ -803,10 +884,9 @@ else if (_selectedProfile is not null)
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_activeTab == 2 && _selectedProfile is not null)
-        {
-            await RenderChartsAsync();
-        }
+        if (_disposed || _activeTab != 2 || _selectedProfile is null || !_chartsDirty) return;
+        _chartsDirty = false;
+        await RenderChartsAsync();
     }
 
     private void ReloadState()
@@ -865,27 +945,41 @@ else if (_selectedProfile is not null)
         _filteredClients = q.ToList();
     }
 
-    private async Task OnSelectModemAsync(string id)
+    private Task OnSelectModemAsync(string id)
     {
         _selectedModemId = id;
         _clientInterfaceFilter = string.Empty;
         ReloadState();
-        if (_activeTab == 2) await RenderChartsAsync();
+        if (_activeTab == 2) _chartsDirty = true;
+        return Task.CompletedTask;
     }
 
     private async Task OnTabChangedAsync(int index)
     {
+        if (_activeTab == 2 && index != 2)
+        {
+            await DisposeModemChartsAsync();
+        }
         _activeTab = index;
         if (_activeTab == 2 && _selectedProfile is not null)
         {
-            await Task.Yield();
-            await RenderChartsAsync();
+            _chartsDirty = true;
         }
+    }
+
+    private async Task DisposeModemChartsAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("SmartCampusCharts.dispose", "modem-bw-chart");
+            await JS.InvokeVoidAsync("SmartCampusCharts.dispose", "modem-clients-chart");
+        }
+        catch { /* ignore circuit teardown */ }
     }
 
     private async Task PollSelectedNowAsync()
     {
-        if (_selectedProfile is null || _isPolling) return;
+        if (!_isOperator || _selectedProfile is null || _isPolling) return;
         _isPolling = true;
         StateHasChanged();
         try
@@ -897,7 +991,11 @@ else if (_selectedProfile is not null)
             else
                 Snackbar.Add(_snapshot.StatusMessage, Severity.Warning);
 
-            if (_activeTab == 2) await RenderChartsAsync();
+            if (_activeTab == 2) _chartsDirty = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi quét SNMP Modem: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -908,6 +1006,7 @@ else if (_selectedProfile is not null)
 
     private void OpenAddDialog()
     {
+        if (!_isOperator) return;
         _editingModemId = null;
         _testResult = null;
         var defaultGw = _gateways.FirstOrDefault()?.GatewayIp ?? "192.168.1.1";
@@ -928,6 +1027,7 @@ else if (_selectedProfile is not null)
 
     private void OpenAddDialogWithGateway(GatewayCandidateDto gw)
     {
+        if (!_isOperator) return;
         OpenAddDialog();
         _formIp = gw.GatewayIp;
         _formName = $"Modem Gateway ({gw.InterfaceName})";
@@ -935,7 +1035,7 @@ else if (_selectedProfile is not null)
 
     private void OpenEditDialog()
     {
-        if (_selectedProfile is null) return;
+        if (!_isOperator || _selectedProfile is null) return;
         var creds = ModemSvc.DecryptCredentials(_selectedProfile);
         _editingModemId = _selectedProfile.Id;
         _testResult = null;
@@ -954,10 +1054,44 @@ else if (_selectedProfile is not null)
         _showModemDialog = true;
     }
 
+    private bool ValidateModemForm(out string error)
+    {
+        if (string.IsNullOrWhiteSpace(_formIp) || !IPAddress.TryParse(_formIp.Trim(), out _))
+        {
+            error = "Vui lòng nhập địa chỉ IP Modem/Router hợp lệ (VD: 192.168.1.1).";
+            return false;
+        }
+        if (_formPort is < 1 or > 65535)
+        {
+            error = "Cổng UDP SNMP phải nằm trong khoảng 1–65535.";
+            return false;
+        }
+        if (_formVersion == "3")
+        {
+            if (string.IsNullOrWhiteSpace(_formV3User))
+            {
+                error = "SNMP v3 yêu cầu nhập Username.";
+                return false;
+            }
+            if (_formV3AuthProto != "None" && string.IsNullOrWhiteSpace(_formV3AuthPass))
+            {
+                error = "Vui lòng nhập Auth Password cho SNMP v3 hoặc chọn AuthProtocol = None.";
+                return false;
+            }
+            if (_formV3AuthProto != "None" && _formV3PrivProto != "None" && string.IsNullOrWhiteSpace(_formV3PrivPass))
+            {
+                error = "Vui lòng nhập Priv Password cho SNMP v3 hoặc chọn PrivProtocol = None.";
+                return false;
+            }
+        }
+        error = string.Empty;
+        return true;
+    }
+
     private SnmpCredentials BuildDialogCredentials() => new()
     {
         Version = _formVersion,
-        Port = _formPort,
+        Port = Math.Clamp(_formPort, 1, 65535),
         Community = _formVersion == "3" ? string.Empty : (string.IsNullOrWhiteSpace(_formCommunity) ? "public" : _formCommunity.Trim()),
         Username = _formVersion == "3" ? _formV3User.Trim() : null,
         AuthProtocol = _formVersion == "3" && _formV3AuthProto != "None" ? _formV3AuthProto : null,
@@ -968,9 +1102,10 @@ else if (_selectedProfile is not null)
 
     private async Task TestDialogSnmpAsync()
     {
-        if (string.IsNullOrWhiteSpace(_formIp))
+        if (!_isOperator) return;
+        if (!ValidateModemForm(out var err))
         {
-            Snackbar.Add("Vui lòng nhập địa chỉ IP Modem/Router.", Severity.Warning);
+            Snackbar.Add(err, Severity.Warning);
             return;
         }
         _isTesting = true;
@@ -978,7 +1113,11 @@ else if (_selectedProfile is not null)
         StateHasChanged();
         try
         {
-            _testResult = await ModemSvc.TestConnectionAsync(_formIp.Trim(), _formPort, BuildDialogCredentials());
+            _testResult = await ModemSvc.TestConnectionAsync(_formIp.Trim(), Math.Clamp(_formPort, 1, 65535), BuildDialogCredentials());
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi kiểm tra kết nối SNMP: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -989,52 +1128,75 @@ else if (_selectedProfile is not null)
 
     private async Task SaveModemDialogAsync()
     {
-        if (string.IsNullOrWhiteSpace(_formIp))
+        if (!_isOperator) return;
+        if (!ValidateModemForm(out var err))
         {
-            Snackbar.Add("Vui lòng nhập địa chỉ IP Modem/Router.", Severity.Warning);
+            Snackbar.Add(err, Severity.Warning);
             return;
         }
 
-        var cfg = new ModemProfileConfig
+        try
         {
-            Id = _editingModemId ?? string.Empty,
-            Name = _formName,
-            IpAddress = _formIp.Trim(),
-            Port = _formPort,
-            Version = _formVersion,
-            PollIntervalSeconds = _formPollSec,
-            LocationLabel = _formLocation
-        };
+            var preservePaused = _editingModemId is not null
+                && _selectedProfile is not null
+                && string.Equals(_selectedProfile.Id, _editingModemId, StringComparison.OrdinalIgnoreCase)
+                && _selectedProfile.IsPeriodicPaused;
 
-        var saved = ModemSvc.SaveProfile(cfg, BuildDialogCredentials());
-        _selectedModemId = saved.Id;
-        _showModemDialog = false;
-        ReloadState();
-        Snackbar.Add($"Đã lưu cấu hình Modem {saved.Name} ({saved.IpAddress}).", Severity.Success);
+            var cfg = new ModemProfileConfig
+            {
+                Id = _editingModemId ?? string.Empty,
+                Name = string.IsNullOrWhiteSpace(_formName) ? $"Modem {_formIp.Trim()}" : _formName.Trim(),
+                IpAddress = _formIp.Trim(),
+                Port = Math.Clamp(_formPort, 1, 65535),
+                Version = _formVersion,
+                PollIntervalSeconds = Math.Clamp(_formPollSec, 10, 3600),
+                LocationLabel = string.IsNullOrWhiteSpace(_formLocation) ? "Cổng mạng chính" : _formLocation.Trim(),
+                IsPeriodicPaused = preservePaused
+            };
 
-        await PollSelectedNowAsync();
+            var saved = ModemSvc.SaveProfile(cfg, BuildDialogCredentials());
+            _selectedModemId = saved.Id;
+            _showModemDialog = false;
+            ReloadState();
+            Snackbar.Add($"Đã lưu cấu hình Modem {saved.Name} ({saved.IpAddress}).", Severity.Success);
+
+            if (!preservePaused)
+            {
+                await PollSelectedNowAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lưu cấu hình Modem: {ex.Message}", Severity.Error);
+        }
     }
 
     private void ToggleSelectedPause()
     {
-        if (_selectedProfile is null) return;
+        if (!_isOperator || _selectedProfile is null) return;
         var paused = ModemSvc.TogglePeriodicPause(_selectedProfile.Id);
         ReloadState();
         Snackbar.Add(paused ? "Đã tạm dừng đọc SNMP định kỳ cho Modem này." : "Đã tiếp tục đọc SNMP định kỳ.", Severity.Info);
     }
 
-    private void DeleteSelectedModem()
+    private async Task ConfirmDeleteSelectedModemAsync()
     {
-        if (_selectedProfile is null) return;
+        if (!_isOperator || _selectedProfile is null) return;
         var name = _selectedProfile.Name;
+        var wasChartTab = _activeTab == 2;
         ModemSvc.DeleteProfile(_selectedProfile.Id);
+        _showDeleteModemDialog = false;
+        if (wasChartTab)
+            await DisposeModemChartsAsync();
         ReloadState();
+        if (_activeTab == 2 && _selectedProfile is not null)
+            _chartsDirty = true;
         Snackbar.Add($"Đã xóa Modem '{name}' khỏi danh sách giám sát.", Severity.Warning);
     }
 
     private void SyncAllClientsToLanMonitor()
     {
-        if (_selectedProfile is null) return;
+        if (!_isOperator || _selectedProfile is null) return;
         var count = ModemSvc.SyncClientsToLanMonitor(_selectedProfile.Id, onlineOnly: true);
         if (count > 0)
             Snackbar.Add($"Đã đồng bộ {count} thiết bị có IP sang trang Thiết bị cùng mạng (/lan-monitor).", Severity.Success);
@@ -1044,7 +1206,8 @@ else if (_selectedProfile is not null)
 
     private void SyncSingleAndOpenPing(ModemClientEntry client)
     {
-        if (_selectedProfile is not null && !string.IsNullOrWhiteSpace(client.IpAddress))
+        // Only Operator/Admin may mutate lan-hosts.json; Viewer navigates read-only
+        if (_isOperator && _selectedProfile is not null && !string.IsNullOrWhiteSpace(client.IpAddress))
         {
             ModemSvc.SyncClientsToLanMonitor(_selectedProfile.Id, onlineOnly: false);
         }
@@ -1053,7 +1216,7 @@ else if (_selectedProfile is not null)
 
     private void ClearOfflineClients()
     {
-        if (_selectedProfile is null) return;
+        if (!_isOperator || _selectedProfile is null) return;
         ModemSvc.ClearOfflineClients(_selectedProfile.Id);
         ReloadState();
         Snackbar.Add("Đã xóa các thiết bị đã ngắt kết nối khỏi bảng tạm.", Severity.Info);
@@ -1061,6 +1224,12 @@ else if (_selectedProfile is not null)
 
     private void OpenPromoteDialog(ModemClientEntry client)
     {
+        if (!_isOperator) return;
+        if (_locations.Count == 0)
+        {
+            Snackbar.Add("Chưa có vị trí nào trong hệ thống — hãy tạo vị trí trên trang Danh mục thiết bị trước.", Severity.Warning);
+            return;
+        }
         _promoteTarget = client;
         _promoteName = !string.IsNullOrWhiteSpace(client.Hostname)
             ? client.Hostname
@@ -1078,7 +1247,7 @@ else if (_selectedProfile is not null)
 
     private async Task ConfirmPromoteAsync()
     {
-        if (_promoteTarget is null || _promoteLocationId <= 0) return;
+        if (!_isOperator || _promoteTarget is null || _promoteLocationId <= 0) return;
 
         try
         {
@@ -1124,7 +1293,7 @@ else if (_selectedProfile is not null)
 
     private async Task RenderChartsAsync()
     {
-        if (_snapshot.History.Count == 0) return;
+        if (_disposed || _activeTab != 2 || _selectedProfile is null) return;
         try
         {
             var labels = _snapshot.History.Select(p => p.TimestampUtc.ToLocalTime().ToString("HH:mm:ss")).ToArray();
@@ -1153,25 +1322,122 @@ else if (_selectedProfile is not null)
 
     private void OnMonitoringEvent(MonitoringUpdateEvent evt)
     {
-        if (_disposed || evt.EventType != "ModemSnmp") return;
-        _ = InvokeAsync(async () =>
+        if (_disposed || (evt.EventType != "ModemSnmp" && evt.EventType != "Nac")) return;
+        _ = SafeInvokeAsync(async () =>
         {
-            ReloadState();
-            StateHasChanged();
-            if (_activeTab == 2 && _selectedProfile is not null)
-                await RenderChartsAsync();
+            if (evt.EventType == "Nac")
+                _blockedLookup = await NacSvc.GetActiveBlockedLookupAsync();
+            await RunCoalescedRefreshAsync();
         });
+    }
+
+    private void RequestBlockClient(ModemClientEntry client)
+    {
+        if (!_isOperator || string.IsNullOrWhiteSpace(client.IpAddress)) return;
+        _blockClientTarget = client;
+        _blockClientReason = "Chặn thiết bị trái phép từ Giám sát Modem SNMP";
+        _showBlockClientDialog = true;
+    }
+
+    private async Task ConfirmBlockClientAsync()
+    {
+        if (!_isOperator || _blockClientTarget is null || string.IsNullOrWhiteSpace(_blockClientTarget.IpAddress)) return;
+        _blockingClient = true;
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var actor = user.Identity?.Name ?? "qtm";
+            var role = user.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM;
+
+            var (ok, err, blocked) = await NacSvc.BlockTargetDirectAsync(
+                _blockClientTarget.IpAddress, _blockClientTarget.MacAddress,
+                _blockClientTarget.Hostname ?? _blockClientTarget.Vendor,
+                null, _blockClientTarget.InterfaceName, _blockClientReason,
+                actor, role, _operatorClientIp);
+
+            if (!ok || blocked is null)
+            {
+                Snackbar.Add(err ?? "Không thể chặn thiết bị này.", Severity.Error);
+                return;
+            }
+
+            _showBlockClientDialog = false;
+            _blockedLookup = await NacSvc.GetActiveBlockedLookupAsync();
+            Snackbar.Add($"Đã chặn mạng {blocked.IpAddress}: {blocked.EnforcementMessage}",
+                blocked.EnforcementStatus is NacEnforcementStatus.Enforced or NacEnforcementStatus.Simulated ? Severity.Success : Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi chặn mạng: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _blockingClient = false;
+        }
     }
 
     private void OnThemeChanged()
     {
         if (_disposed) return;
-        _ = InvokeAsync(async () =>
+        _ = SafeInvokeAsync(() =>
         {
-            StateHasChanged();
             if (_activeTab == 2 && _selectedProfile is not null)
-                await RenderChartsAsync();
+                _chartsDirty = true;
+            StateHasChanged();
+            return Task.CompletedTask;
         });
+    }
+
+    private async Task RunCoalescedRefreshAsync()
+    {
+        if (_disposed) return;
+        bool entered = false;
+        try
+        {
+            entered = await _refreshGate.WaitAsync(0);
+            if (!entered)
+            {
+                Interlocked.Exchange(ref _refreshPending, 1);
+                return;
+            }
+
+            do
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                if (_disposed) return;
+                ReloadState();
+                if (_activeTab == 2 && _selectedProfile is not null)
+                    _chartsDirty = true;
+                StateHasChanged();
+            }
+            while (!_disposed && Interlocked.Exchange(ref _refreshPending, 0) == 1);
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore transient refresh errors */ }
+        finally
+        {
+            if (entered)
+            {
+                try { _refreshGate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private async Task SafeInvokeAsync(Func<Task> action)
+    {
+        if (_disposed) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await action();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore circuit teardown */ }
     }
 
     private static string FormatUptime(double? seconds)
@@ -1185,10 +1451,12 @@ else if (_selectedProfile is not null)
         return $"{ts.Minutes}m {ts.Seconds}s";
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         _disposed = true;
         EventBus.OnEvent -= OnMonitoringEvent;
         ThemeState.OnChanged -= OnThemeChanged;
+        await DisposeModemChartsAsync();
+        _refreshGate.Dispose();
     }
 }

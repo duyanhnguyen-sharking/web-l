@@ -1,9 +1,14 @@
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartCampus.Collector.EventBus;
+using SmartCampus.Collector.Services;
 using SmartCampus.Core.Engines;
+using SmartCampus.Core.Entities;
+using SmartCampus.Core.Enums;
 using SmartCampus.Tests.Helpers;
 using SmartCampus.Web.Services;
 
@@ -20,6 +25,20 @@ public class LanMonitorTests
         public string EnvironmentName { get; set; } = "Testing";
         public string ContentRootPath { get; set; }
         public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    private sealed class StubPingProbe : IPingProbe
+    {
+        private readonly Func<string, int, CancellationToken, Task<PingProbeResult>> _handler;
+
+        public StubPingProbe(Func<string, int, CancellationToken, Task<PingProbeResult>> handler)
+            => _handler = handler;
+
+        public static StubPingProbe AlwaysSuccess(long rttMs = 2, int ttl = 64) =>
+            new((_, _, _) => Task.FromResult(SystemIcmpPingProbe.MapReply(IPStatus.Success, rttMs, ttl)));
+
+        public Task<PingProbeResult> PingAsync(string hostOrIp, int timeoutMs, CancellationToken ct = default)
+            => _handler(hostOrIp, timeoutMs, ct);
     }
 
     [Theory]
@@ -44,11 +63,12 @@ public class LanMonitorTests
         Directory.CreateDirectory(tempRoot);
         try
         {
-            var svc = new LanMonitorService(
+            using var svc = new LanMonitorService(
                 new TempWebEnv(tempRoot),
                 new InMemoryDbContextFactory(),
                 new MonitoringEventBus(NullLogger<MonitoringEventBus>.Instance),
-                NullLogger<LanMonitorService>.Instance);
+                NullLogger<LanMonitorService>.Instance,
+                StubPingProbe.AlwaysSuccess(rttMs: 2, ttl: 64));
 
             // Add loopback IP and run immediate Ping
             var added = await svc.AddManualHostAsync("127.0.0.1", "Máy cục bộ", "Test Ping", "Máy tính / Laptop", "Phòng Test");
@@ -80,6 +100,148 @@ public class LanMonitorTests
             // Delete host
             svc.RemoveHost("127.0.0.1").Should().BeTrue();
             svc.GetHostSnapshot("127.0.0.1").Should().BeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+        }
+    }
+
+    [Fact]
+    public async Task LanMonitorService_WhenPingTimesOutOrPermissionDenied_RecordsClearFailureStatus()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"scm-lan-fail-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var probe = new StubPingProbe((ip, _, _) =>
+            {
+                if (ip == "192.168.10.50")
+                    return Task.FromResult(SystemIcmpPingProbe.MapReply(IPStatus.TimedOut, 0, null));
+                return Task.FromResult(SystemIcmpPingProbe.MapException(new SocketException((int)SocketError.AccessDenied)));
+            });
+
+            using var svc = new LanMonitorService(
+                new TempWebEnv(tempRoot),
+                new InMemoryDbContextFactory(),
+                new MonitoringEventBus(NullLogger<MonitoringEventBus>.Instance),
+                NullLogger<LanMonitorService>.Instance,
+                probe);
+
+            var timedOut = await svc.AddManualHostAsync("192.168.10.50", "Phone", null, "Điện thoại / Di động", "Phòng 1");
+            timedOut.LastPingSuccess.Should().BeFalse();
+            timedOut.LastStatusText.Should().Contain("Hết thời gian");
+            timedOut.PingHistory.Should().ContainSingle(p => !p.Success);
+
+            var denied = await svc.AddManualHostAsync("192.168.10.51", "Host", null, "Thiết bị LAN", "Phòng 1");
+            denied.LastPingSuccess.Should().BeFalse();
+            denied.LastStatusText.Should().Contain("Access Denied");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+        }
+    }
+
+    [Fact]
+    public async Task SystemIcmpPingProbe_MapsRepliesExceptionsAndInvalidInputAccurately()
+    {
+        var ok = SystemIcmpPingProbe.MapReply(IPStatus.Success, 4, 128);
+        ok.Success.Should().BeTrue();
+        ok.RoundtripMs.Should().Be(4);
+        ok.Ttl.Should().Be(128);
+        ok.StatusText.Should().Contain("4 ms");
+
+        var unreachable = SystemIcmpPingProbe.MapReply(IPStatus.DestinationHostUnreachable, 0, null);
+        unreachable.Success.Should().BeFalse();
+        unreachable.StatusText.Should().Contain("Không tới đích");
+
+        var accessDenied = SystemIcmpPingProbe.MapException(new PingException("failed", new SocketException((int)SocketError.AccessDenied)));
+        accessDenied.Success.Should().BeFalse();
+        accessDenied.IsError.Should().BeTrue();
+        accessDenied.StatusText.Should().Contain("Access Denied");
+
+        var hostNotFound = SystemIcmpPingProbe.MapException(new PingException("failed", new SocketException((int)SocketError.HostNotFound)));
+        hostNotFound.Success.Should().BeFalse();
+        hostNotFound.StatusText.Should().Contain("Không phân giải");
+
+        var emptyRes = await SystemIcmpPingProbe.Instance.PingAsync("   ", 200);
+        emptyRes.Success.Should().BeFalse();
+        emptyRes.IsError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task LanMonitorService_AtomicSaveReloadsCleanlyUnderConcurrentWrites_AndValidatesIpAndSyncUnlink()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"scm-lan-atomic-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var dbFactory = new InMemoryDbContextFactory();
+            int devId;
+            await using (var db = await dbFactory.CreateDbContextAsync())
+            {
+                var loc = new Location { Code = "B1", Name = "Tòa B", Type = LocationType.Building };
+                db.Locations.Add(loc);
+                await db.SaveChangesAsync();
+
+                var dev = new Device
+                {
+                    AssetCode = "PC-B1-01",
+                    Name = "Lab PC B1",
+                    DeviceType = DeviceType.Workstation,
+                    LocationId = loc.Id,
+                    IpAddress = "10.20.0.15",
+                    AssetStatus = AssetStatus.InUse
+                };
+                db.Devices.Add(dev);
+                await db.SaveChangesAsync();
+                devId = dev.Id;
+            }
+
+            using (var svc = new LanMonitorService(
+                new TempWebEnv(tempRoot),
+                dbFactory,
+                new MonitoringEventBus(NullLogger<MonitoringEventBus>.Instance),
+                NullLogger<LanMonitorService>.Instance,
+                StubPingProbe.AlwaysSuccess()))
+            {
+                // Reject invalid IP
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    svc.AddManualHostAsync("not-an-ip", "Bad", null, "Thiết bị LAN", "Test"));
+                (await svc.PingSingleHostAsync("not-an-ip")).Should().BeNull();
+
+                await svc.SyncManagedDevicesAsync();
+                svc.GetHostSnapshot("10.20.0.15")!.LinkedDeviceId.Should().Be(devId);
+
+                // Decommission device -> SyncManagedDevicesAsync clears stale LinkedDeviceId
+                await using (var db = await dbFactory.CreateDbContextAsync())
+                {
+                    var d = await db.Devices.FindAsync(devId);
+                    d!.AssetStatus = AssetStatus.Decommissioned;
+                    await db.SaveChangesAsync();
+                }
+                await svc.SyncManagedDevicesAsync();
+                svc.GetHostSnapshot("10.20.0.15")!.LinkedDeviceId.Should().BeNull();
+
+                // Concurrent writes must produce valid JSON and leave zero leftover .tmp files
+                var writeTasks = Enumerable.Range(1, 12).Select(i =>
+                    svc.AddManualHostAsync($"10.20.1.{i}", $"Host {i}", null, "Thiết bị LAN", "Lab"));
+                await Task.WhenAll(writeTasks);
+            }
+
+            var appDataDir = Path.Combine(tempRoot, "App_Data");
+            Directory.GetFiles(appDataDir, "*.tmp").Should().BeEmpty();
+
+            using var reloaded = new LanMonitorService(
+                new TempWebEnv(tempRoot),
+                dbFactory,
+                new MonitoringEventBus(NullLogger<MonitoringEventBus>.Instance),
+                NullLogger<LanMonitorService>.Instance,
+                StubPingProbe.AlwaysSuccess());
+
+            reloaded.GetHostsSnapshot().Should().HaveCountGreaterThanOrEqualTo(13);
+            reloaded.GetHostSnapshot("10.20.1.12")!.DisplayName.Should().Be("Host 12");
         }
         finally
         {

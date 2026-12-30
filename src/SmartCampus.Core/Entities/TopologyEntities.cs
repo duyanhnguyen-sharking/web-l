@@ -46,3 +46,35 @@ public class PendingDiscovery
     public int? ApprovedDeviceId { get; set; }
 }
 
+public class BlockedDevice
+{
+    public int Id { get; set; }
+    public string IpAddress { get; set; } = string.Empty;
+    public string? MacAddress { get; set; }
+    public string? Hostname { get; set; }
+
+    public int? PendingDiscoveryId { get; set; }
+    public PendingDiscovery? PendingDiscovery { get; set; }
+
+    public int? SwitchDeviceId { get; set; }
+    public Device? SwitchDevice { get; set; }
+    public string? SwitchPort { get; set; }
+    public int? SwitchIfIndex { get; set; }
+    public string? ExternalRuleId { get; set; }
+
+    public string Reason { get; set; } = string.Empty;
+    public bool IsActive { get; set; } = true;
+
+    public NacEnforcementMode EnforcementMode { get; set; } = NacEnforcementMode.PolicyOnly;
+    public NacEnforcementStatus EnforcementStatus { get; set; } = NacEnforcementStatus.Pending;
+    public string? EnforcementMessage { get; set; }
+
+    public string BlockedBy { get; set; } = string.Empty;
+    public DateTime BlockedUtc { get; set; } = DateTime.UtcNow;
+    public string? ReleasedBy { get; set; }
+    public DateTime? ReleasedUtc { get; set; }
+
+    public int AttemptCount { get; set; }
+    public DateTime? LastAttemptUtc { get; set; }
+}
+

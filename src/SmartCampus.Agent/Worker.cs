@@ -37,6 +37,8 @@ public sealed class Worker : BackgroundService
         _logger.LogInformation("SmartCampus.Agent khởi động — Máy chủ đích: {Url}, Chu kỳ: {Sec}s, AutoUpdate: {AutoUpd}",
             opts.ServerUrl, interval.TotalSeconds, opts.AutoUpdateEnabled);
 
+        _selfUpdater.CleanupOldUpdateArtifacts();
+
         // Wait 1 second so initial Windows CPU counter baseline stabilizes
         await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
 
@@ -77,7 +79,11 @@ public sealed class Worker : BackgroundService
                     {
                         nextUpdateCheckUtc = DateTime.UtcNow.Add(updateCheckPeriod);
                         if (await _selfUpdater.CheckAndApplyUpdateIfAvailableAsync(opts, stoppingToken))
-                            break;
+                        {
+                            // Wait for child --apply-update to stop service; if updater fails, self-heal and resume reporting
+                            await Task.Delay(TimeSpan.FromSeconds(60), stoppingToken);
+                            continue;
+                        }
                     }
                 }
             }

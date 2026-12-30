@@ -1,6 +1,7 @@
 @page "/"
 @attribute [Authorize(Policy = AppPolicies.Viewer)]
 @implements IAsyncDisposable
+@using SmartCampus.Core.Engines
 @inject DashboardQueryService DashboardSvc
 @inject TopologyService TopologySvc
 @inject LocationService LocationSvc
@@ -21,7 +22,11 @@
     <div>
         <h1 class="noc-page-title ma-0">Tổng quan hạ tầng mạng</h1>
         <div class="noc-meta mt-1">
-            Cập nhật lần cuối: <span class="font-mono">@_lastUpdated.ToString("HH:mm:ss dd/MM/yyyy")</span>
+            Chế độ: <span class="font-mono">@(_summary.ActiveEnvironment == MonitoringEnvironment.Lab ? "Lab Mode (Mô phỏng)" : "Live Mode (Mạng thật)")</span>
+            · Dữ liệu đo mới nhất:
+            <span class="font-mono">
+                @(_summary.LastDataUpdatedUtc.HasValue ? _summary.LastDataUpdatedUtc.Value.ToLocalTime().ToString("HH:mm:ss dd/MM/yyyy") : "Chưa có phép đo hợp lệ")
+            </span>
         </div>
     </div>
 
@@ -48,7 +53,7 @@
             Sơ đồ toàn màn hình
         </MudButton>
         <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="noc-outline-btn"
-                       OnClick="RefreshAllAsync" title="Làm mới dữ liệu" />
+                       OnClick="RefreshAllAsync" title="Làm mới dữ liệu" aria-label="Làm mới dữ liệu tổng quan" />
     </div>
 </div>
 
@@ -57,10 +62,16 @@
     <MudItem xs="6" sm="4" md="2">
         <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
             <div class="noc-label">Sức khỏe hạ tầng</div>
-            <div class="noc-kpi-value my-2" style="@($"color:{GetHealthColor(_summary.HealthPercent)}")">
-                @_summary.HealthPercent.ToString("0.0")%
+            <div class="noc-kpi-value my-2" style="@($"color:{GetHealthColor(_summary.HealthPercent)};font-size:{(_summary.HealthPercent.HasValue ? "" : "18px")};")">
+                @_summary.HealthLabel
             </div>
-            <div class="noc-meta">Tổng @_summary.TotalDevices thiết bị</div>
+            <div class="noc-meta">
+                Bao phủ: <span class="font-mono">@_summary.ValidMonitoredCount/@_summary.ExpectedMonitoredCount</span>@(_summary.CoveragePercent.HasValue ? $" ({_summary.CoveragePercent.Value:0.0}%)" : "")
+                @if (_summary.StaleCount > 0 || _summary.UnknownCount > 0)
+                {
+                    <span> · Thiếu/Cũ: @(_summary.StaleCount + _summary.UnknownCount)</span>
+                }
+            </div>
         </MudPaper>
     </MudItem>
 
@@ -112,14 +123,16 @@
 <!-- Direct-Mounted 2-Tab Primary Workspace: Tab 1 = Interactive Graph Topology (Default), Tab 2 = 4 Performance Metric Panels -->
 <MudPaper Elevation="0" Class="noc-card mb-6" Style="overflow:hidden;">
     <div class="d-flex flex-wrap justify-space-between align-center noc-view-tabs">
-        <div class="d-flex align-center gap-1">
-            <button type="button" class="@($"noc-view-tab {(_activeTab == 0 ? "active" : "")}")"
+        <div class="d-flex align-center gap-1" role="tablist" aria-label="Chế độ xem tổng quan hạ tầng">
+            <button type="button" id="home-tab-topology" role="tab" aria-selected="@(_activeTab == 0)" aria-controls="home-panel-topology"
+                    class="@($"noc-view-tab {(_activeTab == 0 ? "active" : "")}")"
                     @onclick="@(() => OnActiveTabChangedAsync(0))">
                 <MudIcon Icon="@Icons.Material.Outlined.Hub" Size="Size.Small" />
                 <span>Sơ đồ hạ tầng mạng</span>
                 <span class="noc-tag font-mono" style="font-size:11px;padding:1px 6px;">@_graph.Nodes.Count nút</span>
             </button>
-            <button type="button" class="@($"noc-view-tab {(_activeTab == 1 ? "active" : "")}")"
+            <button type="button" id="home-tab-metrics" role="tab" aria-selected="@(_activeTab == 1)" aria-controls="home-panel-metrics"
+                    class="@($"noc-view-tab {(_activeTab == 1 ? "active" : "")}")"
                     @onclick="@(() => OnActiveTabChangedAsync(1))">
                 <MudIcon Icon="@Icons.Material.Outlined.QueryStats" Size="Size.Small" />
                 <span>Thông số đo &amp; Hiệu năng</span>
@@ -138,10 +151,10 @@
                 </MudSelect>
 
                 <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
-                    <MudIconButton Icon="@Icons.Material.Outlined.ZoomIn" OnClick="@(() => ZoomTopologyAsync(1.2))" title="Phóng to" />
-                    <MudIconButton Icon="@Icons.Material.Outlined.ZoomOut" OnClick="@(() => ZoomTopologyAsync(0.8))" title="Thu nhỏ" />
-                    <MudIconButton Icon="@Icons.Material.Outlined.CenterFocusStrong" OnClick="FitTopologyAsync" title="Vừa khung nhìn" />
-                    <MudIconButton Icon="@Icons.Material.Outlined.AutoGraph" OnClick="AutoLayoutTopologyAsync" title="Tự sắp xếp phân cấp" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.ZoomIn" OnClick="@(() => ZoomTopologyAsync(1.2))" title="Phóng to" aria-label="Phóng to sơ đồ mạng" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.ZoomOut" OnClick="@(() => ZoomTopologyAsync(0.8))" title="Thu nhỏ" aria-label="Thu nhỏ sơ đồ mạng" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.CenterFocusStrong" OnClick="FitTopologyAsync" title="Vừa khung nhìn" aria-label="Căn vừa khung nhìn sơ đồ mạng" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.AutoGraph" OnClick="AutoLayoutTopologyAsync" title="Tự sắp xếp phân cấp" aria-label="Tự sắp xếp phân cấp sơ đồ mạng" />
                 </MudButtonGroup>
             </div>
         }
@@ -150,7 +163,7 @@
     @if (_activeTab == 0)
     {
         <!-- TAB 1: LIVE INTERACTIVE NETWORK TOPOLOGY GRAPH -->
-        <div class="pa-4">
+        <div id="home-panel-topology" role="tabpanel" aria-labelledby="home-tab-topology" class="pa-4">
             <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
                 <div class="d-flex flex-wrap gap-4 align-center noc-meta">
                     <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-online);display:inline-block;"></span> Online</span>
@@ -158,6 +171,8 @@
                     <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-critical);display:inline-block;"></span> Sự cố gốc</span>
                     <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;border:1.5px dashed var(--noc-suppressed);display:inline-block;"></span> Bị cô lập (BFS)</span>
                     <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-info);display:inline-block;"></span> Bảo trì</span>
+                    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:#94A3B8;display:inline-block;"></span> Quá hạn (Stale)</span>
+                    <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:#64748B;display:inline-block;"></span> Chưa rõ</span>
                     <span class="d-flex align-center gap-2 ml-1"><span style="width:16px;height:3px;background:var(--noc-online);display:inline-block;border-radius:2px;"></span> Cáp quang</span>
                     <span class="d-flex align-center gap-2"><span style="width:16px;height:2px;background:var(--noc-accent);display:inline-block;border-radius:2px;"></span> Ethernet</span>
                 </div>
@@ -184,7 +199,7 @@
                                     <MudText Typo="Typo.h6" Class="mt-2 font-mono" Style="font-weight:500;">@_selectedNode.AssetCode</MudText>
                                     <MudText Typo="Typo.body2" Color="Color.Secondary">@_selectedNode.Name</MudText>
                                 </div>
-                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Đóng bảng trạng thái"
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Đóng bảng trạng thái" aria-label="Đóng bảng trạng thái thiết bị"
                                                OnClick="@(() => _selectedNode = null)" />
                             </div>
 
@@ -253,7 +268,7 @@
                         <MudPaper Elevation="0" Class="pa-4" Style="height:100%;background:var(--noc-surface-raised);border:1px solid var(--noc-border);border-radius:10px;">
                             <div class="d-flex justify-space-between align-center">
                                 <MudText Typo="Typo.subtitle1" Style="font-weight:500;">Trạng thái liên kết</MudText>
-                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Đóng bảng liên kết"
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Đóng bảng liên kết" aria-label="Đóng bảng trạng thái liên kết"
                                                OnClick="@(() => _selectedEdge = null)" />
                             </div>
                             <MudDivider Class="my-2" />
@@ -276,7 +291,7 @@
     else
     {
         <!-- TAB 2: 4 PERFORMANCE METRIC PANELS (PING, BANDWIDTH, CPU, RAM) -->
-        <div class="pa-4">
+        <div id="home-panel-metrics" role="tabpanel" aria-labelledby="home-tab-metrics" class="pa-4">
             <MudGrid Spacing="3">
                 <!-- Campus Latency Chart (8 cols, 280px height) -->
                 <MudItem xs="12" lg="8">
@@ -284,17 +299,17 @@
                         <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
                             <div>
                                 <div class="noc-section-title">Độ trễ Ping toàn khu vực (ms)</div>
-                                <div class="noc-meta mt-1">Lấy mẫu định kỳ trên toàn bộ thiết bị đang giám sát</div>
+                                <div class="noc-meta mt-1">Tổng hợp SQL toàn bộ mẫu hợp lệ (@_latencyPreset.Label · nhóm @(_latencyPreset.IsHourBucket ? $"{_latencyPreset.BucketHours} giờ" : $"{_latencyPreset.BucketMinutes} phút"))</div>
                             </div>
-                            <div class="d-flex align-center gap-4 noc-meta">
-                                <span class="d-flex align-center gap-2">
-                                    <span style="width:12px;height:2px;background:var(--noc-accent);display:inline-block;"></span>
-                                    Trung bình
-                                </span>
-                                <span class="d-flex align-center gap-2">
-                                    <span style="width:12px;border-top:1.5px dashed var(--noc-warning);display:inline-block;"></span>
-                                    Đỉnh
-                                </span>
+                            <div class="d-flex flex-wrap align-center gap-2">
+                                <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
+                                    @foreach (var preset in LatencyWindowSpec.Presets.Take(5))
+                                    {
+                                        <MudButton Color="@(_latencyWindowKey == preset.Key ? Color.Primary : Color.Default)"
+                                                   Variant="@(_latencyWindowKey == preset.Key ? Variant.Filled : Variant.Outlined)"
+                                                   OnClick="@(() => OnLatencyWindowChangedAsync(preset.Key))">@preset.Label</MudButton>
+                                    }
+                                </MudButtonGroup>
                             </div>
                         </div>
                         <div id="chart-campus-latency" style="width:100%;height:280px;"></div>
@@ -309,7 +324,7 @@
                                 <div class="noc-section-title">Top băng thông liên kết</div>
                                 <div class="noc-meta mt-1">Lưu lượng Uplink hiện tại</div>
                             </div>
-                            <span class="noc-tag font-mono">1 Gbps</span>
+                            <span class="noc-tag font-mono">Mbps</span>
                         </div>
 
                         <div class="d-flex flex-column gap-4 my-auto">
@@ -503,9 +518,13 @@
 @code {
     private const string HomeTopologyCanvasId = "home-topology-canvas";
 
-    private DashboardSummaryDto _summary = new(0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0);
+    public sealed record NodePositionUpdate(int DeviceId, double X, double Y);
+
+    private DashboardSummaryDto _summary = new(0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0);
     private List<Alert> _activeAlerts = [];
     private List<LatencyPointDto> _latencyHistory = [];
+    private string _latencyWindowKey = "3h";
+    private LatencyWindowConfig _latencyPreset = LatencyWindowSpec.ResolveByKey("3h");
     private List<TopMetricItemDto> _topCpu = [];
     private List<TopMetricItemDto> _topRam = [];
     private List<TopMetricItemDto> _topBw = [];
@@ -521,12 +540,15 @@
     private bool _topologyReady;
     private bool _needsChartRender;
     private int _activeTab;
+    private int _tabVersion;
     private DotNetObjectReference<Home>? _dotNetRef;
 
     private bool _isLabMode;
     private DateTime _lastUpdated = DateTime.Now;
-    private bool _disposed;
-    private DateTime _lastAutoRefreshUtc = DateTime.MinValue;
+    private volatile bool _disposed;
+    private long _lastMetricRefreshTicks;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private int _refreshPending;
 
     protected override async Task OnInitializedAsync()
     {
@@ -534,10 +556,11 @@
         _canEdit = user.IsInRole(AppRoles.Admin) || user.IsInRole(AppRoles.QTM);
         _locations = await LocationSvc.GetAllAsync();
 
-        ThemeState.OnChanged += OnThemeChanged;
-        EventBus.OnEvent += OnMonitoringEvent;
         await LoadDataAsync();
         _dataLoaded = true;
+
+        ThemeState.OnChanged += OnThemeChanged;
+        EventBus.OnEvent += OnMonitoringEvent;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -559,7 +582,8 @@
     {
         _summary = await DashboardSvc.GetSummaryAsync();
         _activeAlerts = (await OpsSvc.GetAlertsAsync(includeResolved: false, maxRows: 12)).ToList();
-        _latencyHistory = await DashboardSvc.GetCampusPingHistoryAsync();
+        _latencyPreset = LatencyWindowSpec.ResolveByKey(_latencyWindowKey);
+        _latencyHistory = await DashboardSvc.GetCampusPingHistoryAsync(_latencyPreset.Window);
         _topCpu = await DashboardSvc.GetTopDevicesByMetricAsync(MetricKeys.CpuPercent, "%");
         _topRam = await DashboardSvc.GetTopDevicesByMetricAsync(MetricKeys.RamPercent, "%");
         _topBw = await DashboardSvc.GetTopBandwidthLinksAsync();
@@ -571,16 +595,37 @@
         if (_selectedEdge is not null)
             _selectedEdge = _graph.Edges.FirstOrDefault(e => e.Id == _selectedEdge.Id);
 
-        _lastUpdated = DateTime.Now;
+        _lastUpdated = _summary.LastDataUpdatedUtc?.ToLocalTime() ?? DateTime.Now;
+    }
+
+    private async Task OnLatencyWindowChangedAsync(string key)
+    {
+        if (_latencyWindowKey == key) return;
+        _latencyWindowKey = key;
+        _latencyPreset = LatencyWindowSpec.ResolveByKey(key);
+        _latencyHistory = await DashboardSvc.GetCampusPingHistoryAsync(_latencyPreset.Window);
+        if (_activeTab == 1)
+            await RenderChartsAsync();
     }
 
     private async Task InitTopologyAsync()
     {
-        if (_disposed) return;
+        if (_disposed || _activeTab != 0) return;
+        var version = _tabVersion;
         try
         {
             _dotNetRef ??= DotNetObjectReference.Create(this);
             var ok = await JS.InvokeAsync<bool>("SmartCampusTopology.init", HomeTopologyCanvasId, _graph, _dotNetRef, ThemeState.IsDarkMode, _canEdit);
+            if (_disposed || _activeTab != 0 || version != _tabVersion)
+            {
+                if (ok)
+                {
+                    try { await JS.InvokeVoidAsync("SmartCampusTopology.dispose", HomeTopologyCanvasId); }
+                    catch { /* ignore */ }
+                }
+                _topologyReady = false;
+                return;
+            }
             _topologyReady = ok;
         }
         catch { /* JS not ready or disconnected */ }
@@ -600,10 +645,11 @@
 
     private async Task OnActiveTabChangedAsync(int newIndex)
     {
-        if (newIndex == _activeTab) return;
+        if (newIndex == _activeTab || _disposed) return;
+        _tabVersion++;
 
         // Cleanly dispose visual instance on the tab being hidden
-        if (_activeTab == 0 && _topologyReady)
+        if (_activeTab == 0)
         {
             _topologyReady = false;
             try { await JS.InvokeVoidAsync("SmartCampusTopology.dispose", HomeTopologyCanvasId); }
@@ -623,24 +669,45 @@
     [JSInvokable]
     public void OnNodeSelected(int deviceId)
     {
+        if (_disposed) return;
         _selectedEdge = null;
         _selectedNode = _graph.Nodes.FirstOrDefault(n => n.Id == deviceId);
-        InvokeAsync(StateHasChanged);
+        _ = SafeInvokeAsync(() => { StateHasChanged(); return Task.CompletedTask; });
     }
 
     [JSInvokable]
     public void OnEdgeSelected(int linkId)
     {
+        if (_disposed) return;
         _selectedNode = null;
         _selectedEdge = _graph.Edges.FirstOrDefault(e => e.Id == linkId);
-        InvokeAsync(StateHasChanged);
+        _ = SafeInvokeAsync(() => { StateHasChanged(); return Task.CompletedTask; });
     }
 
     [JSInvokable]
     public async Task OnNodePositionChanged(int deviceId, double x, double y)
     {
-        if (!_canEdit) return;
-        await TopologySvc.SaveNodePositionAsync(deviceId, x, y);
+        if (_disposed || !_canEdit) return;
+        try
+        {
+            await TopologySvc.SaveNodePositionAsync(deviceId, x, y);
+        }
+        catch { /* ignore transient save error */ }
+    }
+
+    [JSInvokable]
+    public async Task OnNodesPositionsChanged(List<NodePositionUpdate> positions)
+    {
+        if (_disposed || !_canEdit || positions is null || positions.Count == 0) return;
+        try
+        {
+            foreach (var p in positions)
+            {
+                if (_disposed) return;
+                await TopologySvc.SaveNodePositionAsync(p.DeviceId, p.X, p.Y);
+            }
+        }
+        catch { /* ignore transient save error */ }
     }
 
     private async Task OnLocationFilterChangedAsync(int? locationId)
@@ -648,24 +715,76 @@
         _filterLocationId = locationId;
         _selectedNode = null;
         _selectedEdge = null;
-        _graph = await TopologySvc.GetGraphAsync(_filterLocationId);
-        await UpdateTopologyDeltaAsync(fitAfter: true);
-        StateHasChanged();
+        try
+        {
+            _graph = await TopologySvc.GetGraphAsync(_filterLocationId);
+            await UpdateTopologyDeltaAsync(fitAfter: true);
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lọc sơ đồ theo vị trí: {ex.Message}", Severity.Error);
+        }
     }
 
-    private Task ZoomTopologyAsync(double factor) => JS.InvokeVoidAsync("SmartCampusTopology.zoom", HomeTopologyCanvasId, factor).AsTask();
-    private Task FitTopologyAsync() => JS.InvokeVoidAsync("SmartCampusTopology.fit", HomeTopologyCanvasId).AsTask();
-    private Task AutoLayoutTopologyAsync() => JS.InvokeVoidAsync("SmartCampusTopology.autoLayout", HomeTopologyCanvasId).AsTask();
+    private async Task ZoomTopologyAsync(double factor)
+    {
+        if (_disposed) return;
+        try { await JS.InvokeVoidAsync("SmartCampusTopology.zoom", HomeTopologyCanvasId, factor); }
+        catch { /* ignore circuit teardown */ }
+    }
+
+    private async Task FitTopologyAsync()
+    {
+        if (_disposed) return;
+        try { await JS.InvokeVoidAsync("SmartCampusTopology.fit", HomeTopologyCanvasId); }
+        catch { /* ignore circuit teardown */ }
+    }
+
+    private async Task AutoLayoutTopologyAsync()
+    {
+        if (_disposed) return;
+        try { await JS.InvokeVoidAsync("SmartCampusTopology.autoLayout", HomeTopologyCanvasId); }
+        catch { /* ignore circuit teardown */ }
+    }
 
     private async Task RefreshAllAsync()
     {
         if (_disposed) return;
-        await LoadDataAsync();
-        StateHasChanged();
-        if (_activeTab == 0)
-            await UpdateTopologyDeltaAsync();
-        else if (_activeTab == 1)
-            await RenderChartsAsync();
+        bool entered = false;
+        try
+        {
+            entered = await _refreshGate.WaitAsync(0);
+            if (!entered)
+            {
+                Interlocked.Exchange(ref _refreshPending, 1);
+                return;
+            }
+
+            do
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                if (_disposed) return;
+                await LoadDataAsync();
+                if (_disposed) return;
+                StateHasChanged();
+                if (_activeTab == 0)
+                    await UpdateTopologyDeltaAsync();
+                else if (_activeTab == 1)
+                    await RenderChartsAsync();
+            }
+            while (!_disposed && Interlocked.Exchange(ref _refreshPending, 0) == 1);
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore transient refresh errors */ }
+        finally
+        {
+            if (entered)
+            {
+                try { _refreshGate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
     }
 
     private async Task RenderChartsAsync()
@@ -683,7 +802,7 @@
         catch { /* JS not ready or disconnected */ }
     }
 
-    private void OnThemeChanged() => _ = InvokeAsync(async () =>
+    private void OnThemeChanged() => _ = SafeInvokeAsync(async () =>
     {
         if (_activeTab == 0)
             await UpdateTopologyDeltaAsync();
@@ -694,57 +813,120 @@
     private void OnMonitoringEvent(MonitoringUpdateEvent evt)
     {
         if (_disposed) return;
-        if ((DateTime.UtcNow - _lastAutoRefreshUtc).TotalSeconds < 2 && evt.EventType == "Metric")
-            return;
-        _lastAutoRefreshUtc = DateTime.UtcNow;
+        if (evt.EventType == "Metric")
+        {
+            var nowTicks = DateTime.UtcNow.Ticks;
+            var prevTicks = Interlocked.Read(ref _lastMetricRefreshTicks);
+            if (TimeSpan.FromTicks(nowTicks - prevTicks).TotalSeconds < 2)
+                return;
+            Interlocked.Exchange(ref _lastMetricRefreshTicks, nowTicks);
+        }
 
-        _ = InvokeAsync(RefreshAllAsync);
+        _ = SafeInvokeAsync(RefreshAllAsync);
+    }
+
+    private async Task SafeInvokeAsync(Func<Task> action)
+    {
+        if (_disposed) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await action();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore circuit teardown */ }
     }
 
     private async Task ToggleMaintenanceAsync(int deviceId, bool enable)
     {
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        await DeviceSvc.ToggleMaintenanceModeAsync(deviceId, enable, user.Identity?.Name ?? "qtm", GetRole(user));
-        Snackbar.Add(enable ? "Đã bật chế độ Bảo trì (tạm dừng cảnh báo)." : "Đã tắt chế độ Bảo trì.", Severity.Info);
-        await RefreshAllAsync();
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            await DeviceSvc.ToggleMaintenanceModeAsync(deviceId, enable, user.Identity?.Name ?? "qtm", GetRole(user));
+            Snackbar.Add(enable ? "Đã bật chế độ Bảo trì (tạm dừng cảnh báo)." : "Đã tắt chế độ Bảo trì.", Severity.Info);
+            await RefreshAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể đổi chế độ bảo trì: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task ToggleSimOutageAsync(int deviceId, bool isDown)
     {
-        await SimController.InjectDeviceOutageAsync(deviceId, isDown);
-        Snackbar.Add(isDown ? "Đã mô phỏng mất kết nối — sơ đồ đang cập nhật khoanh vùng BFS." : "Đã khôi phục kết nối mô phỏng.",
-            isDown ? Severity.Warning : Severity.Success);
+        try
+        {
+            await SimController.InjectDeviceOutageAsync(deviceId, isDown);
+            Snackbar.Add(isDown ? "Đã mô phỏng mất kết nối — sơ đồ đang cập nhật khoanh vùng BFS." : "Đã khôi phục kết nối mô phỏng.",
+                isDown ? Severity.Warning : Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi thao tác giả lập: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task SimulateCoreOutageAsync()
     {
-        var devices = await DeviceSvc.GetDevicesAsync();
-        var core = devices.FirstOrDefault(d => d.AssetCode == "SW-A1-01") ?? devices.FirstOrDefault(d => d.DeviceType == DeviceType.Switch);
-        if (core is null) return;
-        await SimController.InjectDeviceOutageAsync(core.Id, true);
-        Snackbar.Add($"Đã mô phỏng mất kết nối {core.AssetCode} ({core.Name}) — xem trực tiếp khoanh vùng BFS trên sơ đồ mạng.", Severity.Warning);
+        try
+        {
+            var devices = await DeviceSvc.GetDevicesAsync();
+            var core = devices.FirstOrDefault(d => d.AssetCode == "SW-A1-01") ?? devices.FirstOrDefault(d => d.DeviceType == DeviceType.Switch);
+            if (core is null) return;
+            await SimController.InjectDeviceOutageAsync(core.Id, true);
+            Snackbar.Add($"Đã mô phỏng mất kết nối {core.AssetCode} ({core.Name}) — xem trực tiếp khoanh vùng BFS trên sơ đồ mạng.", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể giả lập sự cố Core Switch: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task ResetSimulationAsync()
     {
-        await SimController.ResetAllFaultsAsync();
-        Snackbar.Add("Đã khôi phục toàn bộ sự cố mô phỏng.", Severity.Success);
+        try
+        {
+            await SimController.ResetAllFaultsAsync();
+            Snackbar.Add("Đã khôi phục toàn bộ sự cố mô phỏng.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể khôi phục Lab: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task AckAlertAsync(int alertId)
     {
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        await OpsSvc.AcknowledgeAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
-        Snackbar.Add("Đã xác nhận cảnh báo.", Severity.Info);
-        await RefreshAllAsync();
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            await OpsSvc.AcknowledgeAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
+            Snackbar.Add("Đã xác nhận cảnh báo.", Severity.Info);
+            await RefreshAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể xác nhận cảnh báo: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task CreateTicketAsync(int alertId)
     {
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        var ticket = await OpsSvc.CreateTicketFromAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
-        Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode}.", Severity.Success);
-        Nav.NavigateTo("/incidents");
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var ticket = await OpsSvc.CreateTicketFromAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
+            Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode}.", Severity.Success);
+            Nav.NavigateTo("/incidents");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lập phiếu sự cố: {ex.Message}", Severity.Error);
+        }
     }
 
     private static Color GetStatusColor(string status) => status switch
@@ -765,8 +947,10 @@
         _ => ""
     };
 
-    private static string GetHealthColor(double pct) =>
-        pct >= 90 ? "var(--noc-online-text)" : pct >= 70 ? "var(--noc-warning-text)" : "var(--noc-critical-text)";
+    private static string GetHealthColor(double? pct) =>
+        !pct.HasValue
+            ? "var(--noc-text-secondary)"
+            : pct.Value >= 90 ? "var(--noc-online-text)" : pct.Value >= 70 ? "var(--noc-warning-text)" : "var(--noc-critical-text)";
 
     private static string GetRole(ClaimsPrincipal u) =>
         u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : u.IsInRole(AppRoles.QTM) ? AppRoles.QTM : AppRoles.LanhDao;
@@ -778,11 +962,11 @@
         EventBus.OnEvent -= OnMonitoringEvent;
         try
         {
-            if (_topologyReady)
-                await JS.InvokeVoidAsync("SmartCampusTopology.dispose", HomeTopologyCanvasId);
+            await JS.InvokeVoidAsync("SmartCampusTopology.dispose", HomeTopologyCanvasId);
             await JS.InvokeVoidAsync("SmartCampusCharts.dispose", "chart-campus-latency");
         }
         catch { /* circuit already closed */ }
         _dotNetRef?.Dispose();
+        _refreshGate.Dispose();
     }
 }

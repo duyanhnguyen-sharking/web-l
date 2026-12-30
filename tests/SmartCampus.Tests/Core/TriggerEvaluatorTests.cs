@@ -78,5 +78,57 @@ public class TriggerEvaluatorTests
         _sut.ShouldSendAlertEmail(now.AddMinutes(-15), 30, now).Should().BeFalse();
         _sut.ShouldSendAlertEmail(now.AddMinutes(-30), 30, now).Should().BeTrue();
     }
+
+    [Fact]
+    public void Evaluate_IcmpBlockedAgentOnline_ClearsActiveSeverity_SoSubsequentOutageReopensAlert()
+    {
+        var state = new TriggerCounterState();
+        TriggerEvaluationInput IcmpSample(double loss, bool agentOnline) => new(
+            MetricValue: loss,
+            Operator: ComparisonOperator.GreaterThanOrEqual,
+            WarningThreshold: 50,
+            CriticalThreshold: 100,
+            ConsecutiveBreachesRequired: 2,
+            RecoveryCountRequired: 2,
+            IsInMaintenance: false,
+            IsIcmpRule: true,
+            IsAgentOnline: agentOnline);
+
+        // 1. Real outage (Agent offline, ICMP 100%) -> opens Critical
+        _sut.Evaluate(IcmpSample(100, agentOnline: false), state).Transition.Should().Be(TriggerTransition.None);
+        var opened1 = _sut.Evaluate(IcmpSample(100, agentOnline: false), state);
+        opened1.Transition.Should().Be(TriggerTransition.OpenedOrEscalated);
+        opened1.Severity.Should().Be(AlertSeverity.Critical);
+        state.ActiveSeverity.Should().Be(AlertSeverity.Critical);
+
+        // 2. Agent comes back online while Firewall still blocks ICMP -> clears ActiveSeverity
+        var blocked = _sut.Evaluate(IcmpSample(100, agentOnline: true), state);
+        blocked.Transition.Should().Be(TriggerTransition.IcmpBlockedAgentOnline);
+        state.ActiveSeverity.Should().BeNull();
+        state.ConsecutiveBreaches.Should().Be(0);
+        state.ConsecutiveRecoveries.Should().Be(0);
+
+        // 3. Subsequent real outage (Agent offline again, ICMP 100%) -> MUST reopen Critical alert
+        _sut.Evaluate(IcmpSample(100, agentOnline: false), state).Transition.Should().Be(TriggerTransition.None);
+        var opened2 = _sut.Evaluate(IcmpSample(100, agentOnline: false), state);
+        opened2.Transition.Should().Be(TriggerTransition.OpenedOrEscalated);
+        opened2.Severity.Should().Be(AlertSeverity.Critical);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Evaluate_NonFiniteMetricValues_DoNotFalselyResolveActiveAlert(double badValue)
+    {
+        var state = new TriggerCounterState { ActiveSeverity = AlertSeverity.Critical, ConsecutiveBreaches = 3 };
+        var input = new TriggerEvaluationInput(badValue, ComparisonOperator.GreaterThanOrEqual, 80, 95, 3, 1, false);
+
+        var outcome = _sut.Evaluate(input, state);
+
+        outcome.Transition.Should().Be(TriggerTransition.None);
+        state.ActiveSeverity.Should().Be(AlertSeverity.Critical);
+        state.ConsecutiveRecoveries.Should().Be(0);
+    }
 }
 

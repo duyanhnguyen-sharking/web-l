@@ -24,7 +24,7 @@ public static class CampusTheme
             AppbarText = "#14171D",
             DrawerBackground = "#FFFFFF",
             DrawerText = "#14171D",
-            DrawerIcon = "#6C7689",
+            DrawerIcon = "#596375",
             TextPrimary = "#14171D",
             TextSecondary = "#525B6B",
             ActionDefault = "#525B6B",
@@ -52,7 +52,7 @@ public static class CampusTheme
             AppbarText = "#EDF0F5",
             DrawerBackground = "#0E1014",
             DrawerText = "#EDF0F5",
-            DrawerIcon = "#70798A",
+            DrawerIcon = "#8B95A7",
             TextPrimary = "#EDF0F5",
             TextSecondary = "#9AA3B2",
             ActionDefault = "#9AA3B2",
@@ -66,7 +66,7 @@ public static class CampusTheme
         {
             Default = new Default
             {
-                FontFamily = ["Segoe UI Variable", "Inter", "Segoe UI", "-apple-system", "BlinkMacSystemFont", "sans-serif"],
+                FontFamily = ["Segoe UI Variable", "Segoe UI", "system-ui", "-apple-system", "BlinkMacSystemFont", "sans-serif"],
                 FontSize = "0.875rem",
                 FontWeight = 400,
                 LineHeight = 1.45,
@@ -74,7 +74,7 @@ public static class CampusTheme
             },
             H5 = new H5
             {
-                FontFamily = ["Segoe UI Variable", "Inter", "Segoe UI", "sans-serif"],
+                FontFamily = ["Segoe UI Variable", "Segoe UI", "system-ui", "sans-serif"],
                 FontSize = "1.5rem",
                 FontWeight = 500,
                 LineHeight = 1.2,
@@ -82,7 +82,7 @@ public static class CampusTheme
             },
             H6 = new H6
             {
-                FontFamily = ["Segoe UI Variable", "Inter", "Segoe UI", "sans-serif"],
+                FontFamily = ["Segoe UI Variable", "Segoe UI", "system-ui", "sans-serif"],
                 FontSize = "1rem",
                 FontWeight = 500,
                 LineHeight = 1.3,
@@ -90,7 +90,7 @@ public static class CampusTheme
             },
             Subtitle1 = new Subtitle1
             {
-                FontFamily = ["Segoe UI Variable", "Inter", "Segoe UI", "sans-serif"],
+                FontFamily = ["Segoe UI Variable", "Segoe UI", "system-ui", "sans-serif"],
                 FontSize = "0.9375rem",
                 FontWeight = 500,
                 LineHeight = 1.35,
@@ -98,7 +98,7 @@ public static class CampusTheme
             },
             Subtitle2 = new Subtitle2
             {
-                FontFamily = ["Segoe UI Variable", "Inter", "Segoe UI", "sans-serif"],
+                FontFamily = ["Segoe UI Variable", "Segoe UI", "system-ui", "sans-serif"],
                 FontSize = "0.875rem",
                 FontWeight = 500,
                 LineHeight = 1.35,
@@ -106,7 +106,7 @@ public static class CampusTheme
             },
             Body1 = new Body1
             {
-                FontFamily = ["Segoe UI Variable", "Inter", "Segoe UI", "sans-serif"],
+                FontFamily = ["Segoe UI Variable", "Segoe UI", "system-ui", "sans-serif"],
                 FontSize = "0.875rem",
                 FontWeight = 400,
                 LineHeight = 1.5,
@@ -114,7 +114,7 @@ public static class CampusTheme
             },
             Body2 = new Body2
             {
-                FontFamily = ["Segoe UI Variable", "Inter", "Segoe UI", "sans-serif"],
+                FontFamily = ["Segoe UI Variable", "Segoe UI", "system-ui", "sans-serif"],
                 FontSize = "0.8125rem",
                 FontWeight = 400,
                 LineHeight = 1.45,
@@ -122,7 +122,7 @@ public static class CampusTheme
             },
             Button = new Button
             {
-                FontFamily = ["Segoe UI Variable", "Inter", "Segoe UI", "sans-serif"],
+                FontFamily = ["Segoe UI Variable", "Segoe UI", "system-ui", "sans-serif"],
                 FontSize = "0.8125rem",
                 FontWeight = 500,
                 LetterSpacing = "0",
@@ -130,7 +130,7 @@ public static class CampusTheme
             },
             Caption = new Caption
             {
-                FontFamily = ["Segoe UI Variable", "Inter", "Segoe UI", "sans-serif"],
+                FontFamily = ["Segoe UI Variable", "Segoe UI", "system-ui", "sans-serif"],
                 FontSize = "0.75rem",
                 FontWeight = 400,
                 LineHeight = 1.4,
@@ -154,6 +154,18 @@ public sealed class UiThemeState
     public void Toggle()
     {
         IsDarkMode = !IsDarkMode;
-        OnChanged?.Invoke();
+        var handlers = OnChanged;
+        if (handlers is null) return;
+        foreach (var d in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((Action)d).Invoke();
+            }
+            catch
+            {
+                // Isolate disposed subscribers so active components still update theme
+            }
+        }
     }
 }

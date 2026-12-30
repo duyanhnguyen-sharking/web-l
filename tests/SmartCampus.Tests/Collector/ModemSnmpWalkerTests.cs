@@ -47,6 +47,33 @@ public class ModemSnmpWalkerTests
     }
 
     [Fact]
+    public void ParseSystemInfo_PrefersPhysicalMemoryOverBuffersAndCachedMemory()
+    {
+        var storageVars = new List<Variable>
+        {
+            // Index 1: Memory buffers (hrStorageRam OID, appears first on Linux net-snmp)
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.2.1"), new ObjectIdentifier("1.3.6.1.2.1.25.2.1.2")),
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.3.1"), new OctetString("Memory buffers")),
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.4.1"), new Integer32(1024)),
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.5.1"), new Integer32(10240)),
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.6.1"), new Integer32(1024)),
+
+            // Index 2: Physical memory (actual RAM: 512 MB, 256 MB used -> 50%)
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.2.2"), new ObjectIdentifier("1.3.6.1.2.1.25.2.1.2")),
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.3.2"), new OctetString("Physical memory")),
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.4.2"), new Integer32(1024)),
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.5.2"), new Integer32(524288)),
+            new(new ObjectIdentifier("1.3.6.1.2.1.25.2.3.1.6.2"), new Integer32(262144))
+        };
+
+        var info = ModemSnmpWalker.ParseSystemInfo([], [], storageVars);
+
+        info.MemoryTotalMb.Should().Be(512.0);
+        info.MemoryUsedMb.Should().Be(256.0);
+        info.MemoryPercent.Should().Be(50.0);
+    }
+
+    [Fact]
     public void ParseInterfaces_Prefers64BitCountersAndClassifiesWanLanWifiLoopback()
     {
         var ifTable = new List<Variable>
@@ -105,6 +132,38 @@ public class ModemSnmpWalkerTests
 
         list.Single(x => x.IfIndex == 3).PortCategory.Should().Be("Wi-Fi");
         list.Single(x => x.IfIndex == 4).IsVirtualOrLoopback.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ParseInterfaces_DoesNotMisclassifyWindowsLocalAreaConnectionOrBroadcomNic()
+    {
+        var ifTable = new List<Variable>
+        {
+            new(new ObjectIdentifier("1.3.6.1.2.1.2.2.1.2.10"), new OctetString("Local Area Connection")),
+            new(new ObjectIdentifier("1.3.6.1.2.1.2.2.1.3.10"), new Integer32(6)),
+            new(new ObjectIdentifier("1.3.6.1.2.1.2.2.1.8.10"), new Integer32(1)),
+
+            new(new ObjectIdentifier("1.3.6.1.2.1.2.2.1.2.11"), new OctetString("Broadcom NetXtreme Gigabit Ethernet")),
+            new(new ObjectIdentifier("1.3.6.1.2.1.2.2.1.3.11"), new Integer32(6)),
+            new(new ObjectIdentifier("1.3.6.1.2.1.2.2.1.8.11"), new Integer32(1)),
+
+            new(new ObjectIdentifier("1.3.6.1.2.1.2.2.1.2.12"), new OctetString("br-lan")),
+            new(new ObjectIdentifier("1.3.6.1.2.1.2.2.1.3.12"), new Integer32(6)),
+            new(new ObjectIdentifier("1.3.6.1.2.1.2.2.1.8.12"), new Integer32(1))
+        };
+
+        var list = ModemSnmpWalker.ParseInterfaces(ifTable, []);
+
+        var winLan = list.Single(x => x.IfIndex == 10);
+        winLan.IsVirtualOrLoopback.Should().BeFalse();
+        winLan.PortCategory.Should().Be("LAN");
+
+        var broadcom = list.Single(x => x.IfIndex == 11);
+        broadcom.IsVirtualOrLoopback.Should().BeFalse();
+        broadcom.PortCategory.Should().Be("LAN");
+
+        var bridge = list.Single(x => x.IfIndex == 12);
+        bridge.PortCategory.Should().Be("Bridge/VLAN");
     }
 
     [Fact]
@@ -177,17 +236,43 @@ public class ModemSnmpWalkerTests
     }
 
     [Fact]
-    public void BuildDiagnosticMessage_Timeout_MentionsFptBridgeModeHint()
+    public void ParseConnectedClients_AllowsValidCampusSupernetDotZeroAndDot255HostIps()
+    {
+        var interfaces = new List<ModemInterfaceEntry>
+        {
+            new() { IfIndex = 2, Name = "vlan10", PortCategory = "Bridge/VLAN" }
+        };
+
+        // Valid unicast host IPs inside 10.10.0.0/22: 10.10.1.0 and 10.10.1.255
+        var arpVars = new List<Variable>
+        {
+            new(new ObjectIdentifier("1.3.6.1.2.1.4.22.1.2.2.10.10.1.0"), new OctetString(new byte[] { 0x28, 0xCF, 0xE9, 0x00, 0x01, 0x00 })),
+            new(new ObjectIdentifier("1.3.6.1.2.1.4.22.1.4.2.10.10.1.0"), new Integer32(3)),
+            new(new ObjectIdentifier("1.3.6.1.2.1.4.22.1.2.2.10.10.1.255"), new OctetString(new byte[] { 0x28, 0xCF, 0xE9, 0x00, 0x01, 0xFF })),
+            new(new ObjectIdentifier("1.3.6.1.2.1.4.22.1.4.2.10.10.1.255"), new Integer32(3)),
+            // Broadcast MAC must still be rejected
+            new(new ObjectIdentifier("1.3.6.1.2.1.4.22.1.2.2.10.10.3.255"), new OctetString(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF })),
+            new(new ObjectIdentifier("1.3.6.1.2.1.4.22.1.4.2.10.10.3.255"), new Integer32(4))
+        };
+
+        var clients = ModemSnmpWalker.ParseConnectedClients(arpVars, [], [], [], [], interfaces, DateTime.UtcNow);
+
+        clients.Select(c => c.IpAddress).Should().BeEquivalentTo(["10.10.1.0", "10.10.1.255"]);
+    }
+
+    [Fact]
+    public void BuildDiagnosticMessage_Timeout_MentionsFptBridgeModeHint_AndDoesNotLeakCommunity()
     {
         var (msg, hint) = ModemSnmpWalker.BuildDiagnosticMessage(
             new TimeoutException("Request timed out"),
             "192.168.1.1",
             161,
-            new SnmpCredentials { Version = "2c", Community = "public" });
+            new SnmpCredentials { Version = "2c", Community = "SuperSecretComm99!" });
 
         msg.Should().Contain("192.168.1.1:161");
         hint.Should().Contain("Bridge Mode");
         hint.Should().Contain("FPT");
+        msg.Should().NotContain("SuperSecretComm99!");
+        hint.Should().NotContain("SuperSecretComm99!");
     }
 }
-

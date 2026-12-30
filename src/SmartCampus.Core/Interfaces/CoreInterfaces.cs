@@ -57,6 +57,25 @@ public interface ITriggerEvaluator
     bool ShouldSendAlertEmail(DateTime? lastEmailSentUtc, int cooldownMinutes, DateTime utcNow);
 }
 
+public sealed record MonitoringSessionSnapshot(
+    MonitoringEnvironment Environment,
+    Guid SessionId,
+    CancellationToken SessionToken);
+
+public interface IMonitoringModeController
+{
+    MonitoringEnvironment CurrentEnvironment { get; }
+    Guid CurrentSessionId { get; }
+    event Action<MonitoringEnvironment, Guid>? OnModeTransitioned;
+    MonitoringSessionSnapshot GetSnapshot();
+    Task<MonitoringSessionSnapshot> EnsureInitializedAsync(CancellationToken ct = default);
+    bool CanRunRealNetworkTasks();
+    bool CanRunSimulationTasks();
+    bool IsSessionCurrent(Guid sessionId, MonitoringEnvironment expectedEnvironment);
+    IDisposable? TryBeginWorkScope(MonitoringEnvironment expectedEnvironment, out MonitoringSessionSnapshot snapshot);
+    Task<MonitoringSessionSnapshot> TransitionToAsync(MonitoringEnvironment target, string actorName, CancellationToken ct = default);
+}
+
 public interface ISimulationController
 {
     Task<bool> IsEnabledAsync(CancellationToken ct = default);
@@ -83,5 +102,25 @@ public interface IAlertEvaluationProcessor
     Task ProcessMetricAsync(int deviceId, string metricKey, double value, string unit, DateTime timestampUtc, CancellationToken ct = default);
     Task EvaluateTopologyAndSuppressionAsync(CancellationToken ct = default);
     Task EvaluateAgentHeartbeatsAsync(CancellationToken ct = default);
+    Task EvaluateDataFreshnessAsync(CancellationToken ct = default);
+}
+
+public interface INetworkAccessEnforcer
+{
+    Task<NacEnforcementResult> EnforceBlockAsync(NacEnforceRequest request, CancellationToken ct = default);
+    Task<NacEnforcementResult> EnforceUnblockAsync(NacEnforceRequest request, CancellationToken ct = default);
+    Task<(bool Ok, string Message)> TestConnectionAsync(NacConfig config, CancellationToken ct = default);
+}
+
+public interface ITelegramAlertSender
+{
+    Task<(bool Success, string? Error)> SendMessageAsync(TelegramConfig config, string text, CancellationToken ct = default);
+    Task<(bool Success, string? Error)> SendAlertAsync(string title, string body, bool isResolved = false, CancellationToken ct = default);
+}
+
+public interface IServiceProbeRunner
+{
+    Task<int> RunAllChecksAsync(CancellationToken ct = default);
+    Task<(bool Success, double LatencyMs, int? StatusCode, string? ResolvedIp, string? Error)> CheckSingleAsync(int targetId, CancellationToken ct = default);
 }
 
