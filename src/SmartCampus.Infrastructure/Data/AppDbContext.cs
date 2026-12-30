@@ -16,6 +16,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
     public DbSet<DeviceProfile> DeviceProfiles => Set<DeviceProfile>();
     public DbSet<TopologyLink> TopologyLinks => Set<TopologyLink>();
     public DbSet<PendingDiscovery> PendingDiscoveries => Set<PendingDiscovery>();
+    public DbSet<BlockedDevice> BlockedDevices => Set<BlockedDevice>();
     public DbSet<MonitoringTemplate> MonitoringTemplates => Set<MonitoringTemplate>();
     public DbSet<TriggerRule> TriggerRules => Set<TriggerRule>();
     public DbSet<MetricSample> MetricSamples => Set<MetricSample>();
@@ -25,6 +26,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
     public DbSet<IncidentTicket> IncidentTickets => Set<IncidentTicket>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+    public DbSet<ServiceCheckTarget> ServiceCheckTargets => Set<ServiceCheckTarget>();
+    public DbSet<ServiceCheckResult> ServiceCheckResults => Set<ServiceCheckResult>();
+    public DbSet<VlanSegment> VlanSegments => Set<VlanSegment>();
+    public DbSet<OnCallShift> OnCallShifts => Set<OnCallShift>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -65,6 +70,11 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
             e.HasOne(x => x.Template)
                 .WithMany(x => x.Devices)
                 .HasForeignKey(x => x.TemplateId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(x => x.VlanSegment)
+                .WithMany(x => x.Devices)
+                .HasForeignKey(x => x.VlanSegmentId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
@@ -125,6 +135,34 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
+        builder.Entity<BlockedDevice>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.IpAddress).HasMaxLength(64).IsRequired();
+            e.Property(x => x.MacAddress).HasMaxLength(32);
+            e.Property(x => x.Hostname).HasMaxLength(200);
+            e.Property(x => x.SwitchPort).HasMaxLength(64);
+            e.Property(x => x.ExternalRuleId).HasMaxLength(128);
+            e.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+            e.Property(x => x.EnforcementMessage).HasMaxLength(1000);
+            e.Property(x => x.BlockedBy).HasMaxLength(150).IsRequired();
+            e.Property(x => x.ReleasedBy).HasMaxLength(150);
+
+            e.HasIndex(x => new { x.IpAddress, x.IsActive });
+            e.HasIndex(x => new { x.MacAddress, x.IsActive });
+            e.HasIndex(x => new { x.IsActive, x.BlockedUtc });
+
+            e.HasOne(x => x.PendingDiscovery)
+                .WithMany()
+                .HasForeignKey(x => x.PendingDiscoveryId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(x => x.SwitchDevice)
+                .WithMany()
+                .HasForeignKey(x => x.SwitchDeviceId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
         builder.Entity<MonitoringTemplate>(e =>
         {
             e.HasKey(x => x.Id);
@@ -155,6 +193,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
 
             e.HasIndex(x => new { x.DeviceId, x.MetricKey, x.TimestampUtc })
                 .IsDescending(false, false, true);
+            e.HasIndex(x => new { x.EnvironmentKind, x.MetricKey, x.TimestampUtc });
+            e.HasIndex(x => new { x.DeviceId, x.EnvironmentKind, x.MetricKey, x.TimestampUtc })
+                .IsDescending(false, false, false, true);
             e.HasIndex(x => x.TimestampUtc);
 
             e.HasOne(x => x.Device)
@@ -169,7 +210,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
             e.Property(x => x.MetricKey).HasMaxLength(100).IsRequired();
             e.Property(x => x.Unit).HasMaxLength(32);
 
-            e.HasIndex(x => new { x.DeviceId, x.MetricKey, x.HourBucketUtc }).IsUnique();
+            e.HasIndex(x => new { x.DeviceId, x.EnvironmentKind, x.MetricKey, x.HourBucketUtc }).IsUnique();
             e.HasIndex(x => x.HourBucketUtc);
 
             e.HasOne(x => x.Device)
@@ -187,6 +228,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
             e.Property(x => x.AcknowledgedBy).HasMaxLength(150);
 
             e.HasIndex(x => new { x.DeviceId, x.State });
+            e.HasIndex(x => new { x.EnvironmentKind, x.State });
             e.HasIndex(x => x.FirstSeenUtc);
 
             e.HasOne(x => x.Device)
@@ -230,6 +272,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
             e.Property(x => x.RootCauseAnalysis).HasMaxLength(2000);
             e.Property(x => x.ResolutionAction).HasMaxLength(2000);
             e.Property(x => x.HandledBy).HasMaxLength(150);
+            e.Property(x => x.AssignedStaffEmail).HasMaxLength(150);
 
             e.HasIndex(x => x.TicketCode).IsUnique();
 
@@ -241,6 +284,11 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
             e.HasOne(x => x.Alert)
                 .WithMany()
                 .HasForeignKey(x => x.AlertId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(x => x.AssignedShift)
+                .WithMany(x => x.AssignedTickets)
+                .HasForeignKey(x => x.AssignedShiftId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
@@ -263,6 +311,63 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
             e.Property(x => x.Key).HasMaxLength(120);
             e.Property(x => x.Description).HasMaxLength(500);
             e.Property(x => x.UpdatedBy).HasMaxLength(150);
+        });
+
+        builder.Entity<ServiceCheckTarget>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.TargetHostOrUrl).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(100).IsRequired();
+            e.Property(x => x.ExpectedKeyword).HasMaxLength(200);
+            e.Property(x => x.ExpectedDnsIp).HasMaxLength(64);
+            e.Property(x => x.LastResolvedIp).HasMaxLength(64);
+            e.Property(x => x.LastErrorMessage).HasMaxLength(500);
+            e.HasIndex(x => new { x.IsEnabled, x.CheckType });
+        });
+
+        builder.Entity<ServiceCheckResult>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ResolvedIp).HasMaxLength(64);
+            e.Property(x => x.ErrorMessage).HasMaxLength(500);
+            e.HasIndex(x => new { x.TargetId, x.EnvironmentKind, x.TimestampUtc })
+                .IsDescending(false, false, true);
+            e.HasOne(x => x.Target)
+                .WithMany(x => x.Results)
+                .HasForeignKey(x => x.TargetId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<VlanSegment>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(150).IsRequired();
+            e.Property(x => x.SubnetCidr).HasMaxLength(64).IsRequired();
+            e.Property(x => x.GatewayIp).HasMaxLength(64);
+            e.Property(x => x.Department).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Purpose).HasMaxLength(300);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.VlanId).IsUnique();
+            e.HasOne(x => x.Location)
+                .WithMany()
+                .HasForeignKey(x => x.LocationId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<OnCallShift>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.StaffName).HasMaxLength(150).IsRequired();
+            e.Property(x => x.StaffEmail).HasMaxLength(150).IsRequired();
+            e.Property(x => x.PhoneOrTelegram).HasMaxLength(100);
+            e.Property(x => x.RoleTitle).HasMaxLength(120).IsRequired();
+            e.Property(x => x.DaysOfWeek).HasMaxLength(100).IsRequired();
+            e.Property(x => x.StartTime).HasMaxLength(16).IsRequired();
+            e.Property(x => x.EndTime).HasMaxLength(16).IsRequired();
+            e.Property(x => x.AssignedArea).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.HasIndex(x => new { x.IsActive, x.ShiftType });
         });
     }
 }

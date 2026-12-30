@@ -44,6 +44,11 @@ public class MetricSample
     public double Value { get; set; }
     public string Unit { get; set; } = string.Empty;
     public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
+
+    public MonitoringEnvironment EnvironmentKind { get; set; } = MonitoringEnvironment.Unknown;
+    public MetricSource SourceKind { get; set; } = MetricSource.Unknown;
+    public Guid? SessionId { get; set; }
+    public MetricQuality Quality { get; set; } = MetricQuality.Good;
 }
 
 public class MetricHourlyRollup
@@ -52,6 +57,7 @@ public class MetricHourlyRollup
     public int DeviceId { get; set; }
     public Device? Device { get; set; }
 
+    public MonitoringEnvironment EnvironmentKind { get; set; } = MonitoringEnvironment.Unknown;
     public string MetricKey { get; set; } = string.Empty;
     public string Unit { get; set; } = string.Empty;
     public DateTime HourBucketUtc { get; set; }
@@ -86,6 +92,8 @@ public class Alert
 
     public DateTime FirstSeenUtc { get; set; } = DateTime.UtcNow;
     public DateTime LastSeenUtc { get; set; } = DateTime.UtcNow;
+    public MonitoringEnvironment EnvironmentKind { get; set; } = MonitoringEnvironment.Unknown;
+    public Guid? SessionId { get; set; }
     public string? AcknowledgedBy { get; set; }
     public DateTime? AcknowledgedUtc { get; set; }
     public DateTime? ResolvedUtc { get; set; }

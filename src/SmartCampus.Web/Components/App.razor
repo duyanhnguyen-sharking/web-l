@@ -1,37 +1,58 @@
+@using Microsoft.AspNetCore.Antiforgery
+@inject IAntiforgery Antiforgery
 <!DOCTYPE html>
-<html lang="vi" class="notranslate" translate="no">
+<html lang="vi" class="noc-theme-dark notranslate" translate="no">
 
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
+    <meta name="description" content="Hệ thống giám sát hạ tầng mạng, sơ đồ Topology BFS và quản lý tài sản CNTT — Học viện Kỹ thuật và Công nghệ An ninh." />
+    @if (!string.IsNullOrEmpty(_antiforgeryRequestToken))
+    {
+        <meta name="csrf-token" content="@_antiforgeryRequestToken" />
+    }
     <base href="/" />
     <link rel="icon" type="image/png" href="images/academy-logo.png" />
     <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
-    <link rel="stylesheet" href="app.css?v=20261228" />
+    <link rel="stylesheet" href="app.css?v=20261231a" />
     <link rel="stylesheet" href="SmartCampus.Web.styles.css" />
     <HeadOutlet @rendermode="RenderModeForPage" />
 </head>
 
 <body>
-    <Routes @rendermode="RenderModeForPage" />
+    <Routes @rendermode="RenderModeForPage" InitialAntiforgeryToken="@_antiforgeryRequestToken" />
     <script src="_framework/blazor.web.js"></script>
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>
     <script src="lib/cytoscape.min.js"></script>
     <script src="lib/echarts.min.js"></script>
-    <script src="js/topology-interop.js?v=20261228"></script>
-    <script src="js/echarts-interop.js?v=20261228"></script>
-    <script src="js/app-helpers.js?v=20261228"></script>
+    <script src="js/topology-interop.js?v=20261231a"></script>
+    <script src="js/echarts-interop.js?v=20261231a"></script>
+    <script src="js/app-helpers.js?v=20261231a"></script>
 </body>
 
 </html>
 
 @code {
     [CascadingParameter]
-    private HttpContext HttpContext { get; set; } = default!;
+    private HttpContext? HttpContext { get; set; }
+
+    private string? _antiforgeryRequestToken;
 
     private IComponentRenderMode? RenderModeForPage =>
-        HttpContext.Request.Path.StartsWithSegments("/Account", StringComparison.OrdinalIgnoreCase)
+        HttpContext is not null &&
+        (HttpContext.Request.Path.StartsWithSegments("/Account", StringComparison.OrdinalIgnoreCase)
+         || HttpContext.Request.Path.StartsWithSegments("/Error", StringComparison.OrdinalIgnoreCase))
             ? null
             : new InteractiveServerRenderMode(prerender: false);
+
+    protected override void OnInitialized()
+    {
+        // Generate & store antiforgery cookie during SSR and pass RequestToken explicitly as a parameter
+        // so InteractiveServerRenderMode(prerender: false) circuits always have a valid token.
+        if (HttpContext is not null)
+        {
+            _antiforgeryRequestToken = Antiforgery.GetAndStoreTokens(HttpContext).RequestToken;
+        }
+    }
 }

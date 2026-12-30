@@ -1,0 +1,424 @@
+@page "/campus-network"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@implements IDisposable
+@inject CampusAnalyticsService AnalyticsSvc
+@inject LocationService LocationSvc
+@inject UiThemeState ThemeState
+@inject IMonitoringEventBus EventBus
+@inject AuthenticationStateProvider AuthState
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Hạ tầng Tòa nhà, VLAN &amp; Wi-Fi — Smart Campus Monitor</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
+    <div>
+        <h1 class="noc-page-title ma-0">Băng thông Tòa nhà, VLAN &amp; Bản đồ nhiệt Wi-Fi</h1>
+        <div class="noc-meta mt-1">
+            Tổng hợp lưu lượng theo Tòa nhà/Tầng/Phòng máy, phân đoạn VLAN theo khoa và giám sát chất lượng phủ sóng Access Point
+        </div>
+    </div>
+    <div class="d-flex align-center gap-2">
+        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="noc-outline-btn"
+                       OnClick="RefreshAllAsync" aria-label="Làm mới dữ liệu hạ tầng" />
+    </div>
+</div>
+
+<MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" ActivePanelIndex="_activeTab" ActivePanelIndexChanged="OnTabChangedAsync" Class="noc-tabs">
+    <!-- TAB 1: BANDWIDTH PER BUILDING / FLOOR / ROOM -->
+    <MudTabPanel Text="Băng thông Khu vực" Icon="@Icons.Material.Outlined.Speed">
+        <div class="pt-4">
+            <MudPaper Elevation="0" Class="pa-4 noc-card mb-4">
+                <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-3">
+                    <div>
+                        <div class="noc-section-title">Biểu đồ lưu lượng vào / ra theo khu vực (Mbps)</div>
+                        <div class="noc-meta">Cộng dồn tự động từ các liên kết nhánh bên dưới mỗi tòa nhà, tầng hoặc phòng máy</div>
+                    </div>
+                    <MudSelect T="LocationType?" Value="_locTypeFilter" ValueChanged="OnLocationTypeChangedAsync"
+                               Label="Cấp độ tổng hợp" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="min-width:200px;">
+                        <MudSelectItem T="LocationType?" Value="LocationType.Building">Theo Tòa nhà</MudSelectItem>
+                        <MudSelectItem T="LocationType?" Value="LocationType.Floor">Theo Tầng</MudSelectItem>
+                        <MudSelectItem T="LocationType?" Value="LocationType.Room">Theo Phòng máy / Khu vực</MudSelectItem>
+                    </MudSelect>
+                </div>
+                <div id="campus-loc-bw-chart" style="width:100%;height:280px;"></div>
+            </MudPaper>
+
+            <MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+                <MudTable Items="@_locationBandwidth" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Khu vực / Đường dẫn</MudTh>
+                        <MudTh>Cấp</MudTh>
+                        <MudTh>Thiết bị Online</MudTh>
+                        <MudTh>Lưu lượng vào</MudTh>
+                        <MudTh>Lưu lượng ra</MudTh>
+                        <MudTh>Tải đường truyền</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Khu vực">
+                            <div style="font-weight:600;">@context.LocationName</div>
+                            <div class="noc-meta" style="font-size:12px;">@context.FullPath</div>
+                        </MudTd>
+                        <MudTd DataLabel="Cấp"><span class="noc-tag">@FormatLocType(context.LocationType)</span></MudTd>
+                        <MudTd DataLabel="Thiết bị" Class="font-mono">@context.OnlineCount / @context.DeviceCount</MudTd>
+                        <MudTd DataLabel="Vào" Class="font-mono">@context.TotalInMbps.ToString("0.0") Mbps</MudTd>
+                        <MudTd DataLabel="Ra" Class="font-mono">@context.TotalOutMbps.ToString("0.0") Mbps</MudTd>
+                        <MudTd DataLabel="Tải" Style="min-width:150px;">
+                            <div class="d-flex align-center gap-2">
+                                <MudProgressLinear Value="@context.UtilizationPercent" Color="@(context.UtilizationPercent >= 80 ? Color.Error : context.UtilizationPercent >= 60 ? Color.Warning : Color.Primary)" Rounded="true" Size="Size.Small" Style="flex:1;" />
+                                <span class="font-mono" style="font-size:12px;width:44px;text-align:right;">@context.UtilizationPercent.ToString("0.0")%</span>
+                            </div>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        </div>
+    </MudTabPanel>
+
+    <!-- TAB 2: VLAN MANAGEMENT -->
+    <MudTabPanel Text="Quản lý VLAN" Icon="@Icons.Material.Outlined.AccountTree">
+        <div class="pt-4">
+            <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
+                <div class="noc-meta">Phân đoạn mạng theo Khoa / Phòng ban, tách biệt hạ tầng quản trị, phòng máy thực hành và Wi-Fi khách</div>
+                <AuthorizeView Policy="@AppPolicies.Operator">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                               StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenAddVlanDialog">
+                        Thêm phân đoạn VLAN
+                    </MudButton>
+                </AuthorizeView>
+            </div>
+
+            <MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+                <MudTable Items="@_vlans" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>VLAN ID</MudTh>
+                        <MudTh>Tên phân đoạn &amp; Mục đích</MudTh>
+                        <MudTh>Subnet / Gateway</MudTh>
+                        <MudTh>Khoa / Đơn vị</MudTh>
+                        <MudTh>Cách ly</MudTh>
+                        <MudTh>Thiết bị &amp; Lưu lượng</MudTh>
+                        <MudTh Style="text-align:right;">Thao tác</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="VLAN ID">
+                            <span class="noc-tag font-mono" style="font-weight:700;">VLAN @context.Vlan.VlanId</span>
+                        </MudTd>
+                        <MudTd DataLabel="Tên">
+                            <div style="font-weight:600;">@context.Vlan.Name</div>
+                            <div class="noc-meta" style="font-size:12px;">@(context.Vlan.Purpose ?? context.LocationName)</div>
+                        </MudTd>
+                        <MudTd DataLabel="Subnet">
+                            <div class="font-mono">@context.Vlan.SubnetCidr</div>
+                            <div class="noc-meta font-mono" style="font-size:11px;">GW: @(context.Vlan.GatewayIp ?? "—")</div>
+                        </MudTd>
+                        <MudTd DataLabel="Khoa / Đơn vị">
+                            <div>@context.Vlan.Department</div>
+                            <div class="noc-meta" style="font-size:11px;">@context.LocationName</div>
+                        </MudTd>
+                        <MudTd DataLabel="Cách ly">
+                            <span class="@(context.Vlan.IsIsolated ? "noc-pill noc-pill-warning" : "noc-pill noc-pill-online")">
+                                @(context.Vlan.IsIsolated ? "Cô lập ACL" : "Nội bộ")
+                            </span>
+                        </MudTd>
+                        <MudTd DataLabel="Thiết bị" Class="font-mono">
+                            <div>@context.OnlineCount/@context.DeviceCount thiết bị</div>
+                            <div class="noc-meta" style="font-size:11px;">@context.TotalTrafficMbps.ToString("0.0") Mbps@(context.Vlan.BandwidthCapMbps.HasValue ? $" / {context.Vlan.BandwidthCapMbps} Mbps" : "")</div>
+                        </MudTd>
+                        <MudTd DataLabel="Thao tác" Style="text-align:right;white-space:nowrap;">
+                            <AuthorizeView Policy="@AppPolicies.Operator" Context="opCtx">
+                                <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" OnClick="@(() => OpenEditVlanDialog(context.Vlan))" aria-label="Sửa VLAN" />
+                                <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteVlanAsync(context.Vlan))" aria-label="Xóa VLAN" />
+                            </AuthorizeView>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        </div>
+    </MudTabPanel>
+
+    <!-- TAB 3: ACCESS POINTS & WI-FI HEATMAP -->
+    <MudTabPanel Text="Bản đồ nhiệt Wi-Fi & AP" Icon="@Icons.Material.Outlined.Wifi">
+        <div class="pt-4">
+            <MudGrid Spacing="3" Class="mb-4">
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+                        <div class="noc-label">Tổng Access Point</div>
+                        <div class="noc-kpi-value my-2">@_wifiPoints.Count</div>
+                        <div class="noc-meta">Online: @_wifiPoints.Count(p => p.IsOnline)</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+                        <div class="noc-label">Thiết bị đang kết nối</div>
+                        <div class="noc-kpi-value my-2 font-mono">@_wifiPoints.Sum(p => p.ConnectedClients)</div>
+                        <div class="noc-meta">Tổng Wi-Fi clients toàn trường</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+                        <div class="noc-label">Điểm chất lượng TB</div>
+                        <div class="noc-kpi-value my-2 font-mono" style="color:var(--noc-online-text);">
+                            @(_wifiPoints.Count > 0 ? $"{_wifiPoints.Average(p => p.QualityScore):0.0}/100" : "—")
+                        </div>
+                        <div class="noc-meta">RSSI, tải kênh &amp; mật độ client</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-4 noc-kpi-card">
+                        <div class="noc-label">Điểm phát cần tối ưu</div>
+                        <div class="noc-kpi-value my-2" style="@(_wifiPoints.Any(p => p.QualityScore < 65) ? "color:var(--noc-warning-text);" : "")">
+                            @_wifiPoints.Count(p => p.QualityScore < 65)
+                        </div>
+                        <div class="noc-meta">Chất lượng dưới 65 điểm</div>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+
+            <MudPaper Elevation="0" Class="pa-4 noc-card mb-4">
+                <div class="noc-section-title mb-1">Bản đồ nhiệt chất lượng phủ sóng Wi-Fi theo Tầng &amp; Access Point</div>
+                <div class="noc-meta mb-3">Màu xanh lục: chất lượng tốt (80–100đ) · Vàng cam: tải trung bình (60–79đ) · Đỏ: nghẽn hoặc yếu sóng (&lt;60đ)</div>
+                <div id="campus-wifi-heatmap" style="width:100%;height:300px;"></div>
+            </MudPaper>
+
+            <MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+                <MudTable Items="@_wifiPoints" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Access Point</MudTh>
+                        <MudTh>Vị trí</MudTh>
+                        <MudTh>Số máy kết nối</MudTh>
+                        <MudTh>Tín hiệu (RSSI)</MudTh>
+                        <MudTh>Nghẽn kênh</MudTh>
+                        <MudTh>Ping RTT</MudTh>
+                        <MudTh>Chất lượng</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="AP">
+                            <MudLink Href="@($"/devices/{context.DeviceId}")" Style="font-weight:600;">@context.AssetCode</MudLink>
+                            <div class="noc-meta" style="font-size:12px;">@context.Name</div>
+                        </MudTd>
+                        <MudTd DataLabel="Vị trí">@context.BuildingOrFloor · @context.RoomName</MudTd>
+                        <MudTd DataLabel="Clients" Class="font-mono" Style="font-weight:600;">@context.ConnectedClients clients</MudTd>
+                        <MudTd DataLabel="RSSI" Class="font-mono">@context.SignalDbm.ToString("0.#") dBm</MudTd>
+                        <MudTd DataLabel="Nghẽn kênh" Class="font-mono">@context.ChannelUtilPercent.ToString("0.#")%</MudTd>
+                        <MudTd DataLabel="Ping" Class="font-mono">@(context.PingMs.HasValue ? $"{context.PingMs.Value:0.#} ms" : "—")</MudTd>
+                        <MudTd DataLabel="Chất lượng">
+                            <span class="@(context.QualityScore >= 80 ? "noc-pill noc-pill-online" : context.QualityScore >= 60 ? "noc-pill noc-pill-warning" : "noc-pill noc-pill-critical")">
+                                @context.QualityScore/100 · @context.QualityGrade
+                            </span>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        </div>
+    </MudTabPanel>
+</MudTabs>
+
+<!-- VLAN Add / Edit Dialog -->
+<MudDialog @bind-Visible="_showVlanDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editingVlan.Id == 0 ? "Thêm phân đoạn VLAN" : $"Chỉnh sửa VLAN {_editingVlan.VlanId}")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="4">
+                <MudNumericField @bind-Value="_editingVlan.VlanId" Label="VLAN ID" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="4094" Required="true" />
+            </MudItem>
+            <MudItem xs="8">
+                <MudTextField @bind-Value="_editingVlan.Name" Label="Tên VLAN" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudTextField @bind-Value="_editingVlan.SubnetCidr" Label="Dải mạng (CIDR)" Placeholder="10.20.50.0/24" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudTextField @bind-Value="_editingVlan.GatewayIp" Label="Gateway IP" Placeholder="10.20.50.1" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudTextField @bind-Value="_editingVlan.Department" Label="Khoa / Phòng ban" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudSelect T="int?" @bind-Value="_editingVlan.LocationId" Label="Khu vực áp dụng" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                    @foreach (var l in _locations)
+                    {
+                        <MudSelectItem T="int?" Value="@l.Id">@l.Code — @l.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField T="int?" @bind-Value="_editingVlan.BandwidthCapMbps" Label="Giới hạn băng thông (Mbps)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="10" Max="100000" />
+            </MudItem>
+            <MudItem xs="6" Class="d-flex align-center">
+                <MudSwitch @bind-Value="_editingVlan.IsIsolated" Color="Color.Warning" Label="Cô lập ACL (Guest/Lab)" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_editingVlan.Purpose" Label="Mục đích sử dụng" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showVlanDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingVlan" OnClick="SaveVlanAsync">
+            @(_savingVlan ? "Đang lưu..." : "Lưu VLAN")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private int _activeTab;
+    private LocationType? _locTypeFilter;
+    private List<Location> _locations = [];
+    private List<LocationBandwidthDto> _locationBandwidth = [];
+    private List<VlanOverviewDto> _vlans = [];
+    private List<WifiApHeatmapPoint> _wifiPoints = [];
+
+    private bool _showVlanDialog;
+    private bool _savingVlan;
+    private VlanSegment _editingVlan = new();
+    private bool _needsChartRender = true;
+    private volatile bool _disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _locations = await LocationSvc.GetAllAsync();
+        await RefreshAllAsync();
+        ThemeState.OnChanged += HandleThemeChanged;
+        EventBus.OnEvent += HandleEvent;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_needsChartRender && !_disposed)
+        {
+            _needsChartRender = false;
+            await RenderActiveTabChartsAsync();
+        }
+    }
+
+    private void HandleThemeChanged()
+    {
+        if (_disposed) return;
+        _needsChartRender = true;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleEvent(MonitoringUpdateEvent evt)
+    {
+        if (_disposed || evt.EventType is not ("Topology" or "Simulation")) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed) return;
+            await RefreshAllAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task RefreshAllAsync()
+    {
+        _locationBandwidth = await AnalyticsSvc.GetLocationBandwidthAsync(_locTypeFilter);
+        _vlans = await AnalyticsSvc.GetVlansAsync();
+        _wifiPoints = await AnalyticsSvc.GetWifiHeatmapAsync();
+        _needsChartRender = true;
+    }
+
+    private async Task OnLocationTypeChangedAsync(LocationType? val)
+    {
+        _locTypeFilter = val;
+        _locationBandwidth = await AnalyticsSvc.GetLocationBandwidthAsync(_locTypeFilter);
+        _needsChartRender = true;
+    }
+
+    private async Task OnTabChangedAsync(int idx)
+    {
+        _activeTab = idx;
+        _needsChartRender = true;
+        await Task.CompletedTask;
+    }
+
+    private async Task RenderActiveTabChartsAsync()
+    {
+        try
+        {
+            if (_activeTab == 0)
+            {
+                var top = _locationBandwidth.Take(10).ToList();
+                var labels = top.Select(x => x.LocationCode).ToArray();
+                var series = new object[]
+                {
+                    new { name = "Lưu lượng vào (In)", values = top.Select(x => x.TotalInMbps).ToArray(), color = "#2EA8E6" },
+                    new { name = "Lưu lượng ra (Out)", values = top.Select(x => x.TotalOutMbps).ToArray(), color = "#10B981" }
+                };
+                await JS.InvokeVoidAsync("SmartCampusCharts.renderGroupedBarChart", "campus-loc-bw-chart", labels, series, "Mbps", ThemeState.IsDarkMode);
+            }
+            else if (_activeTab == 2)
+            {
+                await JS.InvokeVoidAsync("SmartCampusCharts.renderWifiHeatmap", "campus-wifi-heatmap", _wifiPoints, ThemeState.IsDarkMode);
+            }
+        }
+        catch { /* ignore JS teardown */ }
+    }
+
+    private void OpenAddVlanDialog()
+    {
+        _editingVlan = new VlanSegment { VlanId = 50, BandwidthCapMbps = 1000 };
+        _showVlanDialog = true;
+    }
+
+    private void OpenEditVlanDialog(VlanSegment v)
+    {
+        _editingVlan = new VlanSegment
+        {
+            Id = v.Id, VlanId = v.VlanId, Name = v.Name, SubnetCidr = v.SubnetCidr,
+            GatewayIp = v.GatewayIp, Department = v.Department, LocationId = v.LocationId,
+            BandwidthCapMbps = v.BandwidthCapMbps, IsIsolated = v.IsIsolated, Purpose = v.Purpose, Notes = v.Notes
+        };
+        _showVlanDialog = true;
+    }
+
+    private async Task SaveVlanAsync()
+    {
+        _savingVlan = true;
+        try
+        {
+            var u = (await AuthState.GetAuthenticationStateAsync()).User;
+            var role = u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM;
+            await AnalyticsSvc.SaveVlanAsync(_editingVlan, u.Identity?.Name ?? "operator", role);
+            _showVlanDialog = false;
+            _vlans = await AnalyticsSvc.GetVlansAsync();
+            Snackbar.Add($"Đã lưu VLAN {_editingVlan.VlanId}.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu VLAN: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _savingVlan = false;
+        }
+    }
+
+    private async Task DeleteVlanAsync(VlanSegment v)
+    {
+        var u = (await AuthState.GetAuthenticationStateAsync()).User;
+        var role = u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM;
+        if (await AnalyticsSvc.DeleteVlanAsync(v.Id, u.Identity?.Name ?? "operator", role))
+        {
+            _vlans = await AnalyticsSvc.GetVlansAsync();
+            Snackbar.Add($"Đã xóa VLAN {v.VlanId}.", Severity.Info);
+        }
+    }
+
+    private static string FormatLocType(LocationType t) => t switch
+    {
+        LocationType.School => "Toàn trường",
+        LocationType.Building => "Tòa nhà",
+        LocationType.Floor => "Tầng",
+        LocationType.Room => "Phòng / Khu vực",
+        _ => t.ToString()
+    };
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ThemeState.OnChanged -= HandleThemeChanged;
+        EventBus.OnEvent -= HandleEvent;
+    }
+}

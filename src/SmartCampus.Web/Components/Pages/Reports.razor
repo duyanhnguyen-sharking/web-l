@@ -3,6 +3,7 @@
 @inject LocationService LocationSvc
 @inject DeviceAssetService DeviceSvc
 @inject OperationsService OpsSvc
+@inject ISnackbar Snackbar
 @inject IJSRuntime JS
 
 <PageTitle>Xuất báo cáo — Smart Campus Monitor</PageTitle>
@@ -144,6 +145,50 @@
             </div>
         </MudPaper>
     </MudItem>
+
+    <!-- Network SLA Uptime Report -->
+    <MudItem xs="12">
+        <MudPaper Elevation="0" Class="pa-5 noc-card d-flex flex-column justify-space-between">
+            <div>
+                <span class="noc-tag">Báo cáo SLA mạng</span>
+                <div class="noc-section-title mt-3">Báo cáo tỷ lệ hoạt động mạng (Uptime SLA) theo Ngày, Tuần, Tháng &amp; Khung giờ học</div>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1 mb-4">
+                    Thống kê độ khả dụng thực tế và độ trễ trung bình toàn trường theo ca giảng dạy (Ca Sáng, Nghỉ trưa, Ca Chiều, Ca Tối) hoặc theo ngày/tuần/tháng.
+                </MudText>
+
+                <MudGrid Spacing="2" Class="mb-4">
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="string" @bind-Value="_slaPeriod" Label="Phân nhóm chu kỳ SLA" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            <MudSelectItem Value="@("classhours")">Theo khung giờ học (Ca Sáng / Chiều / Tối)</MudSelectItem>
+                            <MudSelectItem Value="@("daily")">Theo ngày</MudSelectItem>
+                            <MudSelectItem Value="@("weekly")">Theo tuần</MudSelectItem>
+                            <MudSelectItem Value="@("monthly")">Theo tháng</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="int" @bind-Value="_slaDays" Label="Phạm vi thống kê" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            <MudSelectItem Value="7">7 ngày gần nhất</MudSelectItem>
+                            <MudSelectItem Value="30">30 ngày gần nhất</MudSelectItem>
+                            <MudSelectItem Value="90">90 ngày gần nhất</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                </MudGrid>
+            </div>
+
+            <div class="d-flex gap-2">
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                           StartIcon="@Icons.Material.Outlined.TableChart"
+                           OnClick="@(() => Download($"/api/exports/sla/excel?period={_slaPeriod}&days={_slaDays}"))">
+                    Tải Excel SLA (.xlsx)
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Outlined.PictureAsPdf"
+                           OnClick="@(() => Download($"/api/exports/sla/pdf?period={_slaPeriod}&days={_slaDays}"))">
+                    Tải PDF SLA (.pdf)
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudItem>
 </MudGrid>
 
 <!-- Institution Confirmation Strip -->
@@ -160,6 +205,8 @@
     private int? _catalogLocationId;
     private int? _maintDeviceId;
     private int _profileDeviceId;
+    private string _slaPeriod = "classhours";
+    private int _slaDays = 30;
     private string _orgName = "Học viện Kỹ thuật và Công nghệ An ninh";
     private string _deptName = "Trung tâm Hạ tầng mạng & CNTT";
 
@@ -172,5 +219,37 @@
         _deptName = await OpsSvc.GetSettingAsync(SettingKeys.DepartmentName, _deptName);
     }
 
-    private Task Download(string url) => JS.InvokeVoidAsync("SmartCampusHelpers.triggerDownload", url).AsTask();
+    private sealed class JsDownloadResult
+    {
+        public bool Ok { get; set; }
+        public int Status { get; set; }
+        public string? FileName { get; set; }
+        public string? Error { get; set; }
+    }
+
+    private bool _downloading;
+
+    private async Task Download(string url)
+    {
+        if (_downloading) return;
+        _downloading = true;
+        try
+        {
+            var res = await JS.InvokeAsync<JsDownloadResult>("SmartCampusHelpers.downloadFile", url);
+            if (res is { Ok: true })
+                Snackbar.Add($"Đã tải xuống tệp {res.FileName}.", Severity.Success);
+            else
+                Snackbar.Add($"Xuất tệp thất bại: {res?.Error ?? "Không thể tải tệp từ máy chủ."}", Severity.Error);
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi xuất tệp: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _downloading = false;
+        }
+    }
 }

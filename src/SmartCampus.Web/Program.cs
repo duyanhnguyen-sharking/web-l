@@ -1,4 +1,8 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -37,9 +41,17 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     options.Password.RequireUppercase = true;
     options.Password.RequireLowercase = true;
     options.User.RequireUniqueEmail = true;
+    options.Lockout.AllowedForNewUsers = true;
+    options.Lockout.MaxFailedAccessAttempts = 5;
+    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
 })
 .AddEntityFrameworkStores<AppDbContext>()
 .AddDefaultTokenProviders();
+
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+{
+    options.ValidationInterval = TimeSpan.FromSeconds(15);
+});
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
@@ -49,6 +61,25 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.SlidingExpiration = true;
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+
+    var defaultValidate = options.Events.OnValidatePrincipal;
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        if (defaultValidate is not null)
+            await defaultValidate(context);
+
+        if (context.Principal?.Identity?.IsAuthenticated != true)
+            return;
+
+        var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await userManager.GetUserAsync(context.Principal);
+        if (user is null || !user.IsActive)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+        }
+    };
 });
 
 builder.Services.AddAuthorization(options =>
@@ -59,20 +90,90 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddHttpContextAccessor();
 
-// Rate Limiting for Agent Intake API
+// Rate Limiting: O(1) bounded buckets for Agent API + strict IP limiters for Enroll & Login
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    // IP-level guard for /api/agent/* prevents random X-Api-Key bypass from a single IP
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    {
+        if (!httpContext.Request.Path.StartsWithSegments("/api/agent", StringComparison.OrdinalIgnoreCase))
+            return RateLimitPartition.GetNoLimiter("non-agent");
+
+        var cfg = httpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var baseLimit = Math.Clamp(cfg.GetValue<int?>("AgentRateLimit:PermitLimit") ?? 60, 1, 100_000);
+        var ipGuardLimit = Math.Clamp(cfg.GetValue<int?>("AgentRateLimit:IpGuardPermitLimit") ?? Math.Max(baseLimit * 5, 120), 1, 500_000);
+        var windowSec = Math.Clamp(cfg.GetValue<int?>("AgentRateLimit:WindowSeconds") ?? 60, 1, 3600);
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+
+        return RateLimitPartition.GetFixedWindowLimiter($"agent-ip:{ip}", _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = ipGuardLimit,
+            Window = TimeSpan.FromSeconds(windowSec),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+    });
+
+    // O(1) bounded 4096-bucket limiter for API-key authenticated Agent endpoints
     options.AddPolicy(AgentEndpoints.RateLimitPolicyName, httpContext =>
     {
         var cfg = httpContext.RequestServices.GetRequiredService<IConfiguration>();
-        var permitLimit = cfg.GetValue<int?>("AgentRateLimit:PermitLimit") ?? 60;
-        var windowSec = cfg.GetValue<int?>("AgentRateLimit:WindowSeconds") ?? 60;
-        var key = httpContext.Request.Headers["X-Api-Key"].FirstOrDefault()
-                  ?? httpContext.Connection.RemoteIpAddress?.ToString()
-                  ?? "anonymous";
-        return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+        var permitLimit = Math.Clamp(cfg.GetValue<int?>("AgentRateLimit:PermitLimit") ?? 60, 1, 100_000);
+        var windowSec = Math.Clamp(cfg.GetValue<int?>("AgentRateLimit:WindowSeconds") ?? 60, 1, 3600);
+        var rawKey = httpContext.Request.Headers["X-Api-Key"].FirstOrDefault();
+
+        string partitionKey;
+        if (!string.IsNullOrWhiteSpace(rawKey))
+        {
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(rawKey.Trim()));
+            var bucket = BinaryPrimitives.ReadUInt32LittleEndian(hash) % 4096u;
+            partitionKey = $"kb:{bucket}";
+        }
+        else
+        {
+            var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+            partitionKey = $"nokey:{ip}";
+        }
+
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromSeconds(windowSec),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+    });
+
+    // Strict IP-based limiter for /api/agent/enroll (no X-Api-Key)
+    options.AddPolicy(AgentEndpoints.EnrollRateLimitPolicyName, httpContext =>
+    {
+        var cfg = httpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var permitLimit = Math.Clamp(cfg.GetValue<int?>("AgentRateLimit:EnrollPermitLimit") ?? 15, 1, 10_000);
+        var windowSec = Math.Clamp(cfg.GetValue<int?>("AgentRateLimit:WindowSeconds") ?? 60, 1, 3600);
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+
+        return RateLimitPartition.GetFixedWindowLimiter($"enroll-ip:{ip}", _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromSeconds(windowSec),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+    });
+
+    // Strict IP-based brute-force limiter for /account/login-submit
+    options.AddPolicy(AccountEndpoints.LoginRateLimitPolicyName, httpContext =>
+    {
+        var cfg = httpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var permitLimit = Math.Clamp(cfg.GetValue<int?>("LoginRateLimit:PermitLimit") ?? 20, 1, 10_000);
+        var windowSec = Math.Clamp(cfg.GetValue<int?>("LoginRateLimit:WindowSeconds") ?? 60, 1, 3600);
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+
+        return RateLimitPartition.GetFixedWindowLimiter($"login-ip:{ip}", _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = permitLimit,
             Window = TimeSpan.FromSeconds(windowSec),

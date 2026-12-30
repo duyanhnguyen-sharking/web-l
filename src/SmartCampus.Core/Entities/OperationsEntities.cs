@@ -37,6 +37,10 @@ public class IncidentTicket
     public string? RootCauseAnalysis { get; set; }
     public string? ResolutionAction { get; set; }
     public string? HandledBy { get; set; }
+    public int? AssignedShiftId { get; set; }
+    public OnCallShift? AssignedShift { get; set; }
+    public string? AssignedStaffEmail { get; set; }
+    public DateTime? AssignedUtc { get; set; }
     public DateTime? ResolvedDate { get; set; }
     public TicketStatus Status { get; set; } = TicketStatus.Open;
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;

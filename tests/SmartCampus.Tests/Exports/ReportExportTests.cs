@@ -1,10 +1,13 @@
 using System.Text;
 using ClosedXML.Excel;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartCampus.Collector.EventBus;
 using SmartCampus.Core.Entities;
 using SmartCampus.Core.Enums;
+using SmartCampus.Core.Models;
+using SmartCampus.Infrastructure.Email;
 using SmartCampus.Infrastructure.Exports;
 using SmartCampus.Infrastructure.Services;
 using SmartCampus.Tests.Helpers;
@@ -195,6 +198,151 @@ public class ReportExportTests
         ticket.DeviceId.Should().Be(deviceId);
         ticket.SymptomDescription.Should().Contain("CPU quá tải 98%");
         ticket.RootCauseAnalysis.Should().Contain("SRV-01, SRV-02");
+    }
+
+    [Fact]
+    public async Task ExcelExports_NeutralizeFormulaInjectionPrefixes()
+    {
+        ExcelExportService.SanitizeExcelText("=cmd|'/C calc'!A0").Should().Be("'=cmd|'/C calc'!A0");
+        ExcelExportService.SanitizeExcelText("+EvilCorp").Should().Be("'+EvilCorp");
+        ExcelExportService.SanitizeExcelText("-2+3").Should().Be("'-2+3");
+        ExcelExportService.SanitizeExcelText("@SUM(A1:A5)").Should().Be("'@SUM(A1:A5)");
+        ExcelExportService.SanitizeExcelText("\n=1+1").Should().Be("'\n=1+1");
+        ExcelExportService.SanitizeExcelText(" =HYPERLINK(\"http://evil\")").Should().Be("' =HYPERLINK(\"http://evil\")");
+        ExcelExportService.SanitizeExcelText("SW-A1-01").Should().Be("SW-A1-01");
+
+        var (dbFactory, _, _, _) = await SeedSampleDataAsync();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var loc = await db.Locations.FirstAsync();
+            db.Devices.Add(new Device
+            {
+                AssetCode = "PC-INJ-01",
+                Name = "=cmd|'/C calc'!A0",
+                DeviceType = DeviceType.Workstation,
+                LocationId = loc.Id,
+                Profile = new DeviceProfile { Manufacturer = "+EvilCorp", Model = "@SUM(A1:A5)" }
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var locSvc = new LocationService(dbFactory, new AuditService(dbFactory));
+        var excel = new ExcelExportService(dbFactory, locSvc);
+        var bytes = await excel.ExportBm01DeviceCatalogAsync();
+
+        using var wb = new XLWorkbook(new MemoryStream(bytes));
+        var ws = wb.Worksheet(1);
+        var injectedRow = Enumerable.Range(7, 5).First(r => ws.Cell(r, 2).GetString() == "PC-INJ-01");
+        var normalRow = Enumerable.Range(7, 5).First(r => ws.Cell(r, 2).GetString() == "SW-A1-01");
+
+        // ClosedXML translates leading apostrophe into OpenXML quotePrefix="1" (strict text, never evaluated as formula)
+        var nameCell = ws.Cell(injectedRow, 3);
+        nameCell.HasFormula.Should().BeFalse();
+        nameCell.DataType.Should().Be(XLDataType.Text);
+        nameCell.Style.IncludeQuotePrefix.Should().BeTrue();
+        nameCell.GetString().Should().Be("=cmd|'/C calc'!A0");
+
+        var modelCell = ws.Cell(injectedRow, 5);
+        modelCell.HasFormula.Should().BeFalse();
+        modelCell.DataType.Should().Be(XLDataType.Text);
+        modelCell.Style.IncludeQuotePrefix.Should().BeTrue();
+
+        ws.Cell(normalRow, 3).Style.IncludeQuotePrefix.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExcelExports_DateFilterTo_IncludesSameDayWithTimeAndExcludesNextDayMidnight()
+    {
+        var (dbFactory, deviceId, _, _) = await SeedSampleDataAsync();
+        var targetDate = new DateTime(2026, 6, 15);
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.MaintenanceLogs.RemoveRange(db.MaintenanceLogs);
+            db.MaintenanceLogs.AddRange(
+                new MaintenanceLog { DeviceId = deviceId, ActionType = MaintenanceActionType.Maintenance, PerformedDate = targetDate.AddHours(14), Summary = "SameDayAfternoon", PerformedBy = "QTM" },
+                new MaintenanceLog { DeviceId = deviceId, ActionType = MaintenanceActionType.Maintenance, PerformedDate = targetDate.AddDays(1), Summary = "NextDayMidnight", PerformedBy = "QTM" });
+            await db.SaveChangesAsync();
+        }
+
+        var locSvc = new LocationService(dbFactory, new AuditService(dbFactory));
+        var excel = new ExcelExportService(dbFactory, locSvc);
+        var bytes = await excel.ExportBm02MaintenanceLogsAsync(from: targetDate, to: targetDate);
+
+        using var wb = new XLWorkbook(new MemoryStream(bytes));
+        var ws = wb.Worksheet(1);
+        ws.Cell(7, 7).GetString().Should().Be("SameDayAfternoon");
+        ws.Cell(8, 7).GetString().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MailKitEmailSender_WhenDisabledOrCorrupt_ReturnsSmtpDisabled_AndTemplateSanitizesBaseUrl()
+    {
+        var dbFactory = new InMemoryDbContextFactory();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.SystemSettings.Add(new SystemSetting
+            {
+                Key = SettingKeys.SmtpConfig,
+                Value = "{corrupt-json",
+                IsEncrypted = false
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var sender = new MailKitEmailSender(dbFactory, new PassthroughSecretProtector(), NullLogger<MailKitEmailSender>.Instance);
+        var (ok, err) = await sender.SendAsync(new EmailMessage { To = "qtm@campus.local", Subject = "Test", HtmlBody = "<p>Hi</p>" });
+        ok.Should().BeFalse();
+        err.Should().Be(MailKitEmailSender.SmtpDisabledError);
+
+        var alert = new Alert { Id = 1, DeviceId = 5, Severity = AlertSeverity.Critical, Message = "Down", FirstSeenUtc = DateTime.UtcNow.AddMinutes(5), ResolvedUtc = DateTime.UtcNow };
+        var dev = new Device { Id = 5, AssetCode = "SW-01", Name = "Core\r\nSwitch" };
+        var cfg = new SmtpConfig { WebBaseUrl = "javascript:alert(1)", AlertRecipients = "qtm@campus.local" };
+        var resolvedMail = AlertEmailTemplateBuilder.BuildResolvedEmail(alert, dev, "Tòa A", cfg);
+
+        resolvedMail.HtmlBody.Should().Contain("http://localhost:5080/devices/5");
+        resolvedMail.HtmlBody.Should().NotContain("javascript:");
+        resolvedMail.HtmlBody.Should().Contain("0 phút 0 giây");
+        resolvedMail.Subject.Should().NotContain("\r").And.NotContain("\n");
+    }
+
+    [Fact]
+    public async Task Exports_StripIllegalXmlControlChars_AndThrowKeyNotFoundForMissingTicketId()
+    {
+        ExcelExportService.SanitizeExcelText("SW\0-01\x1B[31m").Should().Be("SW-01[31m");
+
+        var (dbFactory, deviceId, _, _) = await SeedSampleDataAsync();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.IncidentTickets.Add(new IncidentTicket
+            {
+                TicketCode = "SC-20261229-001",
+                DeviceId = deviceId,
+                Reporter = "QTM",
+                SymptomDescription = "Lỗi SNMP\0 ký tự điều khiển\x1B",
+                RootCauseAnalysis = null,
+                ResolutionAction = null,
+                Status = TicketStatus.Open
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var locSvc = new LocationService(dbFactory, new AuditService(dbFactory));
+        var excel = new ExcelExportService(dbFactory, locSvc);
+        var pdf = new PdfExportService(dbFactory, locSvc);
+
+        var xlsxBytes = await excel.ExportBm04IncidentTicketsAsync();
+        using (var wb = new XLWorkbook(new MemoryStream(xlsxBytes)))
+        {
+            wb.Worksheet(1).CellsUsed().Should().NotBeEmpty();
+        }
+
+        var pdfBytes = await pdf.ExportBm04IncidentTicketsPdfAsync();
+        Encoding.ASCII.GetString(pdfBytes, 0, 5).Should().Be("%PDF-");
+
+        await FluentActions.Invoking(() => pdf.ExportBm04IncidentTicketsPdfAsync(ticketId: 999999))
+            .Should().ThrowAsync<KeyNotFoundException>();
+        await FluentActions.Invoking(() => excel.ExportBm04IncidentTicketsAsync(ticketId: 999999))
+            .Should().ThrowAsync<KeyNotFoundException>();
     }
 }
 

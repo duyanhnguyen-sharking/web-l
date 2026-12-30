@@ -17,7 +17,7 @@ public static class AlertEmailTemplateBuilder
     {
         var severityLabel = alert.Severity == AlertSeverity.Critical ? "CRITICAL (NGHIÊM TRỌNG)" : "WARNING (CẢNH BÁO)";
         var headerColor = alert.Severity == AlertSeverity.Critical ? "#DC2626" : "#D97706";
-        var detailUrl = $"{config.WebBaseUrl.TrimEnd('/')}/devices/{device.Id}";
+        var detailUrl = $"{SanitizeWebBaseUrl(config.WebBaseUrl)}/devices/{device.Id}";
 
         var affectedHtml = affectedItems.Count == 0
             ? "<p style=\"color:#475569;margin:4px 0;\">Không có thiết bị phụ thuộc phía sau bị cô lập.</p>"
@@ -66,7 +66,7 @@ public static class AlertEmailTemplateBuilder
         return new EmailMessage
         {
             To = config.AlertRecipients,
-            Subject = $"[{alert.Severity.ToString().ToUpperInvariant()}] [{device.AssetCode}] {device.Name} — {fullLocationPath}",
+            Subject = SanitizeSubject($"[{alert.Severity.ToString().ToUpperInvariant()}] [{device.AssetCode}] {device.Name} — {fullLocationPath}"),
             HtmlBody = sb.ToString(),
             AlertId = alert.Id,
             IsResolvedNotification = false
@@ -79,9 +79,12 @@ public static class AlertEmailTemplateBuilder
         string fullLocationPath,
         SmtpConfig config)
     {
-        var detailUrl = $"{config.WebBaseUrl.TrimEnd('/')}/devices/{device.Id}";
-        var resolvedLocal = (alert.ResolvedUtc ?? DateTime.UtcNow).ToLocalTime();
-        var duration = (alert.ResolvedUtc ?? DateTime.UtcNow) - alert.FirstSeenUtc;
+        var detailUrl = $"{SanitizeWebBaseUrl(config.WebBaseUrl)}/devices/{device.Id}";
+        var resolvedUtc = alert.ResolvedUtc ?? DateTime.UtcNow;
+        var resolvedLocal = resolvedUtc.ToLocalTime();
+        var duration = resolvedUtc - alert.FirstSeenUtc;
+        if (duration < TimeSpan.Zero)
+            duration = TimeSpan.Zero;
 
         var html = $"""
         <!DOCTYPE html>
@@ -113,11 +116,26 @@ public static class AlertEmailTemplateBuilder
         return new EmailMessage
         {
             To = config.AlertRecipients,
-            Subject = $"[RESOLVED] [{device.AssetCode}] {device.Name} đã phục hồi",
+            Subject = SanitizeSubject($"[RESOLVED] [{device.AssetCode}] {device.Name} đã phục hồi"),
             HtmlBody = html,
             AlertId = alert.Id,
             IsResolvedNotification = true
         };
     }
+
+    private static string SanitizeWebBaseUrl(string? rawUrl)
+    {
+        if (!string.IsNullOrWhiteSpace(rawUrl)
+            && Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out var uri)
+            && (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                || uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        {
+            return uri.ToString().TrimEnd('/');
+        }
+        return "http://localhost:5080";
+    }
+
+    private static string SanitizeSubject(string subject) =>
+        subject.Replace("\r", " ").Replace("\n", " ").Trim();
 }
 

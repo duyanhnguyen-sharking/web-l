@@ -11,10 +11,12 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using SmartCampus.Core.Engines;
 using SmartCampus.Core.Entities;
 using SmartCampus.Core.Enums;
+using SmartCampus.Core.Interfaces;
 using SmartCampus.Core.Models;
 using SmartCampus.Infrastructure.Data;
 using SmartCampus.Infrastructure.Services;
 using SmartCampus.Tests.Helpers;
+using SmartCampus.Web.Endpoints;
 using SmartCampus.Web.Services;
 
 namespace SmartCampus.Tests.Api;
@@ -247,5 +249,106 @@ public class AgentSingleExeUpgradeTests
         {
             if (File.Exists(tempTemplate)) File.Delete(tempTemplate);
         }
+    }
+
+    [Fact]
+    public async Task EnrollEndpoint_PreventsHijackingServerOrInfrastructureDevice()
+    {
+        await using var factory = new UpgradeWebFactory();
+        var client = factory.CreateClient();
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        var hasher = factory.Services.GetRequiredService<IApiKeyHasher>();
+
+        int serverId, firewallId;
+        var originalServerHash = hasher.ComputeSha256("scm_original_server_secret");
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var room = new Location { Code = "A101", Name = "Phòng Server", Type = LocationType.Room };
+            db.Locations.Add(room);
+            await db.SaveChangesAsync();
+
+            var srv = new Device
+            {
+                AssetCode = "SRV-A1-02",
+                Name = "SRV-A1-02",
+                DeviceType = DeviceType.Server,
+                LocationId = room.Id,
+                IpAddress = "10.10.1.11",
+                MacAddress = "00:1A:2B:3C:01:11",
+                MonitoringMode = MonitoringMode.PingAndAgent,
+                AgentKeyHash = originalServerHash,
+                Profile = new DeviceProfile()
+            };
+            var fw = new Device
+            {
+                AssetCode = "FW-A1-01",
+                Name = "Firewall Gateway",
+                DeviceType = DeviceType.Firewall,
+                LocationId = room.Id,
+                IpAddress = "10.10.1.1",
+                MacAddress = "00:1A:2B:3C:01:01",
+                MonitoringMode = MonitoringMode.PingAndSnmp,
+                Profile = new DeviceProfile()
+            };
+            db.Devices.AddRange(srv, fw);
+            await db.SaveChangesAsync();
+            serverId = srv.Id;
+            firewallId = fw.Id;
+        }
+
+        var opsSvc = factory.Services.GetRequiredService<OperationsService>();
+        var token = await opsSvc.GetOrCreateEnrollmentTokenAsync("admin");
+
+        // Attack 1: Attempt to hijack SRV-A1-02 with macAddress: null + matching hostname & IP
+        var hijackSrvResp = await client.PostAsJsonAsync("/api/agent/enroll", new AgentEnrollRequest
+        {
+            EnrollmentToken = token,
+            Hostname = "SRV-A1-02",
+            IpAddress = "10.10.1.11",
+            MacAddress = null,
+            DeviceType = DeviceType.Workstation
+        });
+        hijackSrvResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var srvBody = await hijackSrvResp.Content.ReadFromJsonAsync<AgentEnrollResponse>();
+        srvBody!.IsNewDevice.Should().BeTrue();
+        srvBody.DeviceId.Should().NotBe(serverId);
+
+        // Attack 2: Attempt to hijack Firewall by spoofing Firewall's MAC address
+        var hijackFwResp = await client.PostAsJsonAsync("/api/agent/enroll", new AgentEnrollRequest
+        {
+            EnrollmentToken = token,
+            Hostname = "EVIL-PC",
+            IpAddress = "10.10.2.200",
+            MacAddress = "00:1A:2B:3C:01:01",
+            DeviceType = DeviceType.Workstation
+        });
+        hijackFwResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var fwBody = await hijackFwResp.Content.ReadFromJsonAsync<AgentEnrollResponse>();
+        fwBody!.IsNewDevice.Should().BeTrue();
+        fwBody.DeviceId.Should().NotBe(firewallId);
+
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var srv = await db.Devices.SingleAsync(d => d.Id == serverId);
+            srv.AgentKeyHash.Should().Be(originalServerHash);
+
+            var fw = await db.Devices.SingleAsync(d => d.Id == firewallId);
+            fw.MonitoringMode.Should().Be(MonitoringMode.PingAndSnmp);
+            fw.AgentKeyHash.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task AgentConfigTrailer_CopyExactBytesAsync_ThrowsOnTruncatedSource_AndUrlValidatorRejectsNonHttp()
+    {
+        using var shortSrc = new MemoryStream(new byte[10]);
+        using var dst = new MemoryStream();
+
+        var act = async () => await AgentConfigTrailer.CopyExactBytesAsync(shortSrc, dst, 20);
+        await act.Should().ThrowAsync<EndOfStreamException>();
+
+        AgentEndpoints.TryNormalizeHttpUrl("https://noc.campus.local:5080/").Should().Be("https://noc.campus.local:5080");
+        AgentEndpoints.TryNormalizeHttpUrl("javascript:alert(1)").Should().BeNull();
+        AgentEndpoints.TryNormalizeHttpUrl("file:///C:/Windows/win.ini").Should().BeNull();
     }
 }

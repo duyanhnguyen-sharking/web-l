@@ -13,6 +13,11 @@ public sealed class TriggerEvaluator : ITriggerEvaluator
             return new TriggerEvaluationOutcome(TriggerTransition.None, state.ActiveSeverity, false, "Thiết bị đang bảo trì");
         }
 
+        if (!double.IsFinite(input.MetricValue))
+        {
+            return new TriggerEvaluationOutcome(TriggerTransition.None, state.ActiveSeverity, false, "Giá trị chỉ số không hợp lệ");
+        }
+
         var breachSeverity = GetBreachSeverity(input);
         var isBreaching = breachSeverity is not null;
 
@@ -20,6 +25,8 @@ public sealed class TriggerEvaluator : ITriggerEvaluator
         if (input.IsIcmpRule && isBreaching && input.IsAgentOnline)
         {
             state.ConsecutiveBreaches = 0;
+            state.ConsecutiveRecoveries = 0;
+            state.ActiveSeverity = null;
             return new TriggerEvaluationOutcome(
                 TriggerTransition.IcmpBlockedAgentOnline,
                 null,

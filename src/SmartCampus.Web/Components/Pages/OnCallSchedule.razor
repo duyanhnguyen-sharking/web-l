@@ -1,0 +1,275 @@
+@page "/oncall"
+@attribute [Authorize(Policy = AppPolicies.Viewer)]
+@inject CampusAnalyticsService AnalyticsSvc
+@inject AuthenticationStateProvider AuthState
+@inject ISnackbar Snackbar
+
+<PageTitle>Lịch trực &amp; Phân công Sự cố — Smart Campus Monitor</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
+    <div>
+        <h1 class="noc-page-title ma-0">Phân công Nhân viên Trực &amp; Xử lý Sự cố</h1>
+        <div class="noc-meta mt-1">
+            Quản lý ca trực vận hành mạng, tự động gán kỹ thuật viên phụ trách khi phát sinh phiếu sự cố mới
+        </div>
+    </div>
+    <div class="d-flex align-center gap-2 flex-wrap">
+        <AuthorizeView Policy="@AppPolicies.Operator">
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                       StartIcon="@Icons.Material.Outlined.AssignmentInd" Disabled="_autoAssigning" OnClick="AutoAssignAsync">
+                @(_autoAssigning ? "Đang phân công..." : "Phân công tự động phiếu mở")
+            </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                       StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenAddDialog">
+                Thêm ca trực
+            </MudButton>
+        </AuthorizeView>
+        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="noc-outline-btn"
+                       OnClick="LoadAsync" aria-label="Làm mới lịch trực" />
+    </div>
+</div>
+
+<!-- Active On-Duty Banner -->
+@if (_activeShift is not null)
+{
+    <MudPaper Elevation="0" Class="pa-5 noc-card mb-6" Style="border-left:4px solid var(--noc-online-text);">
+        <div class="d-flex flex-wrap justify-space-between align-center gap-3">
+            <div>
+                <div class="d-flex align-center gap-2 mb-1">
+                    <span class="noc-pill noc-pill-online">Đang trực hiện tại</span>
+                    <span class="noc-tag font-mono">@_activeShift.StartTime – @_activeShift.EndTime</span>
+                    <span class="noc-meta">@_activeShift.DaysOfWeek</span>
+                </div>
+                <div style="font-size:18px;font-weight:600;color:var(--noc-text-primary);">
+                    @_activeShift.StaffName — @_activeShift.RoleTitle
+                </div>
+                <div class="noc-meta mt-1">
+                    Phạm vi phụ trách: <strong>@_activeShift.AssignedArea</strong> · Email: <span class="font-mono">@_activeShift.StaffEmail</span>
+                    @if (!string.IsNullOrWhiteSpace(_activeShift.PhoneOrTelegram))
+                    {
+                        <span> · Liên hệ: <span class="font-mono">@_activeShift.PhoneOrTelegram</span></span>
+                    }
+                </div>
+            </div>
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                       StartIcon="@Icons.Material.Outlined.AssignmentLate" Href="/incidents">
+                Xem phiếu sự cố
+            </MudButton>
+        </div>
+    </MudPaper>
+}
+
+<!-- Shift Roster Table -->
+<MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+    <MudTable Items="@_shifts" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Nhân sự trực</MudTh>
+            <MudTh>Ca trực</MudTh>
+            <MudTh>Khung giờ &amp; Ngày</MudTh>
+            <MudTh>Khu vực phụ trách</MudTh>
+            <MudTh>Liên hệ</MudTh>
+            <MudTh>Phiếu đã gán</MudTh>
+            <MudTh>Trạng thái</MudTh>
+            <MudTh Style="text-align:right;">Thao tác</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Nhân sự">
+                <div style="font-weight:600;">@context.StaffName</div>
+                <div class="noc-meta" style="font-size:12px;">@context.RoleTitle</div>
+            </MudTd>
+            <MudTd DataLabel="Ca trực"><span class="noc-tag">@FormatShiftType(context.ShiftType)</span></MudTd>
+            <MudTd DataLabel="Khung giờ">
+                <div class="font-mono" style="font-weight:600;">@context.StartTime – @context.EndTime</div>
+                <div class="noc-meta" style="font-size:12px;">@context.DaysOfWeek</div>
+            </MudTd>
+            <MudTd DataLabel="Khu vực">@context.AssignedArea</MudTd>
+            <MudTd DataLabel="Liên hệ">
+                <div class="font-mono" style="font-size:12px;">@context.StaffEmail</div>
+                @if (!string.IsNullOrWhiteSpace(context.PhoneOrTelegram))
+                {
+                    <div class="noc-meta font-mono" style="font-size:11px;">@context.PhoneOrTelegram</div>
+                }
+            </MudTd>
+            <MudTd DataLabel="Phiếu" Class="font-mono">
+                @{
+                    var openCnt = context.AssignedTickets.Count(t => t.Status != TicketStatus.Closed);
+                }
+                <span>@openCnt mở / @context.AssignedTickets.Count tổng</span>
+            </MudTd>
+            <MudTd DataLabel="Trạng thái">
+                @if (_activeShift?.Id == context.Id)
+                {
+                    <span class="noc-pill noc-pill-online">Đang trực</span>
+                }
+                else if (context.IsActive)
+                {
+                    <span class="noc-pill noc-pill-neutral">Sẵn sàng</span>
+                }
+                else
+                {
+                    <span class="noc-pill noc-pill-warning">Tạm nghỉ</span>
+                }
+            </MudTd>
+            <MudTd DataLabel="Thao tác" Style="text-align:right;white-space:nowrap;">
+                <AuthorizeView Policy="@AppPolicies.Operator" Context="opCtx">
+                    <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" OnClick="@(() => OpenEditDialog(context))" aria-label="Sửa ca trực" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteShiftAsync(context))" aria-label="Xóa ca trực" />
+                </AuthorizeView>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="pa-6 text-center noc-meta">Chưa có ca trực nào được cấu hình.</div>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+<!-- Add / Edit Shift Dialog -->
+<MudDialog @bind-Visible="_showDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editing.Id == 0 ? "Thêm ca trực xử lý sự cố" : "Chỉnh sửa ca trực")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editing.StaffName" Label="Họ tên kỹ thuật viên" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editing.RoleTitle" Label="Chức danh" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editing.StaffEmail" Label="Email công vụ" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editing.PhoneOrTelegram" Label="SĐT / Telegram Handle" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="ShiftType" @bind-Value="_editing.ShiftType" Label="Loại ca" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem Value="ShiftType.Morning">Ca Sáng</MudSelectItem>
+                    <MudSelectItem Value="ShiftType.Afternoon">Ca Chiều</MudSelectItem>
+                    <MudSelectItem Value="ShiftType.Night">Ca Đêm / 24/7</MudSelectItem>
+                    <MudSelectItem Value="ShiftType.FullDay">Toàn ngày / Cuối tuần</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="4">
+                <MudTextField @bind-Value="_editing.StartTime" Label="Giờ bắt đầu (HH:mm)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6" sm="4">
+                <MudTextField @bind-Value="_editing.EndTime" Label="Giờ kết thúc (HH:mm)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editing.DaysOfWeek" Label="Ngày trong tuần" Placeholder="T2,T3,T4,T5,T6" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_editing.AssignedArea" Label="Khu vực phụ trách" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudSwitch @bind-Value="_editing.IsActive" Color="Color.Primary" Label="Kích hoạt ca trực này để nhận phân công tự động" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving" OnClick="SaveShiftAsync">
+            @(_saving ? "Đang lưu..." : "Lưu ca trực")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<OnCallShift> _shifts = [];
+    private OnCallShift? _activeShift;
+    private bool _showDialog;
+    private bool _saving;
+    private bool _autoAssigning;
+    private OnCallShift _editing = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _shifts = await AnalyticsSvc.GetOnCallShiftsAsync();
+        _activeShift = await AnalyticsSvc.GetActiveOnCallShiftAsync();
+    }
+
+    private void OpenAddDialog()
+    {
+        _editing = new OnCallShift { ShiftType = ShiftType.Morning, DaysOfWeek = "T2,T3,T4,T5,T6", StartTime = "07:00", EndTime = "12:00", AssignedArea = "Toàn trường", IsActive = true };
+        _showDialog = true;
+    }
+
+    private void OpenEditDialog(OnCallShift s)
+    {
+        _editing = new OnCallShift
+        {
+            Id = s.Id, StaffName = s.StaffName, StaffEmail = s.StaffEmail, PhoneOrTelegram = s.PhoneOrTelegram,
+            RoleTitle = s.RoleTitle, ShiftType = s.ShiftType, DaysOfWeek = s.DaysOfWeek,
+            StartTime = s.StartTime, EndTime = s.EndTime, AssignedArea = s.AssignedArea, IsActive = s.IsActive, Notes = s.Notes
+        };
+        _showDialog = true;
+    }
+
+    private async Task SaveShiftAsync()
+    {
+        _saving = true;
+        try
+        {
+            var (actor, role) = await GetActorAsync();
+            await AnalyticsSvc.SaveOnCallShiftAsync(_editing, actor, role);
+            _showDialog = false;
+            await LoadAsync();
+            Snackbar.Add("Đã lưu thông tin ca trực.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Lỗi lưu ca trực: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteShiftAsync(OnCallShift s)
+    {
+        var (actor, role) = await GetActorAsync();
+        if (await AnalyticsSvc.DeleteOnCallShiftAsync(s.Id, actor, role))
+        {
+            await LoadAsync();
+            Snackbar.Add($"Đã xóa ca trực của {s.StaffName}.", Severity.Info);
+        }
+    }
+
+    private async Task AutoAssignAsync()
+    {
+        _autoAssigning = true;
+        try
+        {
+            var (actor, role) = await GetActorAsync();
+            var assigned = await AnalyticsSvc.AutoAssignOpenTicketsAsync(actor, role);
+            await LoadAsync();
+            Snackbar.Add(assigned > 0
+                ? $"Đã tự động phân công {assigned} phiếu sự cố mở cho ca trực hiện tại."
+                : "Tất cả phiếu sự cố đang mở đã có người phụ trách.", Severity.Success);
+        }
+        finally
+        {
+            _autoAssigning = false;
+        }
+    }
+
+    private async Task<(string Actor, string Role)> GetActorAsync()
+    {
+        var u = (await AuthState.GetAuthenticationStateAsync()).User;
+        var role = u.IsInRole(AppRoles.Admin) ? AppRoles.Admin : AppRoles.QTM;
+        return (u.Identity?.Name ?? "operator", role);
+    }
+
+    private static string FormatShiftType(ShiftType t) => t switch
+    {
+        ShiftType.Morning => "Ca Sáng",
+        ShiftType.Afternoon => "Ca Chiều",
+        ShiftType.Night => "Ca Đêm",
+        ShiftType.FullDay => "Toàn ngày",
+        _ => t.ToString()
+    };
+}

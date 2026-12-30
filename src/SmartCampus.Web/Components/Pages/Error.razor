@@ -1,30 +1,36 @@
 ﻿@page "/Error"
+@layout SmartCampus.Web.Components.Layout.EmptyLayout
+@attribute [AllowAnonymous]
 @using System.Diagnostics
 
-<PageTitle>Error</PageTitle>
+<PageTitle>Đã xảy ra lỗi — Smart Campus Monitor</PageTitle>
 
-<h1 class="text-danger">Error.</h1>
-<h2 class="text-danger">An error occurred while processing your request.</h2>
+<div class="noc-theme-dark" style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--noc-canvas);color:var(--noc-text-primary);padding:24px;">
+    <main style="width:100%;max-width:480px;background:var(--noc-surface);border:1px solid var(--noc-border);border-radius:16px;padding:32px;">
+        <div style="width:44px;height:44px;border-radius:10px;background:var(--noc-critical-bg);border:1px solid var(--noc-critical-border);display:flex;align-items:center;justify-content:center;color:var(--noc-critical-text);margin-bottom:20px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" />
+            </svg>
+        </div>
+        <h1 style="margin:0 0 8px 0;font-size:20px;font-weight:500;letter-spacing:-0.01em;">Đã xảy ra sự cố khi xử lý yêu cầu</h1>
+        <p style="margin:0;color:var(--noc-text-secondary);font-size:14px;line-height:1.55;">
+            Hệ thống gặp lỗi tạm thời trong quá trình tải dữ liệu. Vui lòng thử lại hoặc quay về trang tổng quan.
+        </p>
 
-@if (ShowRequestId)
-{
-    <p>
-        <strong>Request ID:</strong> <code>@RequestId</code>
-    </p>
-}
+        @if (ShowRequestId)
+        {
+            <div style="margin-top:16px;padding:10px 12px;border-radius:8px;background:var(--noc-chrome);border:1px solid var(--noc-border);font-size:12px;color:var(--noc-text-secondary);">
+                Mã yêu cầu (Request ID): <code class="font-mono" style="color:var(--noc-text-primary);">@RequestId</code>
+            </div>
+        }
 
-<h3>Development Mode</h3>
-<p>
-    Swapping to <strong>Development</strong> environment will display more detailed information about the error that occurred.
-</p>
-<p>
-    <strong>The Development environment shouldn't be enabled for deployed applications.</strong>
-    It can result in displaying sensitive information from exceptions to end users.
-    For local debugging, enable the <strong>Development</strong> environment by setting the <strong>ASPNETCORE_ENVIRONMENT</strong> environment variable to <strong>Development</strong>
-    and restarting the app.
-</p>
+        <div style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap;">
+            <a href="/" style="height:36px;padding:0 16px;border-radius:8px;background:var(--noc-text-primary);color:var(--noc-chrome);text-decoration:none;font-weight:500;font-size:14px;display:inline-flex;align-items:center;">Về trang tổng quan</a>
+        </div>
+    </main>
+</div>
 
-@code{
+@code {
     [CascadingParameter]
     private HttpContext? HttpContext { get; set; }
 

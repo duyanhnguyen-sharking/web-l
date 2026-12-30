@@ -31,7 +31,7 @@
             </span>
         }
         <MudSwitch T="bool" Value="_includeResolved" ValueChanged="OnToggleResolvedAsync" Color="Color.Primary" Label="Hiện đã phục hồi" Class="ml-1" />
-        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" OnClick="LoadAlertsAsync" Class="noc-outline-btn" Size="Size.Small" title="Làm mới danh sách" />
+        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" OnClick="LoadAlertsAsync" Class="noc-outline-btn" Size="Size.Small" title="Làm mới danh sách" aria-label="Làm mới danh sách cảnh báo" />
     </div>
 </div>
 
@@ -124,19 +124,71 @@
 @code {
     private List<Alert> _alerts = [];
     private bool _includeResolved;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private int _refreshPending;
 
     protected override async Task OnInitializedAsync()
     {
-        EventBus.OnEvent += HandleEvent;
         await LoadAlertsAsync();
+        EventBus.OnEvent += HandleEvent;
     }
 
     private void HandleEvent(MonitoringUpdateEvent evt)
     {
         if (_disposed) return;
         if (evt.EventType is "Alert" or "Topology" or "Simulation")
-            _ = InvokeAsync(async () => { await LoadAlertsAsync(); StateHasChanged(); });
+            _ = SafeInvokeAsync(RunCoalescedRefreshAsync);
+    }
+
+    private async Task RunCoalescedRefreshAsync()
+    {
+        if (_disposed) return;
+        bool entered = false;
+        try
+        {
+            entered = await _refreshGate.WaitAsync(0);
+            if (!entered)
+            {
+                Interlocked.Exchange(ref _refreshPending, 1);
+                return;
+            }
+
+            do
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                if (_disposed) return;
+                await LoadAlertsAsync();
+                if (!_disposed) StateHasChanged();
+            }
+            while (!_disposed && Interlocked.Exchange(ref _refreshPending, 0) == 1);
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore transient refresh errors */ }
+        finally
+        {
+            if (entered)
+            {
+                try { _refreshGate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private async Task SafeInvokeAsync(Func<Task> action)
+    {
+        if (_disposed) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await action();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
+        catch { /* ignore circuit teardown */ }
     }
 
     private async Task OnToggleResolvedAsync(bool val)
@@ -145,22 +197,47 @@
         await LoadAlertsAsync();
     }
 
-    private async Task LoadAlertsAsync() => _alerts = await OpsSvc.GetAlertsAsync(_includeResolved);
+    private async Task LoadAlertsAsync()
+    {
+        try
+        {
+            _alerts = await OpsSvc.GetAlertsAsync(_includeResolved);
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed)
+                Snackbar.Add($"Không thể tải danh sách cảnh báo: {ex.Message}", Severity.Error);
+        }
+    }
 
     private async Task AckAsync(int alertId)
     {
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        await OpsSvc.AcknowledgeAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
-        Snackbar.Add("Đã xác nhận cảnh báo.", Severity.Info);
-        await LoadAlertsAsync();
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            await OpsSvc.AcknowledgeAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
+            Snackbar.Add("Đã xác nhận cảnh báo.", Severity.Info);
+            await LoadAlertsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể xác nhận cảnh báo: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task CreateTicketAsync(int alertId)
     {
-        var user = (await AuthState.GetAuthenticationStateAsync()).User;
-        var ticket = await OpsSvc.CreateTicketFromAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
-        Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode}.", Severity.Success);
-        Nav.NavigateTo("/incidents");
+        try
+        {
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            var ticket = await OpsSvc.CreateTicketFromAlertAsync(alertId, user.Identity?.Name ?? "qtm", GetRole(user));
+            Snackbar.Add($"Đã lập phiếu sự cố {ticket.TicketCode}.", Severity.Success);
+            Nav.NavigateTo("/incidents");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Không thể lập phiếu sự cố: {ex.Message}", Severity.Error);
+        }
     }
 
     private static string GetRole(ClaimsPrincipal u) =>
@@ -170,6 +247,7 @@
     {
         _disposed = true;
         EventBus.OnEvent -= HandleEvent;
+        _refreshGate.Dispose();
     }
 }
 

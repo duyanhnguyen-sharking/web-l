@@ -35,6 +35,9 @@ public class Device
     public int? TemplateId { get; set; }
     public MonitoringTemplate? Template { get; set; }
 
+    public int? VlanSegmentId { get; set; }
+    public VlanSegment? VlanSegment { get; set; }
+
     public string? SnmpConfigEncrypted { get; set; }
     public string? AgentKeyHash { get; set; }
 
@@ -50,7 +53,18 @@ public class Device
     public bool IsRootGateway { get; set; }
 
     public DateTime? LastSeenUtc { get; set; }
+    public DateTime? LastAttemptUtc { get; set; }
+    public DateTime? LastValidMeasurementUtc { get; set; }
+    public DateTime? LastSuccessUtc { get; set; }
+    public DateTime? LastCollectorErrorUtc { get; set; }
+    public DateTime? LastPingAttemptUtc { get; set; }
+    public DateTime? LastPingValidUtc { get; set; }
+    public DateTime? LastPingSuccessUtc { get; set; }
+    public DateTime? LastSnmpAttemptUtc { get; set; }
+    public DateTime? LastSnmpValidUtc { get; set; }
+    public DateTime? LastSnmpSuccessUtc { get; set; }
     public DateTime? LastAgentHeartbeatUtc { get; set; }
+    public int ConsecutiveCollectorErrors { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
 
