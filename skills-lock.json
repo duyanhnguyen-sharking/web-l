@@ -8,6 +8,13 @@
       "source": "anthropics/skills",
       "sourceType": "github"
     },
+    "modern-web-guidance": {
+      "commit": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0",
+      "computedHash": "cea4e1fd92b904de76fde0c8509b57ee371872d132aedcf67ba343579371d5f9",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
+    },
     "unslop": {
       "commit": "896748a3220f50b16070b065941d9abba9e9b4f3",
       "computedHash": "304629915f4c8a94e67a467c3b4d2bfe25d092de900a08441aacf0737b7db604",

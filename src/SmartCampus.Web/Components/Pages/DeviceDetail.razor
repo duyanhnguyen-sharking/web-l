@@ -6,6 +6,7 @@
 @inject OperationsService OpsSvc
 @inject AgentPackageService AgentPkgSvc
 @inject LanMonitorService LanSvc
+@inject WebActivityService WebActSvc
 @inject UiThemeState ThemeState
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
@@ -407,6 +408,107 @@ else
                 </RowTemplate>
             </MudTable>
         </MudTabPanel>
+        <!-- TAB 5: WEB & NETWORK ACTIVITY -->
+        <MudTabPanel Text="@($"Truy cập mạng ({_webEntries.Count})")" Icon="@Icons.Material.Outlined.Public">
+            <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                <div>
+                    <div class="noc-section-title">Các trang mạng &amp; tên miền thiết bị đang truy cập</div>
+                    <div class="noc-meta">Tổng hợp tự động từ SmartCampus.Agent (TCP + DNS Cache) và máy chủ DNS tập trung</div>
+                </div>
+                <div class="d-flex align-center gap-2 flex-wrap">
+                    <MudSwitch T="bool" Value="_webIncludeNoise" ValueChanged="OnWebNoiseToggled" Color="Color.Primary"
+                               Label="Hiện tên miền hệ thống" />
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="noc-outline-btn"
+                               StartIcon="@Icons.Material.Outlined.Refresh" OnClick="LoadDeviceWebActivity">
+                        Làm mới
+                    </MudButton>
+                    @if (_canEdit && _webEntries.Count > 0)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
+                                   OnClick="ClearDeviceWebActivity">
+                            Xóa lịch sử
+                        </MudButton>
+                    }
+                </div>
+            </div>
+
+            @if (_webActiveWindows.Count > 0)
+            {
+                <MudPaper Elevation="0" Class="pa-3 noc-card mb-3">
+                    <div class="d-flex justify-space-between align-center mb-2">
+                        <div class="noc-label">Cửa sổ / Tab trình duyệt &amp; ứng dụng đang bật</div>
+                        <span class="noc-meta font-mono">@_webActiveWindows.Count cửa sổ</span>
+                    </div>
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var win in _webActiveWindows)
+                        {
+                            <div class="d-flex align-center justify-space-between gap-2 flex-wrap">
+                                <div class="d-flex align-center gap-2" style="min-width:0;flex:1;">
+                                    <span class="@($"noc-tag {(win.IsForeground ? "status-pill-online" : "")}")" style="font-size:11px;flex-shrink:0;">
+                                        @(win.IsForeground ? "Đang xem" : "Đang mở")
+                                    </span>
+                                    <span style="font-size:13px;font-weight:500;color:var(--noc-text-primary);word-break:break-word;">@win.Title</span>
+                                </div>
+                                <span class="noc-tag font-mono" style="font-size:11px;flex-shrink:0;">@win.ProcessName</span>
+                            </div>
+                        }
+                    </div>
+                </MudPaper>
+            }
+
+            @if (_webEntries.Count == 0 && _webActiveWindows.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    Chưa có dữ liệu truy cập web cho thiết bị này. Cài <strong>SmartCampus.Agent v1.3+</strong> lên thiết bị hoặc bật <strong>Giám sát Web / DNS</strong> trên trang <MudLink Href="/lan-monitor">Thiết bị cùng mạng</MudLink>.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Items="_webEntries" Dense="true" Hover="true" Elevation="0" Class="noc-table" FixedHeader="true" Height="380px">
+                    <HeaderContent>
+                        <MudTh>Trang mạng / Tên miền</MudTh>
+                        <MudTh>Ứng dụng</MudTh>
+                        <MudTh>Nguồn</MudTh>
+                        <MudTh>Trạng thái</MudTh>
+                        <MudTh>Số lượt</MudTh>
+                        <MudTh>Lần cuối</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>
+                            <div class="d-flex align-center gap-2 flex-wrap">
+                                @if (!string.IsNullOrWhiteSpace(context.ServiceLabel))
+                                {
+                                    <span class="noc-tag status-pill-accent" style="font-size:11px;">@context.ServiceLabel</span>
+                                }
+                                <span class="font-mono" style="font-size:12px;">@context.Domain</span>
+                            </div>
+                        </MudTd>
+                        <MudTd>
+                            @if (!string.IsNullOrWhiteSpace(context.ProcessName))
+                            {
+                                <span class="noc-tag font-mono" style="font-size:11px;">@context.ProcessName</span>
+                            }
+                            else
+                            {
+                                <span class="noc-meta">—</span>
+                            }
+                        </MudTd>
+                        <MudTd>
+                            <span class="noc-tag" style="font-size:11px;">
+                                @(context.Source == WebActivitySource.AgentConnection ? "Agent (TCP + DNS)" : context.Source == WebActivitySource.ExternalDnsApi ? "AdGuard Home" : "DNS nội bộ")
+                            </span>
+                        </MudTd>
+                        <MudTd>
+                            <span class="@($"noc-tag {(context.IsActiveNow ? "status-pill-online" : "")}")" style="font-size:11px;">
+                                @(context.IsActiveNow ? "Đang truy cập" : "Gần đây")
+                            </span>
+                        </MudTd>
+                        <MudTd Class="font-mono">@context.HitCount</MudTd>
+                        <MudTd Class="font-mono">@context.LastSeenUtc.ToLocalTime().ToString("HH:mm:ss dd/MM")</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
     </MudTabs>
 }
 
@@ -444,7 +546,7 @@ else
         <MudTextField Value="_rotatedKey" ReadOnly="true" Variant="Variant.Outlined" Label="X-Api-Key" />
     </DialogContent>
     <DialogActions>
-        <MudButton Variant="Variant.Outlined" OnClick="@(() => JS.InvokeVoidAsync("SmartCampusHelpers.copyToClipboard", _rotatedKey))">Sao chép</MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="CopyRotatedKeyAsync">Sao chép</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => _showKeyDialog = false)">Đóng</MudButton>
     </DialogActions>
 </MudDialog>
@@ -540,6 +642,10 @@ else
     private string _dlAgentServices = "MSSQLSERVER";
     private int _dlAgentInterval = 20;
 
+    private List<WebActivityEntry> _webEntries = [];
+    private List<ActiveWindowEntry> _webActiveWindows = [];
+    private bool _webIncludeNoise;
+
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
@@ -613,6 +719,30 @@ else
         _editSnmpAuthProto = rawAuth switch { "MD5" => "MD5", "SHA" or "SHA1" => "SHA1", "SHA256" => "SHA256", _ => "None" };
         var rawPriv = (_editSnmp.PrivProtocol ?? "").Trim().ToUpperInvariant();
         _editSnmpPrivProto = rawPriv switch { "DES" => "DES", "AES" or "AES128" => "AES", _ => "None" };
+
+        _webIncludeNoise = !WebActSvc.GetConfig().IgnoreNoiseDomains;
+        LoadDeviceWebActivity();
+    }
+
+    private void LoadDeviceWebActivity()
+    {
+        if (_device is null) return;
+        _webEntries = WebActSvc.GetClientEntries(_device.IpAddress, _device.Id, _webIncludeNoise, maxItems: 150);
+        _webActiveWindows = WebActSvc.GetClientActiveWindows(_device.IpAddress, _device.Id);
+    }
+
+    private void OnWebNoiseToggled(bool val)
+    {
+        _webIncludeNoise = val;
+        LoadDeviceWebActivity();
+    }
+
+    private void ClearDeviceWebActivity()
+    {
+        if (_device is null) return;
+        WebActSvc.ClearClientActivity(_device.IpAddress, _device.Id);
+        LoadDeviceWebActivity();
+        Snackbar.Add("Đã xóa lịch sử truy cập mạng của thiết bị.", Severity.Info);
     }
 
     private async Task OnTabChangedAsync(int idx)
@@ -621,6 +751,10 @@ else
         {
             await Task.Delay(50);
             await RenderPerfChartsAsync();
+        }
+        else if (idx == 4)
+        {
+            LoadDeviceWebActivity();
         }
     }
 
@@ -729,6 +863,13 @@ else
         await DeviceSvc.ToggleMaintenanceModeAsync(Id, enable, _currentUserName, _currentRole);
         Snackbar.Add(enable ? "Đã bật chế độ Bảo trì." : "Đã tắt chế độ Bảo trì.", Severity.Info);
         await LoadDeviceAsync();
+    }
+
+    private async Task CopyRotatedKeyAsync()
+    {
+        var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", _rotatedKey);
+        Snackbar.Add(ok ? "Đã sao chép Agent API Key vào clipboard." : "Không thể tự động sao chép — hãy bôi đen và nhấn Ctrl+C.",
+            ok ? Severity.Info : Severity.Warning);
     }
 
     private async Task RotateAgentKeyAsync()

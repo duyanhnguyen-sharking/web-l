@@ -3,6 +3,7 @@
 @implements IDisposable
 @using SmartCampus.Web.Services
 @inject LanMonitorService LanSvc
+@inject WebActivityService WebActSvc
 @inject LocationService LocationSvc
 @inject DeviceAssetService DeviceSvc
 @inject OperationsService OpsSvc
@@ -28,14 +29,34 @@
             {
                 <span> · Quét lúc <span class="font-mono">@LanSvc.LastScanUtc.Value.ToLocalTime().ToString("HH:mm:ss dd/MM/yyyy")</span></span>
             }
+            @if (_dnsStatus is not null)
+            {
+                <span> · DNS Monitor: </span>
+                @if (_dnsStatus.IsListening)
+                {
+                    <span style="color:var(--noc-online-text);font-weight:500;">Đang lắng nghe (@_dnsStatus.ListenEndpoint)</span>
+                }
+                else if (_dnsStatus.ExternalAdGuardEnabled && _dnsStatus.ExternalAdGuardConnected)
+                {
+                    <span style="color:var(--noc-online-text);font-weight:500;">Đang đồng bộ AdGuard</span>
+                }
+                else if (!string.IsNullOrWhiteSpace(_dnsStatus.LastError))
+                {
+                    <span style="color:var(--noc-critical-text);font-weight:500;">Lỗi cổng DNS</span>
+                }
+                else
+                {
+                    <span>Đang tắt (chỉ dùng Agent / Máy chủ)</span>
+                }
+            }
         </div>
     </div>
 
     <div class="d-flex flex-wrap align-center gap-2">
         <MudTextField Value="_search" ValueChanged="@((string v) => { _search = v; ApplyFilters(); })"
-                      Placeholder="Tìm tên, IP, MAC hoặc vị trí" Adornment="Adornment.Start"
+                      Placeholder="Tìm tên, IP, MAC, vị trí hoặc website" Adornment="Adornment.Start"
                       AdornmentIcon="@Icons.Material.Outlined.Search" Variant="Variant.Outlined" Margin="Margin.Dense"
-                      Immediate="true" DebounceInterval="150" Style="min-width:230px;" />
+                      Immediate="true" DebounceInterval="150" Style="min-width:240px;" />
 
         <AuthorizeView Policy="@AppPolicies.Operator">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="LanSvc.IsScanning"
@@ -54,6 +75,17 @@
         </AuthorizeView>
 
         <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                   StartIcon="@Icons.Material.Outlined.Dns" OnClick="OpenDnsConfigDialog">
+            <span class="d-inline-flex align-center gap-2">
+                <span>Giám sát Web / DNS</span>
+                @if (_dnsStatus is not null && (_dnsStatus.IsListening || (_dnsStatus.ExternalAdGuardEnabled && _dnsStatus.ExternalAdGuardConnected)))
+                {
+                    <span class="live-dot" style="width:7px;height:7px;"></span>
+                }
+            </span>
+        </MudButton>
+
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
                    StartIcon="@Icons.Material.Outlined.Refresh" OnClick="RefreshAsync">
             Làm mới
         </MudButton>
@@ -63,7 +95,7 @@
 <!-- Filter Bar -->
 <MudPaper Elevation="0" Class="pa-4 noc-card mb-4">
     <MudGrid Spacing="2" Class="align-center">
-        <MudItem xs="12" sm="6" md="4">
+        <MudItem xs="12" sm="6" md="3">
             <MudSelect T="string" @bind-Value="_selectedInterface" Label="Card mạng máy chủ (Subnet quét)"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
                 @foreach (var nic in _interfaces)
@@ -74,7 +106,18 @@
                 }
             </MudSelect>
         </MudItem>
-        <MudItem xs="6" sm="3" md="3">
+        <MudItem xs="12" sm="6" md="3">
+            <MudSelect T="string" Value="_filterZone" ValueChanged="@((string v) => { _filterZone = v; ApplyFilters(); })"
+                       Label="Vùng mạng / Nguồn" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                <MudSelectItem Value="@("")">Tất cả nguồn</MudSelectItem>
+                <MudSelectItem Value="@("__local__")">Quét LAN cục bộ máy chủ</MudSelectItem>
+                @foreach (var zn in _zoneOptions)
+                {
+                    <MudSelectItem Value="@zn">NAT Probe: @zn</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="3" md="2">
             <MudSelect T="string" Value="_filterLocation" ValueChanged="@((string v) => { _filterLocation = v; ApplyFilters(); })"
                        Label="Vị trí" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
                 <MudSelectItem Value="@("")">Tất cả</MudSelectItem>
@@ -93,7 +136,7 @@
                 <MudSelectItem Value="@("paused")">Đã dừng định kỳ</MudSelectItem>
             </MudSelect>
         </MudItem>
-        <MudItem xs="12" sm="6" md="3">
+        <MudItem xs="12" sm="6" md="2">
             <MudSelect T="string" Value="_filterCategory" ValueChanged="@((string v) => { _filterCategory = v; ApplyFilters(); })"
                        Label="Loại thiết bị" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
                 <MudSelectItem Value="@("")">Tất cả</MudSelectItem>
@@ -127,6 +170,7 @@
             <MudTh>Địa chỉ IP</MudTh>
             <MudTh>Vị trí</MudTh>
             <MudTh>Trạng thái qua Ping</MudTh>
+            <MudTh>Truy cập mạng gần đây</MudTh>
             <MudTh Style="text-align:right;">Thao tác</MudTh>
         </HeaderContent>
         <RowTemplate>
@@ -143,6 +187,14 @@
                     @if (context.HasAgent)
                     {
                         <span class="noc-tag status-pill-accent font-mono" style="font-size:11px;">Agent</span>
+                    }
+                    @if (context.IsManuallyAdded)
+                    {
+                        <span class="noc-tag font-mono" style="font-size:11px;">Thêm thủ công</span>
+                    }
+                    @if (context.IsBehindNat && !string.IsNullOrWhiteSpace(context.ProbeAgentCode))
+                    {
+                        <span class="noc-tag font-mono" style="font-size:11px;">NAT Probe · @context.ProbeAgentCode</span>
                     }
                 </div>
                 <div class="noc-meta">
@@ -195,28 +247,99 @@
                     }
                 </div>
             </MudTd>
+            <MudTd>
+                @{
+                    var webSum = GetWebSummary(context);
+                }
+                @if (webSum.TopSites.Count > 0 || !string.IsNullOrWhiteSpace(webSum.ForegroundWindowTitle))
+                {
+                    @if (!string.IsNullOrWhiteSpace(webSum.ForegroundWindowTitle))
+                    {
+                        <div class="d-flex align-center gap-1 mb-1" style="max-width:260px;" title="@($"{webSum.ForegroundWindowTitle} ({webSum.ForegroundProcessName})")">
+                            <span style="width:6px;height:6px;border-radius:50%;background:var(--noc-online);flex-shrink:0;"></span>
+                            <span style="font-size:11px;font-weight:500;color:var(--noc-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                                @webSum.ForegroundWindowTitle
+                            </span>
+                        </div>
+                    }
+                    <div class="d-flex flex-wrap align-center gap-1" style="max-width:260px;">
+                        @foreach (var site in webSum.TopSites)
+                        {
+                            <button type="button"
+                                    class="@($"noc-tag {(site.IsActiveNow ? "status-pill-accent" : "")}")"
+                                    style="cursor:pointer;font-size:11px;padding:1px 7px;"
+                                    title="@($"{site.Domain}{(string.IsNullOrWhiteSpace(site.ProcessName) ? "" : $" ({site.ProcessName})")}")"
+                                    @onclick="@(() => OpenWebActivityDialog(context))">
+                                @if (site.IsActiveNow)
+                                {
+                                    <span style="width:5px;height:5px;border-radius:50%;background:var(--noc-online);display:inline-block;"></span>
+                                }
+                                <span>@site.DisplayLabel</span>
+                            </button>
+                        }
+                        @if (webSum.TotalSites > webSum.TopSites.Count)
+                        {
+                            <button type="button" class="noc-tag font-mono" style="cursor:pointer;font-size:11px;padding:1px 6px;"
+                                    @onclick="@(() => OpenWebActivityDialog(context))">
+                                +@(webSum.TotalSites - webSum.TopSites.Count)
+                            </button>
+                        }
+                    </div>
+                    <div class="noc-meta mt-1" style="font-size:11px;">
+                        @(webSum.HasAgentData && webSum.HasDnsData ? "Agent + DNS" : webSum.HasAgentData ? "Qua Agent" : "Qua DNS")
+                        @if (webSum.LastActivityUtc.HasValue)
+                        {
+                            <span> · <span class="font-mono">@webSum.LastActivityUtc.Value.ToLocalTime().ToString("HH:mm:ss")</span></span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <span class="noc-meta" style="font-size:11px;">
+                        @if (context.HasAgent || context.IsLocalServer)
+                        {
+                            <span>Đang chờ dữ liệu...</span>
+                        }
+                        else if (_dnsStatus is not null && (_dnsStatus.IsListening || _dnsStatus.ExternalAdGuardConnected))
+                        {
+                            <span>Chưa thấy truy vấn DNS</span>
+                        }
+                        else
+                        {
+                            <span>Chưa bật DNS / Agent</span>
+                        }
+                    </span>
+                }
+            </MudTd>
             <MudTd Style="text-align:right;white-space:nowrap;">
                 <div class="d-inline-flex align-center gap-1 flex-wrap justify-end">
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
-                               OnClick="@(() => OpenHistoryDialogAsync(context.IpAddress))">
-                        Lịch sử
+                               OnClick="@(() => OpenWebActivityDialog(context))">
+                        Truy cập
                     </MudButton>
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
-                               Disabled="@(_pingingIps.Contains(context.IpAddress))"
-                               OnClick="@(() => PingOneAsync(context.IpAddress))">
-                        @(_pingingIps.Contains(context.IpAddress) ? "..." : "Ping")
+                               OnClick="@(() => OpenHistoryDialogAsync(GetKey(context)))">
+                        Lịch sử
                     </MudButton>
+                    @if (!context.IsBehindNat)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
+                                   Disabled="@(_pingingIps.Contains(GetKey(context)))"
+                                   OnClick="@(() => PingOneAsync(GetKey(context)))">
+                            @(_pingingIps.Contains(GetKey(context)) ? "..." : "Ping")
+                        </MudButton>
+                    }
                     <AuthorizeView Policy="@AppPolicies.Operator" Context="authCtx">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
                                    OnClick="@(() => OpenEditDialog(context))">
                             Sửa
                         </MudButton>
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" Class="noc-outline-btn"
-                                   OnClick="@(() => ToggleRowPeriodic(context.IpAddress))">
+                                   OnClick="@(() => ToggleRowPeriodic(GetKey(context)))">
                             @(context.IsPeriodicPaused ? "Tiếp tục" : "Dừng định kỳ")
                         </MudButton>
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
-                                   OnClick="@(() => DeleteRow(context.IpAddress))">
+                                   OnClick="@(() => DeleteRow(GetKey(context)))">
                             Xóa
                         </MudButton>
                     </AuthorizeView>
@@ -310,10 +433,10 @@
         }
     </DialogContent>
     <DialogActions>
-        @if (_historyHost is not null)
+        @if (_historyHost is not null && !_historyHost.IsBehindNat)
         {
             <MudButton Variant="Variant.Outlined" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.NetworkPing"
-                       OnClick="@(() => PingFromHistoryDialogAsync(_historyHost.IpAddress))">
+                       OnClick="@(() => PingFromHistoryDialogAsync(GetKey(_historyHost)))">
                 Ping ngay
             </MudButton>
         }
@@ -374,17 +497,384 @@
     </DialogActions>
 </MudDialog>
 
+<!-- Dialog: Per-Device Web & Network Activity -->
+<MudDialog @bind-Visible="_showWebDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true })">
+    <TitleContent>
+        <div class="d-flex justify-space-between align-center gap-2 flex-wrap">
+            <div>
+                <MudText Typo="Typo.h6">Hoạt động truy cập mạng — @_webHost?.DisplayName</MudText>
+                <div class="noc-meta font-mono">
+                    @_webHost?.IpAddress
+                    @(!string.IsNullOrWhiteSpace(_webHost?.MacAddress) ? $" · {_webHost.MacAddress}" : "")
+                    @(_webHost?.HasAgent == true ? " · SmartCampus.Agent" : "")
+                    @(_webHost?.IsLocalServer == true ? " · Máy chủ Web cục bộ" : "")
+                </div>
+            </div>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (_webHost is not null)
+        {
+            var visibleEntries = FilteredWebEntries;
+            var activeCount = _webEntries.Count(e => e.IsActiveNow);
+            var totalHits = _webEntries.Sum(e => e.HitCount);
+            var distinctSites = _webEntries.Select(e => e.ServiceLabel ?? e.SiteName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+            <MudGrid Spacing="2" Class="mb-4">
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-3 noc-kpi-card">
+                        <div class="noc-label">Trang / Dịch vụ</div>
+                        <div class="font-mono mt-1" style="font-size:20px;font-weight:500;">@distinctSites</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-3 noc-kpi-card">
+                        <div class="noc-label">Đang kết nối / Mới truy cập</div>
+                        <div class="font-mono mt-1" style="font-size:20px;font-weight:500;color:var(--noc-online-text);">@activeCount</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-3 noc-kpi-card">
+                        <div class="noc-label">Tổng tên miền ghi nhận</div>
+                        <div class="font-mono mt-1" style="font-size:20px;font-weight:500;">@_webEntries.Count</div>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudPaper Elevation="0" Class="pa-3 noc-kpi-card">
+                        <div class="noc-label">Tổng lượt truy vấn / kết nối</div>
+                        <div class="font-mono mt-1" style="font-size:20px;font-weight:500;">@totalHits</div>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+
+            @if (_webActiveWindows.Count > 0)
+            {
+                <MudPaper Elevation="0" Class="pa-3 noc-card mb-4">
+                    <div class="d-flex justify-space-between align-center mb-2">
+                        <div class="noc-label">Cửa sổ / Tab trình duyệt &amp; ứng dụng đang bật trên thiết bị</div>
+                        <span class="noc-meta font-mono">@_webActiveWindows.Count cửa sổ</span>
+                    </div>
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var win in _webActiveWindows)
+                        {
+                            <div class="d-flex align-center justify-space-between gap-2 flex-wrap">
+                                <div class="d-flex align-center gap-2" style="min-width:0;flex:1;">
+                                    @if (win.IsForeground)
+                                    {
+                                        <span class="noc-tag status-pill-online" style="font-size:11px;flex-shrink:0;">Đang xem</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="noc-tag" style="font-size:11px;flex-shrink:0;">Đang mở</span>
+                                    }
+                                    <span style="font-size:13px;font-weight:500;color:var(--noc-text-primary);word-break:break-word;">@win.Title</span>
+                                </div>
+                                <span class="noc-tag font-mono" style="font-size:11px;flex-shrink:0;">@win.ProcessName</span>
+                            </div>
+                        }
+                    </div>
+                </MudPaper>
+            }
+
+            <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                <MudTextField @bind-Value="_webSearch" Placeholder="Lọc tên miền, dịch vụ hoặc ứng dụng (VD: youtube, chrome)"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Style="min-width:280px;" />
+
+                <div class="d-flex align-center gap-3 flex-wrap">
+                    <MudSwitch T="bool" Value="_webIncludeNoise" ValueChanged="OnWebIncludeNoiseChanged" Color="Color.Primary"
+                               Label="Hiện cả tên miền nền / hệ thống" />
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="noc-outline-btn"
+                               StartIcon="@Icons.Material.Outlined.Refresh" OnClick="ReloadWebDialogEntries">
+                        Cập nhật
+                    </MudButton>
+                </div>
+            </div>
+
+            @if (visibleEntries.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+                    <div style="line-height:1.6;">
+                        <strong>Chưa ghi nhận tên miền nào từ thiết bị @_webHost.IpAddress.</strong><br />
+                        • <strong>Đối với máy tính Windows/Linux:</strong> cài <code>SmartCampus.Agent</code> (tải 1 file .exe tại mục <em>Danh mục &amp; Lý lịch</em>) để xem trực tiếp website và ứng dụng (Chrome, Edge, Zalo...) đang mở.<br />
+                        • <strong>Đối với điện thoại iOS/Android &amp; thiết bị Wi-Fi không cài Agent:</strong> bấm nút <strong>Giám sát Web / DNS</strong> ở thanh trên, bật <em>DNS Forwarder (UDP 53)</em> rồi trỏ mục <em>DNS Server</em> trong DHCP của Router/Modem về IP máy chủ này.
+                    </div>
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Items="visibleEntries" Dense="true" Hover="true" Elevation="0" Class="noc-table" FixedHeader="true" Height="360px">
+                    <HeaderContent>
+                        <MudTh>Trang mạng / Tên miền</MudTh>
+                        <MudTh>Ứng dụng</MudTh>
+                        <MudTh>Nguồn</MudTh>
+                        <MudTh>Trạng thái</MudTh>
+                        <MudTh>Lượt</MudTh>
+                        <MudTh>Lần cuối</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>
+                            <div class="d-flex align-center gap-2 flex-wrap">
+                                @if (!string.IsNullOrWhiteSpace(context.ServiceLabel))
+                                {
+                                    <span class="noc-tag status-pill-accent" style="font-size:11px;">@context.ServiceLabel</span>
+                                }
+                                <span class="font-mono" style="font-size:12px;color:var(--noc-text-primary);word-break:break-all;">@context.Domain</span>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(context.RemoteIp))
+                            {
+                                <div class="noc-meta font-mono" style="font-size:11px;">
+                                    @context.RemoteIp@(context.RemotePort.HasValue ? $":{context.RemotePort}" : "")
+                                </div>
+                            }
+                        </MudTd>
+                        <MudTd>
+                            @if (!string.IsNullOrWhiteSpace(context.ProcessName))
+                            {
+                                <span class="noc-tag font-mono" style="font-size:11px;">@context.ProcessName</span>
+                            }
+                            else
+                            {
+                                <span class="noc-meta">—</span>
+                            }
+                        </MudTd>
+                        <MudTd>
+                            <span class="noc-tag" style="font-size:11px;">@FormatWebSource(context.Source)</span>
+                        </MudTd>
+                        <MudTd>
+                            @if (context.IsActiveNow)
+                            {
+                                <span class="noc-tag status-pill-online" style="font-size:11px;">Đang truy cập</span>
+                            }
+                            else
+                            {
+                                <span class="noc-tag" style="font-size:11px;">Gần đây</span>
+                            }
+                        </MudTd>
+                        <MudTd Class="font-mono">@context.HitCount</MudTd>
+                        <MudTd Class="font-mono" Style="white-space:nowrap;">@context.LastSeenUtc.ToLocalTime().ToString("HH:mm:ss dd/MM")</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <AuthorizeView Policy="@AppPolicies.Operator">
+            @if (_webHost is not null && _webEntries.Count > 0)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Outlined.DeleteSweep"
+                           OnClick="ClearSelectedHostWebActivity">
+                    Xóa lịch sử thiết bị này
+                </MudButton>
+            }
+        </AuthorizeView>
+        <MudButton Variant="Variant.Outlined" Class="noc-outline-btn" StartIcon="@Icons.Material.Outlined.Dns"
+                   OnClick="@(() => { _showWebDialog = false; OpenDnsConfigDialog(); })">
+            Cấu hình DNS Monitor
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => _showWebDialog = false)">Đóng</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Central DNS & Web Activity Monitor Configuration -->
+<MudDialog @bind-Visible="_showDnsDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent>
+        <div>
+            <MudText Typo="Typo.h6">Giám sát Truy cập Web (Kết hợp Agent + DNS tập trung)</MudText>
+            <div class="noc-meta">Xem tên miền đang truy cập cho cả máy cài Agent lẫn điện thoại / laptop Wi-Fi không cài Agent</div>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (_dnsStatus is not null)
+        {
+            <MudPaper Elevation="0" Class="pa-3 noc-card mb-4">
+                <div class="d-flex flex-wrap justify-space-between align-center gap-2">
+                    <div class="d-flex align-center gap-2">
+                        @if (_dnsStatus.IsListening)
+                        {
+                            <span class="live-dot"></span>
+                            <strong style="color:var(--noc-online-text);">DNS Forwarder đang chạy tại @_dnsStatus.ListenEndpoint</strong>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(_dnsStatus.LastError))
+                        {
+                            <strong style="color:var(--noc-critical-text);">DNS Forwarder chưa mở được cổng</strong>
+                        }
+                        else
+                        {
+                            <strong style="color:var(--noc-text-secondary);">DNS Forwarder đang tắt</strong>
+                        }
+                    </div>
+                    <div class="noc-meta font-mono">
+                        @_dnsStatus.TotalQueriesForwarded truy vấn đã chuyển tiếp
+                        @if (_dnsStatus.CanaryBlockedCount > 0)
+                        {
+                            <span> · @_dnsStatus.CanaryBlockedCount Private Relay/DoH đã chặn</span>
+                        }
+                        <span> · @_dnsStatus.TrackedClientsCount IP đang theo dõi</span>
+                    </div>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_dnsStatus.LastError))
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@_dnsStatus.LastError</MudAlert>
+                }
+                @if (!string.IsNullOrWhiteSpace(_dnsStatus.ExternalAdGuardStatus))
+                {
+                    <div class="noc-meta mt-2">AdGuard Home: @_dnsStatus.ExternalAdGuardStatus</div>
+                }
+            </MudPaper>
+        }
+
+        @{
+            var primaryServerIp = _interfaces.FirstOrDefault()?.LocalIp ?? "192.168.1.x";
+        }
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+            <div style="line-height:1.6;">
+                <strong>Cách xem web của điện thoại &amp; mọi thiết bị Wi-Fi (không cần cài Agent):</strong><br />
+                1. Bật <strong>DNS Forwarder nội bộ</strong> bên dưới (cổng <code class="font-mono">53</code>) và bấm <strong>Lưu &amp; Áp dụng</strong>.<br />
+                2. Vào trang quản trị Router / Modem Wi-Fi → mục <strong>DHCP Settings</strong> → đặt <strong>Primary DNS</strong> thành IP máy chủ này:
+                <span class="noc-tag font-mono ml-1" style="cursor:pointer;" @onclick="@(() => CopyTextAsync(primaryServerIp))">@primaryServerIp</span>
+                (bấm để sao chép).<br />
+                3. Thiết bị cài <strong>SmartCampus.Agent v1.3+</strong> tự động báo cả <em>tên miền + ứng dụng</em> mà không cần chỉnh Router.
+            </div>
+        </MudAlert>
+
+        <AuthorizeView Policy="@AppPolicies.Operator">
+            <Authorized>
+                <MudGrid Spacing="2" Class="mb-4">
+                    <MudItem xs="12">
+                        <MudSwitch T="bool" @bind-Value="_editDnsCfg.Enabled" Color="Color.Primary"
+                                   Label="Bật máy chủ DNS nội bộ (DNS Forwarder — UDP)" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="string" @bind-Value="_editDnsCfg.ListenIp" Label="IP card mạng lắng nghe DNS"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                            <MudSelectItem Value="@("0.0.0.0")">Tự động (0.0.0.0 — tự chuyển IP LAN nếu trùng WSL/ICS)</MudSelectItem>
+                            @foreach (var nic in _interfaces)
+                            {
+                                <MudSelectItem Value="@nic.LocalIp">@nic.LocalIp — @nic.Name@(nic.IsVpnOrVirtual ? " [VPN/Ảo]" : "")</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="6" sm="6">
+                        <MudNumericField @bind-Value="_editDnsCfg.ListenPort" Label="Cổng UDP (giữ 53 cho điện thoại/Router)"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="65535" />
+                    </MudItem>
+                    <MudItem xs="6" sm="6">
+                        <MudTextField @bind-Value="_editDnsCfg.UpstreamPrimary" Label="DNS Upstream chính" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="8.8.8.8" />
+                    </MudItem>
+                    <MudItem xs="6" sm="6">
+                        <MudTextField @bind-Value="_editDnsCfg.UpstreamSecondary" Label="DNS Upstream dự phòng" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="1.1.1.1" />
+                    </MudItem>
+
+                    <MudItem xs="12" sm="6">
+                        <MudSwitch T="bool" @bind-Value="_editDnsCfg.EnableLocalServerCollector" Color="Color.Primary"
+                                   Label="Tự thu thập web &amp; tab đang mở trên máy chủ Web này" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudSwitch T="bool" @bind-Value="_editDnsCfg.IgnoreNoiseDomains" Color="Color.Primary"
+                                   Label="Ẩn tên miền nền / telemetry hệ điều hành" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudSwitch T="bool" @bind-Value="_editDnsCfg.EnforceLocalDnsPolicy" Color="Color.Success"
+                                   Label="Chính sách DNS nội bộ (trả NXDOMAIN cho iCloud Private Relay / DoH canary)" />
+                        <div class="noc-meta ml-12" style="margin-top:-6px;">
+                            Giúp iPhone/Safari &amp; Firefox tự dùng DNS nội bộ của trường thay vì mã hóa vòng qua <code>mask.icloud.com</code> / <code>doh.dns.apple.com</code> / <code>_dns.resolver.arpa</code>.
+                        </div>
+                    </MudItem>
+
+                    <MudItem xs="12"><MudDivider Class="my-2" /></MudItem>
+
+                    <MudItem xs="12">
+                        <MudSwitch T="bool" @bind-Value="_editDnsCfg.ExternalAdGuardEnabled" Color="Color.Info"
+                                   Label="Kết nối thêm AdGuard Home có sẵn (tùy chọn)" />
+                    </MudItem>
+                    @if (_editDnsCfg.ExternalAdGuardEnabled)
+                    {
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="_editDnsCfg.ExternalAdGuardUrl" Label="URL AdGuard Home"
+                                          Placeholder="http://192.168.1.2:3000" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" sm="3">
+                            <MudTextField @bind-Value="_editDnsCfg.ExternalAdGuardUsername" Label="Tài khoản"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" sm="3">
+                            <MudTextField @bind-Value="_editAdGuardPassword" Label="Mật khẩu mới" InputType="InputType.Password"
+                                          Placeholder="Để trống nếu giữ nguyên" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info" Disabled="_testingAdGuard"
+                                       StartIcon="@Icons.Material.Outlined.Cable" OnClick="TestAdGuardAsync">
+                                @(_testingAdGuard ? "Đang kiểm tra..." : "Kiểm tra kết nối AdGuard Home")
+                            </MudButton>
+                        </MudItem>
+                    }
+                </MudGrid>
+            </Authorized>
+            <NotAuthorized>
+                <MudAlert Severity="Severity.Normal" Dense="true" Class="mb-3">
+                    Chỉ tài khoản vai trò <strong>Quản trị mạng (QTM)</strong> hoặc <strong>Admin</strong> mới được thay đổi cấu hình DNS Monitor.
+                </MudAlert>
+            </NotAuthorized>
+        </AuthorizeView>
+
+        <div class="d-flex justify-space-between align-center mb-2">
+            <div class="noc-label">Luồng truy vấn DNS gần nhất toàn mạng (@_recentDnsQueries.Count)</div>
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="RefreshDnsDialogState">Làm mới luồng</MudButton>
+        </div>
+
+        @if (_recentDnsQueries.Count == 0)
+        {
+            <div class="noc-meta pa-3 noc-card">Chưa có truy vấn DNS nào đi qua máy chủ này.</div>
+        }
+        else
+        {
+            <MudTable Items="_recentDnsQueries" Dense="true" Hover="true" Elevation="0" Class="noc-table" FixedHeader="true" Height="200px">
+                <HeaderContent>
+                    <MudTh>Thời điểm</MudTh>
+                    <MudTh>IP Thiết bị</MudTh>
+                    <MudTh>Trang / Tên miền</MudTh>
+                    <MudTh>Loại</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd Class="font-mono">@context.TimestampUtc.ToLocalTime().ToString("HH:mm:ss")</MudTd>
+                    <MudTd Class="font-mono">@context.ClientIp</MudTd>
+                    <MudTd>
+                        <strong>@context.DisplaySite</strong>
+                        @if (!string.Equals(context.DisplaySite, context.Domain, StringComparison.OrdinalIgnoreCase))
+                        {
+                            <span class="noc-meta font-mono ml-1">(@context.Domain)</span>
+                        }
+                    </MudTd>
+                    <MudTd Class="font-mono">@context.QueryType</MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showDnsDialog = false)">Đóng</MudButton>
+        <AuthorizeView Policy="@AppPolicies.Operator">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Save"
+                       OnClick="SaveDnsConfigAsync">
+                Lưu &amp; Áp dụng
+            </MudButton>
+        </AuthorizeView>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private List<ServerNetworkInterfaceDto> _interfaces = [];
     private List<LanHostEntry> _allHosts = [];
     private List<LanHostEntry> _filteredHosts = [];
     private List<string> _locationOptions = [];
     private List<string> _categoryOptions = [];
+    private List<string> _zoneOptions = [];
     private List<Location> _managedLocations = [];
     private List<MonitoringTemplate> _templates = [];
 
     private string _selectedInterface = "";
     private string _search = "";
+    private string _filterZone = "";
     private string _filterLocation = "";
     private string _filterStatus = "all";
     private string _filterCategory = "";
@@ -405,6 +895,32 @@
     private string _editCategory = "Thiết bị LAN";
     private string _editLocation = "Mạng cục bộ";
 
+    private DnsMonitorStatusDto? _dnsStatus;
+    private Dictionary<string, ClientWebSummary> _webSummaries = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool _showWebDialog;
+    private LanHostEntry? _webHost;
+    private List<WebActivityEntry> _webEntries = [];
+    private List<ActiveWindowEntry> _webActiveWindows = [];
+    private string _webSearch = "";
+    private bool _webIncludeNoise;
+
+    private bool _showDnsDialog;
+    private DnsMonitorConfig _editDnsCfg = new();
+    private string _editAdGuardPassword = "";
+    private bool _testingAdGuard;
+    private List<RecentDnsQueryDto> _recentDnsQueries = [];
+
+    private List<WebActivityEntry> FilteredWebEntries =>
+        string.IsNullOrWhiteSpace(_webSearch)
+            ? _webEntries
+            : _webEntries.Where(e =>
+                e.Domain.Contains(_webSearch.Trim(), StringComparison.OrdinalIgnoreCase)
+                || (e.ServiceLabel?.Contains(_webSearch.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)
+                || (e.ProcessName?.Contains(_webSearch.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)
+                || (e.RemoteIp?.Contains(_webSearch.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))
+              .ToList();
+
     protected override async Task OnInitializedAsync()
     {
         EventBus.OnEvent += OnMonitoringEvent;
@@ -423,12 +939,47 @@
         _onlineCount = _allHosts.Count(h => h.LastPingSuccess && !h.IsPeriodicPaused);
         _locationOptions = _allHosts.Select(h => h.LocationLabel).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();
         _categoryOptions = _allHosts.Select(h => h.Category).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();
+        _zoneOptions = _allHosts.Where(h => h.IsBehindNat && !string.IsNullOrWhiteSpace(h.ZoneName)).Select(h => h.ZoneName!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();
+
+        if (!string.IsNullOrWhiteSpace(_filterLocation) && !_locationOptions.Contains(_filterLocation, StringComparer.OrdinalIgnoreCase))
+            _filterLocation = "";
+        if (!string.IsNullOrWhiteSpace(_filterCategory) && !_categoryOptions.Contains(_filterCategory, StringComparer.OrdinalIgnoreCase))
+            _filterCategory = "";
+        if (!string.IsNullOrWhiteSpace(_filterZone) && _filterZone != "__local__" && !_zoneOptions.Contains(_filterZone, StringComparer.OrdinalIgnoreCase))
+            _filterZone = "";
 
         if (_showHistoryDialog && _historyHost is not null)
-            _historyHost = LanSvc.GetHostSnapshot(_historyHost.IpAddress);
+            _historyHost = LanSvc.GetHostSnapshot(GetKey(_historyHost));
 
+        RefreshWebSummaries();
         ApplyFilters();
     }
+
+    private void RefreshWebSummaries()
+    {
+        _dnsStatus = WebActSvc.GetStatus();
+        var map = new Dictionary<string, ClientWebSummary>(StringComparer.OrdinalIgnoreCase);
+        foreach (var h in _allHosts)
+        {
+            map[GetKey(h)] = WebActSvc.GetClientSummary(h.IpAddress, h.LinkedDeviceId, maxBadges: 3);
+        }
+        _webSummaries = map;
+
+        if (_showWebDialog && _webHost is not null)
+        {
+            _webEntries = WebActSvc.GetClientEntries(_webHost.IpAddress, _webHost.LinkedDeviceId, _webIncludeNoise, maxItems: 150);
+            _webActiveWindows = WebActSvc.GetClientActiveWindows(_webHost.IpAddress, _webHost.LinkedDeviceId);
+        }
+        if (_showDnsDialog)
+        {
+            _recentDnsQueries = WebActSvc.GetRecentDnsQueries(20);
+        }
+    }
+
+    private ClientWebSummary GetWebSummary(LanHostEntry h) =>
+        _webSummaries.TryGetValue(GetKey(h), out var s)
+            ? s
+            : new ClientWebSummary([], 0, 0, false, false, null);
 
     private void ApplyFilters()
     {
@@ -442,8 +993,16 @@
                 || h.IpAddress.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || (h.MacAddress?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
                 || (h.Subtitle?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
-                || h.LocationLabel.Contains(term, StringComparison.OrdinalIgnoreCase));
+                || h.LocationLabel.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || GetWebSummary(h).TopSites.Any(s =>
+                    s.DisplayLabel.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || s.Domain.Contains(term, StringComparison.OrdinalIgnoreCase)));
         }
+
+        if (_filterZone == "__local__")
+            q = q.Where(h => !h.IsBehindNat);
+        else if (!string.IsNullOrWhiteSpace(_filterZone))
+            q = q.Where(h => h.IsBehindNat && string.Equals(h.ZoneName, _filterZone, StringComparison.OrdinalIgnoreCase));
 
         if (!string.IsNullOrWhiteSpace(_filterLocation))
             q = q.Where(h => string.Equals(h.LocationLabel, _filterLocation, StringComparison.OrdinalIgnoreCase));
@@ -464,12 +1023,20 @@
 
     private void OnMonitoringEvent(MonitoringUpdateEvent evt)
     {
-        if (_disposed || evt.EventType != "LanMonitor") return;
+        if (_disposed || (evt.EventType != "LanMonitor" && evt.EventType != "WebActivity")) return;
         _ = InvokeAsync(async () =>
         {
-            ReloadSnapshot();
+            if (evt.EventType == "WebActivity")
+            {
+                RefreshWebSummaries();
+                ApplyFilters();
+            }
+            else
+            {
+                ReloadSnapshot();
+            }
             StateHasChanged();
-            if (_showHistoryDialog && _historyHost is not null)
+            if (evt.EventType == "LanMonitor" && _showHistoryDialog && _historyHost is not null)
                 await RenderHistoryChartAsync();
         });
     }
@@ -478,7 +1045,10 @@
     {
         var summary = await LanSvc.ScanNetworkAsync(_selectedInterface);
         ReloadSnapshot();
-        Snackbar.Add($"Quét xong {summary.InterfaceName} ({summary.SubnetCidr}): tìm thấy {summary.TotalFound} thiết bị ({summary.OnlineCount} phản hồi Ping).", Severity.Success);
+        var removedNote = summary.RemovedCount > 0 ? $", đã loại bỏ {summary.RemovedCount} thiết bị cũ" : "";
+        Snackbar.Add(
+            $"Quét xong {summary.InterfaceName} ({summary.SubnetCidr}): làm mới danh sách với {summary.TotalFound} thiết bị ({summary.OnlineCount} phản hồi Ping{removedNote}).",
+            Severity.Success);
     }
 
     private async Task RefreshAsync()
@@ -608,7 +1178,7 @@
         }
         else
         {
-            LanSvc.UpdateHostMeta(_editIp, _editName, _editSubtitle, _editCategory, _editLocation);
+            LanSvc.UpdateHostMeta(_editHostRef is not null ? GetKey(_editHostRef) : _editIp, _editName, _editSubtitle, _editCategory, _editLocation);
             Snackbar.Add($"Đã cập nhật thông tin thiết bị {_editIp}.", Severity.Success);
         }
 
@@ -663,6 +1233,108 @@
             Snackbar.Add($"Không thể lưu vào danh mục: {ex.Message}", Severity.Error);
         }
     }
+
+    private static string GetKey(LanHostEntry h) =>
+        string.IsNullOrWhiteSpace(h.HostKey) ? h.IpAddress : h.HostKey;
+
+    private void OpenWebActivityDialog(LanHostEntry host)
+    {
+        _webHost = host;
+        _webSearch = "";
+        _webIncludeNoise = !WebActSvc.GetConfig().IgnoreNoiseDomains;
+        _webEntries = WebActSvc.GetClientEntries(host.IpAddress, host.LinkedDeviceId, _webIncludeNoise, maxItems: 150);
+        _webActiveWindows = WebActSvc.GetClientActiveWindows(host.IpAddress, host.LinkedDeviceId);
+        _showWebDialog = true;
+    }
+
+    private void OnWebIncludeNoiseChanged(bool value)
+    {
+        _webIncludeNoise = value;
+        ReloadWebDialogEntries();
+    }
+
+    private void ReloadWebDialogEntries()
+    {
+        if (_webHost is null) return;
+        _webEntries = WebActSvc.GetClientEntries(_webHost.IpAddress, _webHost.LinkedDeviceId, _webIncludeNoise, maxItems: 150);
+        _webActiveWindows = WebActSvc.GetClientActiveWindows(_webHost.IpAddress, _webHost.LinkedDeviceId);
+    }
+
+    private void ClearSelectedHostWebActivity()
+    {
+        if (_webHost is null) return;
+        WebActSvc.ClearClientActivity(_webHost.IpAddress, _webHost.LinkedDeviceId);
+        ReloadWebDialogEntries();
+        RefreshWebSummaries();
+        Snackbar.Add($"Đã xóa lịch sử truy cập mạng của {_webHost.DisplayName}.", Severity.Info);
+    }
+
+    private void OpenDnsConfigDialog()
+    {
+        _editDnsCfg = WebActSvc.GetConfig();
+        _editAdGuardPassword = "";
+        _dnsStatus = WebActSvc.GetStatus();
+        _recentDnsQueries = WebActSvc.GetRecentDnsQueries(20);
+        _showDnsDialog = true;
+    }
+
+    private void RefreshDnsDialogState()
+    {
+        _dnsStatus = WebActSvc.GetStatus();
+        _recentDnsQueries = WebActSvc.GetRecentDnsQueries(20);
+    }
+
+    private async Task SaveDnsConfigAsync()
+    {
+        var pwToSave = string.IsNullOrEmpty(_editAdGuardPassword) ? null : _editAdGuardPassword;
+        WebActSvc.UpdateConfig(_editDnsCfg, pwToSave);
+        _editAdGuardPassword = "";
+        await Task.Delay(250);
+        RefreshDnsDialogState();
+        RefreshWebSummaries();
+        Snackbar.Add(
+            _editDnsCfg.Enabled
+                ? $"Đã áp dụng cấu hình DNS Monitor (UDP {_editDnsCfg.ListenPort} -> {_editDnsCfg.UpstreamPrimary})."
+                : "Đã lưu cấu hình giám sát truy cập Web.",
+            Severity.Success);
+    }
+
+    private async Task TestAdGuardAsync()
+    {
+        _testingAdGuard = true;
+        StateHasChanged();
+        try
+        {
+            var pw = string.IsNullOrEmpty(_editAdGuardPassword)
+                ? WebActSvc.DecryptAdGuardPassword(_editDnsCfg)
+                : _editAdGuardPassword;
+            var (ok, msg, _) = await WebActSvc.TestAdGuardConnectionAsync(
+                _editDnsCfg.ExternalAdGuardUrl ?? "",
+                _editDnsCfg.ExternalAdGuardUsername,
+                pw);
+            Snackbar.Add(msg, ok ? Severity.Success : Severity.Warning);
+        }
+        finally
+        {
+            _testingAdGuard = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task CopyTextAsync(string text)
+    {
+        var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", text);
+        Snackbar.Add(ok ? $"Đã sao chép {text} vào clipboard." : $"Không thể tự sao chép — IP máy chủ là {text}.",
+            ok ? Severity.Info : Severity.Warning);
+    }
+
+    private static string FormatWebSource(WebActivitySource src) => src switch
+    {
+        WebActivitySource.AgentConnection => "Agent (TCP + DNS)",
+        WebActivitySource.DnsForwarder => "DNS nội bộ",
+        WebActivitySource.ExternalDnsApi => "AdGuard Home",
+        _ => src.ToString()
+    };
 
     public void Dispose()
     {

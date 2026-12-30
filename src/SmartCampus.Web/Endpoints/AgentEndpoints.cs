@@ -27,6 +27,9 @@ public static class AgentEndpoints
         group.MapPost("/metrics", HandleMetricsAsync);
         group.MapPost("/heartbeat", HandleHeartbeatAsync);
         group.MapPost("/enroll", HandleEnrollAsync);
+        group.MapGet("/probe-config", HandleProbeConfigAsync);
+        group.MapPost("/lan-probe", HandleLanProbeAsync);
+        group.MapPost("/web-activity", HandleWebActivityAsync);
         group.MapGet("/version", HandleVersionAsync);
         group.MapGet("/binary/win-x64", HandleDownloadBinaryAsync);
 
@@ -498,6 +501,201 @@ public static class AgentEndpoints
 
         await packageSvc.StreamConfiguredInstallerAsync(httpContext.Response.Body, cfg, ct);
         return Results.Empty;
+    }
+
+    private static async Task<IResult> HandleProbeConfigAsync(
+        HttpContext httpContext,
+        IDbContextFactory<AppDbContext> dbFactory,
+        IApiKeyHasher apiKeyHasher,
+        OperationsService opsSvc,
+        CancellationToken ct)
+    {
+        var (device, authError) = await AuthenticateAgentAsync(httpContext, dbFactory, apiKeyHasher, ct);
+        if (authError is not null || device is null)
+            return authError!;
+
+        var zones = await opsSvc.GetNetworkZonesAsync(ct);
+        var assignedZone = zones.FirstOrDefault(z =>
+            z.IsEnabled
+            && z.ProbeAgentDeviceId == device.Id
+            && z.ScanMethod == NetworkZoneScanMethod.RemoteAgentProbe);
+
+        if (assignedZone is null)
+        {
+            return Results.Ok(new AgentRemoteProbeDirective { Enabled = false });
+        }
+
+        return Results.Ok(new AgentRemoteProbeDirective
+        {
+            Enabled = true,
+            ZoneId = assignedZone.Id,
+            ZoneName = assignedZone.Name,
+            TargetCidr = assignedZone.Cidr,
+            ScanIntervalSeconds = Math.Clamp(assignedZone.ProbeIntervalSeconds, 30, 3600)
+        });
+    }
+
+    private static async Task<IResult> HandleLanProbeAsync(
+        HttpContext httpContext,
+        AgentLanProbeReport? report,
+        IDbContextFactory<AppDbContext> dbFactory,
+        IApiKeyHasher apiKeyHasher,
+        OperationsService opsSvc,
+        LocationService locSvc,
+        LanMonitorService lanMonitor,
+        IMonitoringEventBus eventBus,
+        CancellationToken ct)
+    {
+        var (device, authError) = await AuthenticateAgentAsync(httpContext, dbFactory, apiKeyHasher, ct);
+        if (authError is not null || device is null)
+            return authError!;
+
+        if (report is null || string.IsNullOrWhiteSpace(report.SubnetCidr))
+            return Results.BadRequest(new { error = "Payload LAN Probe không hợp lệ: thiếu SubnetCidr." });
+
+        var zones = await opsSvc.GetNetworkZonesAsync(ct);
+        var matchedZone = (!string.IsNullOrWhiteSpace(report.ZoneId)
+                ? zones.FirstOrDefault(z => z.Id.Equals(report.ZoneId, StringComparison.OrdinalIgnoreCase))
+                : null)
+            ?? zones.FirstOrDefault(z => z.ProbeAgentDeviceId == device.Id && z.ScanMethod == NetworkZoneScanMethod.RemoteAgentProbe);
+
+        var zoneName = matchedZone?.Name ?? report.ZoneName ?? $"NAT Probe ({device.AssetCode})";
+        var locLabel = zoneName;
+        if (matchedZone?.LocationId is int locId)
+        {
+            var locs = await locSvc.GetAllAsync(ct);
+            var matchedLoc = locs.FirstOrDefault(l => l.Id == locId);
+            if (matchedLoc is not null) locLabel = matchedLoc.Name;
+        }
+
+        var now = DateTime.UtcNow;
+
+        // 1. Update LanMonitorService (with NAT namespace so overlapping 192.168.1.x rooms never collide)
+        var syncedLanCount = lanMonitor.UpsertFromRemoteProbe(report, device.AssetCode, zoneName, locLabel);
+
+        // 2. Feed newly discovered hosts behind NAT into PendingDiscoveries for optional Topology approval
+        var newPending = 0;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            var existingDevices = await db.Devices.AsNoTracking().ToListAsync(ct);
+            var existingMacs = existingDevices
+                .Where(d => !string.IsNullOrWhiteSpace(d.MacAddress))
+                .Select(d => d.MacAddress!.Replace('-', ':').ToUpperInvariant())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var pendingRows = await db.PendingDiscoveries
+                .Where(p => p.ReviewStatus == DiscoveryReviewStatus.Pending)
+                .ToListAsync(ct);
+
+            foreach (var h in report.Hosts.Take(256))
+            {
+                if (string.IsNullOrWhiteSpace(h.IpAddress)) continue;
+                var macNorm = string.IsNullOrWhiteSpace(h.MacAddress) ? null : h.MacAddress.Replace('-', ':').ToUpperInvariant();
+                if (!string.IsNullOrWhiteSpace(macNorm) && existingMacs.Contains(macNorm)) continue;
+
+                // Deduplicate pending item by (MAC or IP+Zone detail) so different NAT rooms remain distinguishable
+                var existing = (!string.IsNullOrWhiteSpace(macNorm)
+                        ? pendingRows.FirstOrDefault(p => string.Equals(p.MacAddress, macNorm, StringComparison.OrdinalIgnoreCase))
+                        : null)
+                    ?? pendingRows.FirstOrDefault(p =>
+                        string.Equals(p.IpAddress, h.IpAddress, StringComparison.OrdinalIgnoreCase)
+                        && (p.Details?.Contains(zoneName, StringComparison.OrdinalIgnoreCase) == true));
+
+                var (vendor, category) = MacVendorLookup.Classify(macNorm, h.Hostname, h.IpAddress, h.IsGateway);
+                var details = $"[{zoneName}] Remote Probe từ {device.AssetCode} ({report.SubnetCidr})" +
+                              (h.PingSuccess && h.RoundtripMs.HasValue ? $" · Ping {h.RoundtripMs}ms" : " · ARP") +
+                              (string.IsNullOrWhiteSpace(vendor) ? "" : $" · {vendor}");
+
+                if (existing is not null)
+                {
+                    existing.LastDetectedUtc = now;
+                    existing.MacAddress ??= macNorm;
+                    existing.Hostname ??= h.Hostname;
+                    existing.Details = details;
+                }
+                else
+                {
+                    var inferred = h.IsGateway ? DeviceType.Router
+                        : category.Contains("Access Point", StringComparison.OrdinalIgnoreCase) ? DeviceType.AccessPoint
+                        : category.Contains("Máy in", StringComparison.OrdinalIgnoreCase) ? DeviceType.Printer
+                        : category.Contains("Máy chủ", StringComparison.OrdinalIgnoreCase) ? DeviceType.Server
+                        : DeviceType.Workstation;
+
+                    var created = new PendingDiscovery
+                    {
+                        IpAddress = h.IpAddress.Trim(),
+                        MacAddress = macNorm,
+                        Hostname = h.Hostname,
+                        DetectedDeviceType = inferred,
+                        DiscoverySource = DiscoverySource.RemoteAgentProbe,
+                        ParentDeviceId = matchedZone?.ParentDeviceId ?? device.Id,
+                        ParentPort = "NAT-LAN",
+                        Details = details,
+                        ReviewStatus = DiscoveryReviewStatus.Pending,
+                        FirstDetectedUtc = now,
+                        LastDetectedUtc = now
+                    };
+                    db.PendingDiscoveries.Add(created);
+                    pendingRows.Add(created);
+                    newPending++;
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (matchedZone is not null)
+        {
+            await opsSvc.UpdateZoneScanStatsAsync(
+                new Dictionary<string, int> { [matchedZone.Id] = report.Hosts.Count },
+                now,
+                ct);
+        }
+
+        eventBus.Publish(new MonitoringUpdateEvent("Discovery", DeviceId: device.Id,
+            Message: $"Remote Probe {device.AssetCode} ({zoneName}): {report.Hosts.Count} thiết bị ({newPending} mới chờ duyệt)"));
+
+        return Results.Ok(new
+        {
+            status = "accepted",
+            zone = zoneName,
+            hostsReceived = report.Hosts.Count,
+            lanMonitorSynced = syncedLanCount,
+            newPendingDiscoveries = newPending
+        });
+    }
+
+    private static async Task<IResult> HandleWebActivityAsync(
+        HttpContext httpContext,
+        AgentWebActivityReport? report,
+        IDbContextFactory<AppDbContext> dbFactory,
+        IApiKeyHasher apiKeyHasher,
+        WebActivityService webActivitySvc,
+        CancellationToken ct)
+    {
+        var (device, authError) = await AuthenticateAgentAsync(httpContext, dbFactory, apiKeyHasher, ct);
+        if (authError is not null || device is null)
+            return authError!;
+
+        if (report is null || report.Items is null)
+            return Results.BadRequest(new { error = "Payload hoạt động Web không hợp lệ." });
+
+        var clientIp = !string.IsNullOrWhiteSpace(report.LocalIp)
+            ? report.LocalIp.Trim()
+            : !string.IsNullOrWhiteSpace(device.IpAddress)
+                ? device.IpAddress.Trim()
+                : httpContext.Connection.RemoteIpAddress?.MapToIPv4().ToString();
+
+        var processed = webActivitySvc.RecordAgentWebActivity(device.Id, clientIp, report);
+
+        return Results.Ok(new
+        {
+            accepted = true,
+            deviceId = device.Id,
+            assetCode = device.AssetCode,
+            clientIp,
+            itemsProcessed = processed
+        });
     }
 
     private static async Task<string> ResolvePublicServerUrlAsync(

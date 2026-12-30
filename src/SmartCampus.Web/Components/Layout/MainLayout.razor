@@ -11,6 +11,7 @@
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider AuthState
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <MudThemeProvider Theme="CampusTheme.Theme" IsDarkMode="@ThemeState.IsDarkMode" />
 <MudPopoverProvider />
@@ -162,7 +163,24 @@
 
     private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
     private void ToggleTheme() => ThemeState.Toggle();
-    private void HandleThemeChanged() => InvokeAsync(StateHasChanged);
+    private void HandleThemeChanged() => _ = InvokeAsync(async () =>
+    {
+        await SyncRootColorSchemeAsync();
+        StateHasChanged();
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await SyncRootColorSchemeAsync();
+    }
+
+    private async Task SyncRootColorSchemeAsync()
+    {
+        if (_disposed) return;
+        try { await JS.InvokeVoidAsync("SmartCampusHelpers.setColorScheme", ThemeState.IsDarkMode); }
+        catch { /* ignore during disconnect */ }
+    }
 
     private void HandleMonitoringEvent(MonitoringUpdateEvent evt)
     {

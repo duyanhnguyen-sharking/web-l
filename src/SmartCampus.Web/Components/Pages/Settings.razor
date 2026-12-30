@@ -4,6 +4,9 @@
 @using Microsoft.EntityFrameworkCore
 @using SmartCampus.Web.Services
 @inject OperationsService OpsSvc
+@inject LocationService LocationSvc
+@inject DeviceAssetService DeviceSvc
+@inject IDiscoveryRunner DiscoveryRunner
 @inject AgentPackageService AgentPkgSvc
 @inject ISimulationController SimController
 @inject IEmailSender EmailSender
@@ -52,9 +55,8 @@
 
             <MudItem xs="12" md="6">
                 <MudPaper Elevation="0" Class="pa-4 noc-card" Style="height:100%;">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-3">Dải Subnet được phép quét &amp; Thông tin Cơ quan</MudText>
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;" Class="mb-3">Thông tin Học viện / Cơ quan</MudText>
                     <MudGrid Spacing="2">
-                        <MudItem xs="12"><MudTextField @bind-Value="_allowedSubnets" Label="Dải Subnet CIDR được phép quét (ngăn cách dấu phẩy)" HelperText="VD: 10.10.1.0/24, 10.10.2.0/24" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
                         <MudItem xs="12"><MudTextField @bind-Value="_orgName" Label="Tên Học viện / Cơ quan (in trên biểu mẫu)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
                         <MudItem xs="12"><MudTextField @bind-Value="_deptName" Label="Đơn vị quản lý CNTT" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
                     </MudGrid>
@@ -90,6 +92,106 @@
                     </MudSimpleTable>
                 </MudPaper>
             </MudItem>
+            <!-- Multi-VLAN Network Zones & Remote LAN Probe Management Card -->
+            <MudItem xs="12">
+                <MudPaper Elevation="0" Class="pa-4 noc-card">
+                    <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+                        <div>
+                            <div class="noc-section-title">Quản lý Vùng mạng / VLAN &amp; Remote LAN Probe (đa phân khu)</div>
+                            <div class="noc-meta mt-1">Hỗ trợ mạng định tuyến tập trung Multi-VLAN (/20–/30), tự học Subnet từ Core Switch/Router (SNMP) và quét xuyên NAT qua Agent Probe tại chỗ</div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                       Disabled="_discoveringSubnets" StartIcon="@Icons.Material.Outlined.AutoAwesome"
+                                       OnClick="OpenAutoDiscoverSubnetsAsync">
+                                @(_discoveringSubnets ? "Đang đọc Router..." : "Tự học VLAN (SNMP)")
+                            </MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                                       StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenAddZoneDialog">
+                                Thêm Vùng mạng / VLAN
+                            </MudButton>
+                        </div>
+                    </div>
+
+                    @if (_networkZones.Count == 0)
+                    {
+                        <div class="noc-meta pa-4">Chưa có Vùng mạng / VLAN nào. Bấm <strong>Thêm Vùng mạng / VLAN</strong> hoặc <strong>Tự học VLAN (SNMP)</strong>.</div>
+                    }
+                    else
+                    {
+                        <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                            <thead>
+                                <tr>
+                                    <th>Tên vùng / VLAN</th>
+                                    <th>Dải CIDR</th>
+                                    <th>Vị trí &amp; Nút cha</th>
+                                    <th>Phương thức quét / Probe</th>
+                                    <th>Quét gần nhất</th>
+                                    <th>Bật</th>
+                                    <th style="text-align:right;">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var z in _networkZones)
+                                {
+                                    var locName = _locations.FirstOrDefault(l => l.Id == z.LocationId)?.Name ?? "—";
+                                    var parentDev = _allDevices.FirstOrDefault(d => d.Id == z.ParentDeviceId);
+                                    var probeDev = _allDevices.FirstOrDefault(d => d.Id == z.ProbeAgentDeviceId);
+                                    <tr>
+                                        <td>
+                                            <div style="font-weight:500;color:var(--noc-text-primary);">@z.Name</div>
+                                            @if (z.VlanId.HasValue)
+                                            {
+                                                <span class="noc-tag font-mono" style="font-size:11px;">VLAN @z.VlanId</span>
+                                            }
+                                        </td>
+                                        <td class="font-mono">@z.Cidr</td>
+                                        <td>
+                                            <div>@locName</div>
+                                            @if (parentDev is not null)
+                                            {
+                                                <div class="noc-meta font-mono">Cha: @parentDev.AssetCode</div>
+                                            }
+                                        </td>
+                                        <td>
+                                            <span class="@($"noc-tag {(z.ScanMethod == NetworkZoneScanMethod.RemoteAgentProbe ? "status-pill-accent" : "")}")" style="font-size:11px;">
+                                                @NetworkZoneConfig.FormatScanMethod(z.ScanMethod)
+                                            </span>
+                                            @if (z.ScanMethod == NetworkZoneScanMethod.RemoteAgentProbe)
+                                            {
+                                                <div class="noc-meta font-mono mt-1">
+                                                    @(probeDev is not null ? $"Agent: {probeDev.AssetCode} ({z.ProbeIntervalSeconds}s)" : "Chưa chọn máy Agent")
+                                                </div>
+                                            }
+                                        </td>
+                                        <td class="font-mono" style="font-size:12px;">
+                                            @if (z.LastScannedUtc.HasValue)
+                                            {
+                                                <span>@z.LastScannedUtc.Value.ToLocalTime().ToString("HH:mm dd/MM") · @z.LastFoundCount máy</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="noc-meta">Chưa quét</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <MudSwitch T="bool" Value="z.IsEnabled" ValueChanged="@((bool v) => ToggleZoneEnabledAsync(z, v))"
+                                                       Color="Color.Success" Size="Size.Small" />
+                                        </td>
+                                        <td style="text-align:right;white-space:nowrap;">
+                                            <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="Sửa vùng mạng"
+                                                           OnClick="@(() => OpenEditZoneDialog(z))" />
+                                            <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Color="Color.Error" title="Xóa vùng mạng"
+                                                           OnClick="@(() => DeleteZoneAsync(z))" />
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+                </MudPaper>
+            </MudItem>
+
             <!-- Agent 1-Click Deployment & Self-Update Card -->
             <MudItem xs="12">
                 <MudPaper Elevation="0" Class="pa-4 noc-card">
@@ -389,11 +491,166 @@
     </DialogActions>
 </MudDialog>
 
+<!-- Dialog: Add / Edit Network Zone / VLAN -->
+<MudDialog @bind-Visible="_showZoneDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(string.IsNullOrWhiteSpace(_zoneForm.Id) ? "Thêm Vùng mạng / VLAN" : "Chỉnh sửa Vùng mạng / VLAN")</MudText>
+    </TitleContent>
+    <DialogContent>
+        @{
+            var cidrPreview = SmartCampus.Core.Engines.CidrHelper.Normalize(_zoneForm.Cidr);
+        }
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="8">
+                <MudTextField @bind-Value="_zoneForm.Name" Label="Tên vùng mạng / phân khu" Placeholder="VD: VLAN 20 — Phòng thực hành nhà E6"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudNumericField @bind-Value="_zoneForm.VlanId" Label="VLAN ID (tùy chọn)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="4094" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_zoneForm.Cidr" Label="Dải mạng CIDR (/20 đến /30)" Placeholder="VD: 10.10.20.0/24 hoặc 10.10.30.0/23"
+                              Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                @if (!string.IsNullOrWhiteSpace(_zoneForm.Cidr))
+                {
+                    <div class="mt-1 font-mono" style="@($"font-size:11px;color:{(cidrPreview.IsValid ? "var(--noc-online-text)" : "var(--noc-critical-text)")};")">
+                        @if (cidrPreview.IsValid)
+                        {
+                            <span>@(cidrPreview.WasAutoNormalized ? $"Tự chuẩn hóa → {cidrPreview.NormalizedCidr}" : $"Hợp lệ: {cidrPreview.NormalizedCidr}") · @cidrPreview.UsableHostCount địa chỉ host</span>
+                        }
+                        else
+                        {
+                            <span>@cidrPreview.NoticeOrError</span>
+                        }
+                    </div>
+                }
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="NetworkZoneScanMethod" @bind-Value="_zoneForm.ScanMethod" Label="Phương thức quét của vùng"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    @foreach (NetworkZoneScanMethod m in Enum.GetValues<NetworkZoneScanMethod>())
+                    {
+                        <MudSelectItem Value="@m">@NetworkZoneConfig.FormatScanMethod(m)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int?" @bind-Value="_zoneForm.LocationId" Label="Vị trí mặc định (Tòa / Phòng)" Clearable="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    @foreach (var loc in _locations)
+                    {
+                        <MudSelectItem T="int?" Value="@loc.Id">@loc.Code — @loc.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int?" @bind-Value="_zoneForm.ParentDeviceId" Label="Thiết bị mạng cha (Switch / Router / AP)" Clearable="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    @foreach (var d in _allDevices.Where(x => x.DeviceType is DeviceType.Router or DeviceType.Firewall or DeviceType.Switch or DeviceType.AccessPoint))
+                    {
+                        <MudSelectItem T="int?" Value="@d.Id">@d.AssetCode — @d.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            @if (_zoneForm.ScanMethod == NetworkZoneScanMethod.RemoteAgentProbe)
+            {
+                <MudItem xs="12">
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                        Chế độ <strong>Remote LAN Probe</strong>: Máy trạm cài <code>SmartCampus.Agent</code> đặt bên trong phòng Wi-Fi NAT độc lập sẽ tự nhận cấu hình trong vòng 60 giây, tự quét LAN cục bộ tại phòng đó và gửi danh sách thiết bị xuyên NAT về máy chủ trung tâm.
+                    </MudAlert>
+                </MudItem>
+                <MudItem xs="12" sm="8">
+                    <MudSelect T="int?" @bind-Value="_zoneForm.ProbeAgentDeviceId" Label="Máy cài Agent đại diện quét vùng NAT này" Clearable="true"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                        @foreach (var ag in _allDevices.Where(x => x.MonitoringMode == MonitoringMode.PingAndAgent))
+                        {
+                            <MudSelectItem T="int?" Value="@ag.Id">@ag.AssetCode — @ag.Name (@(ag.IpAddress ?? "chưa có IP"))</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField @bind-Value="_zoneForm.ProbeIntervalSeconds" Label="Chu kỳ quét (giây)" Variant="Variant.Outlined" Margin="Margin.Dense" Min="30" Max="3600" />
+                </MudItem>
+            }
+
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_zoneForm.Notes" Label="Ghi chú kỹ thuật" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showZoneDialog = false)">Hủy</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveZoneDialogAsync">Lưu Vùng mạng</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<!-- Dialog: Auto-Discover VLAN Subnets from SNMP Routers / Core Switches -->
+<MudDialog @bind-Visible="_showAutoDiscoverDialog" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Tự học danh sách Subnet / VLAN từ Core Switch &amp; Router (SNMP)</MudText></TitleContent>
+    <DialogContent>
+        @if (_discoveredSubnets.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                Không tìm thấy dải mạng mới từ các Router/Switch đang bật SNMP (kiểm tra các thiết bị <code>PingAndSnmp</code> hoặc Router đã thêm ở <strong>Giám sát Modem SNMP</strong>).
+            </MudAlert>
+        }
+        else
+        {
+            <div class="noc-meta mb-3">
+                Đã đọc bảng <code>IP-MIB::ipAddrTable</code> và <code>ipRouteTable</code> từ các thiết bị định tuyến SNMP. Chọn các dải mạng muốn nhập vào danh sách Vùng mạng:
+            </div>
+            <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                <thead>
+                    <tr>
+                        <th style="width:40px;">Chọn</th>
+                        <th>Dải CIDR</th>
+                        <th>VLAN / Cổng</th>
+                        <th>Gateway</th>
+                        <th>Nguồn SNMP</th>
+                        <th>Trạng thái</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in _discoveredSubnets)
+                    {
+                        var isSelected = _selectedDiscoveredCidrs.Contains(s.Cidr);
+                        <tr>
+                            <td>
+                                <MudCheckBox T="bool" Value="isSelected" Disabled="s.AlreadyConfigured"
+                                             ValueChanged="@((bool v) => ToggleDiscoveredCidr(s.Cidr, v))" Dense="true" />
+                            </td>
+                            <td class="font-mono"><strong>@s.Cidr</strong></td>
+                            <td class="font-mono">@(s.SuggestedVlanId.HasValue ? $"VLAN {s.SuggestedVlanId}" : "—") @(!string.IsNullOrWhiteSpace(s.InterfaceName) ? $"({s.InterfaceName})" : "")</td>
+                            <td class="font-mono">@(s.GatewayIp ?? "—")</td>
+                            <td>
+                                <div>@s.SourceLabel</div>
+                                <div class="noc-meta">@s.SourceKind</div>
+                            </td>
+                            <td>
+                                <span class="@($"noc-tag {(s.AlreadyConfigured ? "" : "status-pill-online")}")" style="font-size:11px;">
+                                    @(s.AlreadyConfigured ? "Đã cấu hình" : "Mới phát hiện")
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showAutoDiscoverDialog = false)">Đóng</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_selectedDiscoveredCidrs.Count == 0)"
+                   OnClick="ImportSelectedSubnetsAsync">
+            Nhập @_selectedDiscoveredCidrs.Count vùng đã chọn
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private sealed record UserRoleRow(ApplicationUser User, string Role);
 
     private bool _labMode;
-    private string _allowedSubnets = "";
     private string _rawDays = "30";
     private string _hourlyDays = "365";
     private string _orgName = "";
@@ -402,6 +659,17 @@
     private string _enrollmentToken = "";
     private bool _showEnrollToken;
     private AgentVersionInfo? _agentPkgInfo;
+
+    // Multi-VLAN Network Zones & Auto-Discover state
+    private List<NetworkZoneConfig> _networkZones = [];
+    private List<Location> _locations = [];
+    private List<Device> _allDevices = [];
+    private bool _showZoneDialog;
+    private NetworkZoneConfig _zoneForm = new();
+    private bool _discoveringSubnets;
+    private bool _showAutoDiscoverDialog;
+    private List<DiscoveredSubnetDto> _discoveredSubnets = [];
+    private readonly HashSet<string> _selectedDiscoveredCidrs = new(StringComparer.OrdinalIgnoreCase);
 
     private SmtpConfig _smtp = new();
     private string _testEmailTo = "qtm@campus.local";
@@ -427,7 +695,9 @@
     protected override async Task OnInitializedAsync()
     {
         _labMode = await SimController.IsEnabledAsync();
-        _allowedSubnets = await OpsSvc.GetSettingAsync(SettingKeys.AllowedSubnets, "10.10.1.0/24");
+        _networkZones = await OpsSvc.GetNetworkZonesAsync();
+        _locations = await LocationSvc.GetAllAsync();
+        _allDevices = await DeviceSvc.GetDevicesAsync();
         _rawDays = await OpsSvc.GetSettingAsync(SettingKeys.RawRetentionDays, "30");
         _hourlyDays = await OpsSvc.GetSettingAsync(SettingKeys.HourlyRetentionDays, "365");
         _orgName = await OpsSvc.GetSettingAsync(SettingKeys.OrganizationName);
@@ -467,13 +737,130 @@
     private async Task SaveGeneralSettingsAsync()
     {
         var actor = await GetActorAsync();
-        await OpsSvc.SaveSettingAsync(SettingKeys.AllowedSubnets, _allowedSubnets, actor, AppRoles.Admin);
         await OpsSvc.SaveSettingAsync(SettingKeys.RawRetentionDays, _rawDays, actor, AppRoles.Admin);
         await OpsSvc.SaveSettingAsync(SettingKeys.HourlyRetentionDays, _hourlyDays, actor, AppRoles.Admin);
         await OpsSvc.SaveSettingAsync(SettingKeys.OrganizationName, _orgName, actor, AppRoles.Admin);
         await OpsSvc.SaveSettingAsync(SettingKeys.DepartmentName, _deptName, actor, AppRoles.Admin);
         Snackbar.Add("Đã lưu cấu hình hệ thống.", Severity.Success);
         _auditLogs = await OpsSvc.GetAuditLogsAsync();
+    }
+
+    private void OpenAddZoneDialog()
+    {
+        _zoneForm = new NetworkZoneConfig
+        {
+            Id = string.Empty,
+            ScanMethod = NetworkZoneScanMethod.Combined,
+            ProbeIntervalSeconds = 120,
+            IsEnabled = true
+        };
+        _showZoneDialog = true;
+    }
+
+    private void OpenEditZoneDialog(NetworkZoneConfig z)
+    {
+        _zoneForm = new NetworkZoneConfig
+        {
+            Id = z.Id,
+            Name = z.Name,
+            VlanId = z.VlanId,
+            Cidr = z.Cidr,
+            LocationId = z.LocationId,
+            ParentDeviceId = z.ParentDeviceId,
+            ScanMethod = z.ScanMethod,
+            ProbeAgentDeviceId = z.ProbeAgentDeviceId,
+            ProbeIntervalSeconds = z.ProbeIntervalSeconds,
+            IsEnabled = z.IsEnabled,
+            Notes = z.Notes
+        };
+        _showZoneDialog = true;
+    }
+
+    private async Task SaveZoneDialogAsync()
+    {
+        var actor = await GetActorAsync();
+        var (ok, notice, saved) = await OpsSvc.UpsertNetworkZoneAsync(_zoneForm, actor, AppRoles.Admin);
+        if (!ok || saved is null)
+        {
+            Snackbar.Add(notice ?? "Không thể lưu Vùng mạng.", Severity.Error);
+            return;
+        }
+        _showZoneDialog = false;
+        _networkZones = await OpsSvc.GetNetworkZonesAsync();
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        Snackbar.Add(string.IsNullOrWhiteSpace(notice)
+            ? $"Đã lưu Vùng mạng '{saved.Name}' ({saved.Cidr})."
+            : $"Đã lưu '{saved.Name}': {notice}", Severity.Success);
+    }
+
+    private async Task ToggleZoneEnabledAsync(NetworkZoneConfig z, bool enabled)
+    {
+        z.IsEnabled = enabled;
+        await OpsSvc.SaveNetworkZonesAsync(_networkZones, await GetActorAsync(), AppRoles.Admin);
+        Snackbar.Add($"{(enabled ? "Đã bật" : "Đã tắt")} Vùng mạng '{z.Name}'.", Severity.Info);
+    }
+
+    private async Task DeleteZoneAsync(NetworkZoneConfig z)
+    {
+        if (await OpsSvc.DeleteNetworkZoneAsync(z.Id, await GetActorAsync(), AppRoles.Admin))
+        {
+            _networkZones = await OpsSvc.GetNetworkZonesAsync();
+            _auditLogs = await OpsSvc.GetAuditLogsAsync();
+            Snackbar.Add($"Đã xóa Vùng mạng '{z.Name}'.", Severity.Warning);
+        }
+    }
+
+    private async Task OpenAutoDiscoverSubnetsAsync()
+    {
+        _discoveringSubnets = true;
+        _selectedDiscoveredCidrs.Clear();
+        try
+        {
+            _discoveredSubnets = await DiscoveryRunner.DiscoverSubnetsFromSnmpRoutersAsync();
+            foreach (var s in _discoveredSubnets.Where(x => !x.AlreadyConfigured))
+                _selectedDiscoveredCidrs.Add(s.Cidr);
+            _showAutoDiscoverDialog = true;
+        }
+        finally
+        {
+            _discoveringSubnets = false;
+        }
+    }
+
+    private void ToggleDiscoveredCidr(string cidr, bool selected)
+    {
+        if (selected) _selectedDiscoveredCidrs.Add(cidr);
+        else _selectedDiscoveredCidrs.Remove(cidr);
+    }
+
+    private async Task ImportSelectedSubnetsAsync()
+    {
+        var actor = await GetActorAsync();
+        var imported = 0;
+        foreach (var s in _discoveredSubnets.Where(x => !x.AlreadyConfigured && _selectedDiscoveredCidrs.Contains(x.Cidr)))
+        {
+            var label = s.SuggestedVlanId.HasValue
+                ? $"VLAN {s.SuggestedVlanId} — {s.InterfaceName ?? s.Cidr}"
+                : $"Phân khu {s.InterfaceName ?? s.Cidr}";
+            var cfg = new NetworkZoneConfig
+            {
+                Id = string.Empty,
+                Name = label,
+                VlanId = s.SuggestedVlanId,
+                Cidr = s.Cidr,
+                ParentDeviceId = s.SourceDeviceId,
+                ScanMethod = NetworkZoneScanMethod.Combined,
+                IsEnabled = true,
+                Notes = $"Tự học qua SNMP từ {s.SourceLabel} (GW {s.GatewayIp ?? "—"})"
+            };
+            var (ok, _, _) = await OpsSvc.UpsertNetworkZoneAsync(cfg, actor, AppRoles.Admin);
+            if (ok) imported++;
+        }
+
+        _showAutoDiscoverDialog = false;
+        _networkZones = await OpsSvc.GetNetworkZonesAsync();
+        _auditLogs = await OpsSvc.GetAuditLogsAsync();
+        Snackbar.Add($"Đã nhập {imported} Vùng mạng / VLAN mới từ Router SNMP.", Severity.Success);
     }
 
     private async Task SaveAgentDeploymentSettingsAsync()
@@ -487,8 +874,9 @@
 
     private async Task CopyEnrollTokenAsync()
     {
-        await JS.InvokeVoidAsync("SmartCampusHelpers.copyToClipboard", _enrollmentToken);
-        Snackbar.Add("Đã sao chép Enrollment Token.", Severity.Info);
+        var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", _enrollmentToken);
+        Snackbar.Add(ok ? "Đã sao chép Enrollment Token." : "Không thể tự động sao chép — hãy bôi đen và nhấn Ctrl+C.",
+            ok ? Severity.Info : Severity.Warning);
     }
 
     private async Task RotateEnrollTokenAsync()

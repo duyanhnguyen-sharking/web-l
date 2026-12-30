@@ -112,15 +112,27 @@
 <!-- Direct-Mounted 2-Tab Primary Workspace: Tab 1 = Interactive Graph Topology (Default), Tab 2 = 4 Performance Metric Panels -->
 <MudPaper Elevation="0" Class="noc-card mb-6" Style="overflow:hidden;">
     <div class="d-flex flex-wrap justify-space-between align-center noc-view-tabs">
-        <div class="d-flex align-center gap-1">
-            <button type="button" class="@($"noc-view-tab {(_activeTab == 0 ? "active" : "")}")"
-                    @onclick="@(() => OnActiveTabChangedAsync(0))">
+        <div class="d-flex align-center gap-1" role="tablist" aria-label="Chế độ hiển thị tổng quan hạ tầng">
+            <button type="button"
+                    id="home-tab-topology"
+                    role="tab"
+                    aria-selected="@(_activeTab == 0 ? "true" : "false")"
+                    tabindex="@(_activeTab == 0 ? 0 : -1)"
+                    class="@($"noc-view-tab {(_activeTab == 0 ? "active" : "")}")"
+                    @onclick="@(() => OnActiveTabChangedAsync(0))"
+                    @onkeydown="OnTabKeyDownAsync">
                 <MudIcon Icon="@Icons.Material.Outlined.Hub" Size="Size.Small" />
                 <span>Sơ đồ hạ tầng mạng</span>
                 <span class="noc-tag font-mono" style="font-size:11px;padding:1px 6px;">@_graph.Nodes.Count nút</span>
             </button>
-            <button type="button" class="@($"noc-view-tab {(_activeTab == 1 ? "active" : "")}")"
-                    @onclick="@(() => OnActiveTabChangedAsync(1))">
+            <button type="button"
+                    id="home-tab-metrics"
+                    role="tab"
+                    aria-selected="@(_activeTab == 1 ? "true" : "false")"
+                    tabindex="@(_activeTab == 1 ? 0 : -1)"
+                    class="@($"noc-view-tab {(_activeTab == 1 ? "active" : "")}")"
+                    @onclick="@(() => OnActiveTabChangedAsync(1))"
+                    @onkeydown="OnTabKeyDownAsync">
                 <MudIcon Icon="@Icons.Material.Outlined.QueryStats" Size="Size.Small" />
                 <span>Thông số đo &amp; Hiệu năng</span>
             </button>
@@ -150,7 +162,7 @@
     @if (_activeTab == 0)
     {
         <!-- TAB 1: LIVE INTERACTIVE NETWORK TOPOLOGY GRAPH -->
-        <div class="pa-4">
+        <div class="pa-4" role="tabpanel" aria-labelledby="home-tab-topology">
             <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
                 <div class="d-flex flex-wrap gap-4 align-center noc-meta">
                     <span class="d-flex align-center gap-2"><span style="width:10px;height:10px;border-radius:3px;background:var(--noc-online);display:inline-block;"></span> Online</span>
@@ -276,7 +288,7 @@
     else
     {
         <!-- TAB 2: 4 PERFORMANCE METRIC PANELS (PING, BANDWIDTH, CPU, RAM) -->
-        <div class="pa-4">
+        <div class="pa-4" role="tabpanel" aria-labelledby="home-tab-metrics">
             <MudGrid Spacing="3">
                 <!-- Campus Latency Chart (8 cols, 280px height) -->
                 <MudItem xs="12" lg="8">
@@ -409,8 +421,8 @@
     }
 </MudPaper>
 
-<!-- Active Alerts Table -->
-<MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
+<!-- Active Alerts Table (deferred below-the-fold rendering via content-visibility) -->
+<MudPaper Elevation="0" Class="noc-card noc-deferred-section" Style="overflow:hidden;">
     <div class="d-flex flex-wrap justify-space-between align-center gap-2 px-5 py-4" style="border-bottom:1px solid var(--noc-border);">
         <div class="d-flex align-center gap-2">
             <div class="noc-section-title">Cảnh báo đang mở</div>
@@ -618,6 +630,24 @@
         _activeTab = newIndex;
         if (_activeTab == 1)
             _needsChartRender = true;
+    }
+
+    private async Task OnTabKeyDownAsync(KeyboardEventArgs e)
+    {
+        int? next = e.Key switch
+        {
+            "ArrowRight" or "ArrowLeft" => _activeTab == 0 ? 1 : 0,
+            "Home" => 0,
+            "End" => 1,
+            _ => null
+        };
+        if (next.HasValue && next.Value != _activeTab)
+        {
+            await OnActiveTabChangedAsync(next.Value);
+            var targetId = next.Value == 0 ? "home-tab-topology" : "home-tab-metrics";
+            try { await JS.InvokeVoidAsync("SmartCampusHelpers.focusElementById", targetId); }
+            catch { /* ignore */ }
+        }
     }
 
     [JSInvokable]

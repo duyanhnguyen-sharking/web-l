@@ -8,30 +8,88 @@
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider AuthState
 
-<PageTitle>Phát hiện Thiết bị mới — Smart Campus Monitor</PageTitle>
+<PageTitle>Phát hiện Thiết bị mới (Đa VLAN) — Smart Campus Monitor</PageTitle>
 
-<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-6">
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-5">
     <div>
-        <h1 class="noc-page-title ma-0">Phát hiện thiết bị mới</h1>
+        <h1 class="noc-page-title ma-0">Phát hiện thiết bị mới (Multi-VLAN &amp; Remote Probe)</h1>
         <div class="noc-meta mt-1">
-            Quét ICMP, ARP và SNMP LLDP/CDP trong dải subnet cho phép trước khi phê duyệt vào sơ đồ
+            Quét song song nhiều Vùng mạng / VLAN (ICMP, SNMP ARP/FDB, LLDP/CDP) và nhận báo cáo từ Remote Agent Probe xuyên NAT trước khi phê duyệt vào sơ đồ
         </div>
     </div>
 
     <div class="d-flex align-center gap-2 flex-wrap">
-        @if (!string.IsNullOrWhiteSpace(_allowedSubnets))
-        {
-            <span class="noc-tag font-mono">@_allowedSubnets</span>
-        }
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Class="noc-outline-btn"
+                   StartIcon="@Icons.Material.Outlined.Settings" Href="/settings">
+            Quản lý Vùng / VLAN
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Disabled="_scanning"
+                   StartIcon="@Icons.Material.Outlined.FilterList" OnClick="RunSelectedZonesScanAsync">
+            @(_scanning ? "Đang quét..." : $"Quét vùng đã chọn ({_selectedZoneIds.Count})")
+        </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="_scanning"
-                   StartIcon="@Icons.Material.Outlined.Radar" OnClick="RunScanNowAsync">
-            @(_scanning ? "Đang quét subnet" : "Quét dải subnet")
+                   StartIcon="@Icons.Material.Outlined.Radar" OnClick="RunAllZonesScanAsync">
+            @(_scanning ? "Đang quét toàn trường..." : "Quét toàn bộ hạ tầng")
         </MudButton>
     </div>
 </div>
 
+<!-- Multi-VLAN Zone Selector Strip -->
+<MudPaper Elevation="0" Class="pa-4 noc-card mb-5">
+    <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+        <div class="noc-label">Chọn Vùng mạng / VLAN cần quét (@_zones.Count(z => z.IsEnabled)/@_zones.Count vùng đang bật)</div>
+        <div class="d-flex gap-2">
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="SelectAllEnabledZones">Chọn tất cả</MudButton>
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => _selectedZoneIds.Clear())">Bỏ chọn</MudButton>
+        </div>
+    </div>
+
+    @if (_zones.Count == 0)
+    {
+        <div class="noc-meta">Chưa có Vùng mạng nào. Vào <MudLink Href="/settings">Cài đặt → Vận hành</MudLink> để thêm Vùng mạng / VLAN hoặc tự học từ Core Switch.</div>
+    }
+    else
+    {
+        <div class="d-flex flex-wrap gap-2">
+            @foreach (var z in _zones)
+            {
+                var isSelected = _selectedZoneIds.Contains(z.Id);
+                var isNat = z.ScanMethod == NetworkZoneScanMethod.RemoteAgentProbe;
+                <MudButton Size="Size.Small"
+                           Variant="@(isSelected ? Variant.Filled : Variant.Outlined)"
+                           Color="@(isSelected ? (isNat ? Color.Info : Color.Primary) : Color.Default)"
+                           Class="@(isSelected ? "" : "noc-outline-btn")"
+                           Disabled="@(!z.IsEnabled)"
+                           OnClick="@(() => ToggleZoneSelection(z.Id))">
+                    <span>
+                        @(z.VlanId.HasValue ? $"VLAN {z.VlanId} · " : "")@z.Name
+                        <span class="font-mono ml-1" style="opacity:0.85;">(@z.Cidr)</span>
+                        @if (isNat)
+                        {
+                            <span class="ml-1">[NAT Probe]</span>
+                        }
+                    </span>
+                </MudButton>
+            }
+        </div>
+    }
+
+    @if (_lastScanReports.Count > 0)
+    {
+        <MudDivider Class="my-3" />
+        <div class="d-flex flex-wrap gap-3">
+            @foreach (var r in _lastScanReports)
+            {
+                <div class="noc-tag" style="font-size:12px;">
+                    <strong>@(r.VlanId.HasValue ? $"VLAN {r.VlanId} · " : "")@r.ZoneName</strong>: @r.Summary
+                </div>
+            }
+        </div>
+    }
+</MudPaper>
+
 <!-- 3 Compact Summary Cards -->
-<MudGrid Spacing="3" Class="mb-6">
+<MudGrid Spacing="3" Class="mb-5">
     @{
         var pendingCnt = _items.Count(x => x.ReviewStatus == DiscoveryReviewStatus.Pending);
     }
@@ -56,17 +114,34 @@
 </MudGrid>
 
 <MudPaper Elevation="0" Class="noc-card" Style="overflow:hidden;">
-    <div class="px-5 py-4" style="border-bottom:1px solid var(--noc-border);">
+    <div class="d-flex flex-wrap justify-space-between align-center gap-2 px-5 py-4" style="border-bottom:1px solid var(--noc-border);">
         <div class="noc-section-title">Hàng đợi thiết bị phát hiện</div>
+        <MudSelect T="string" Value="_filterSource" ValueChanged="@((string v) => _filterSource = v)"
+                   Label="Lọc nguồn phát hiện" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="min-width:210px;">
+            <MudSelectItem Value="@("")">Tất cả nguồn</MudSelectItem>
+            <MudSelectItem Value="@("SnmpArp")">SNMP Router ARP/FDB</MudSelectItem>
+            <MudSelectItem Value="@("LLDP")">LLDP (Switch)</MudSelectItem>
+            <MudSelectItem Value="@("CDP")">CDP (Cisco)</MudSelectItem>
+            <MudSelectItem Value="@("RemoteAgentProbe")">Remote Agent Probe (NAT)</MudSelectItem>
+            <MudSelectItem Value="@("ARP")">ICMP + ARP cục bộ</MudSelectItem>
+            <MudSelectItem Value="@("ICMP")">ICMP Sweep</MudSelectItem>
+        </MudSelect>
     </div>
-    <MudTable Items="_items" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
+
+    @{
+        var visibleItems = string.IsNullOrWhiteSpace(_filterSource)
+            ? _items
+            : _items.Where(i => i.DiscoverySource.ToString().Equals(_filterSource, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    <MudTable Items="visibleItems" Dense="true" Hover="true" Elevation="0" Class="noc-table" Breakpoint="Breakpoint.Sm">
         <HeaderContent>
             <MudTh>Địa chỉ IP</MudTh>
             <MudTh>MAC</MudTh>
             <MudTh>Hostname</MudTh>
             <MudTh>Nguồn quét</MudTh>
             <MudTh>Gợi ý nút cha</MudTh>
-            <MudTh>Chi tiết</MudTh>
+            <MudTh>Chi tiết (Vùng / VLAN)</MudTh>
             <MudTh>Trạng thái</MudTh>
             <MudTh Style="text-align:right;">Phê duyệt</MudTh>
         </HeaderContent>
@@ -74,15 +149,19 @@
             <MudTd Class="tabular-nums"><strong>@context.IpAddress</strong></MudTd>
             <MudTd Class="tabular-nums">@(context.MacAddress ?? "—")</MudTd>
             <MudTd>@(context.Hostname ?? "—")</MudTd>
-            <MudTd><MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">@context.DiscoverySource</MudChip></MudTd>
-            <MudTd>@(context.ParentDevice is not null ? $"{context.ParentDevice.AssetCode} ({context.ParentPort})" : "—")</MudTd>
+            <MudTd>
+                <MudChip T="string" Size="Size.Small" Color="@GetSourceColor(context.DiscoverySource)" Variant="Variant.Outlined">
+                    @FormatSource(context.DiscoverySource)
+                </MudChip>
+            </MudTd>
+            <MudTd>@(context.ParentDevice is not null ? $"{context.ParentDevice.AssetCode} ({context.ParentPort ?? "—"})" : "—")</MudTd>
             <MudTd>@context.Details</MudTd>
             <MudTd>
                 <MudChip T="string" Size="Size.Small" Color="@(context.ReviewStatus == DiscoveryReviewStatus.Pending ? Color.Warning : context.ReviewStatus == DiscoveryReviewStatus.Approved ? Color.Success : Color.Default)">
                     @context.ReviewStatus
                 </MudChip>
             </MudTd>
-            <MudTd Style="text-align:right;">
+            <MudTd Style="text-align:right;white-space:nowrap;">
                 @if (context.ReviewStatus == DiscoveryReviewStatus.Pending)
                 {
                     <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Class="mr-1"
@@ -101,7 +180,7 @@
         @if (_selectedPending is not null)
         {
             <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-                IP: <strong>@_selectedPending.IpAddress</strong> · MAC: @(_selectedPending.MacAddress ?? "—") · Nguồn: @_selectedPending.DiscoverySource
+                IP: <strong>@_selectedPending.IpAddress</strong> · MAC: @(_selectedPending.MacAddress ?? "—") · Nguồn: @FormatSource(_selectedPending.DiscoverySource)
             </MudAlert>
             <MudGrid Spacing="2">
                 <MudItem xs="6">
@@ -149,10 +228,14 @@
 
 @code {
     private List<PendingDiscovery> _items = [];
+    private List<NetworkZoneConfig> _zones = [];
+    private readonly HashSet<string> _selectedZoneIds = new(StringComparer.OrdinalIgnoreCase);
+    private List<ZoneScanReport> _lastScanReports = [];
+    private string _filterSource = "";
+
     private List<Location> _locations = [];
     private List<Device> _existingDevices = [];
     private List<MonitoringTemplate> _templates = [];
-    private string _allowedSubnets = "";
     private bool _scanning;
 
     private bool _showApproveDialog;
@@ -169,20 +252,48 @@
         _locations = await LocationSvc.GetAllAsync();
         _existingDevices = await DeviceSvc.GetDevicesAsync();
         _templates = await OpsSvc.GetTemplatesAsync();
-        _allowedSubnets = await OpsSvc.GetSettingAsync(SettingKeys.AllowedSubnets, "10.10.1.0/24");
+        _zones = await OpsSvc.GetNetworkZonesAsync();
+        SelectAllEnabledZones();
         await LoadAsync();
     }
 
     private async Task LoadAsync() => _items = await TopologySvc.GetPendingDiscoveriesAsync();
 
-    private async Task RunScanNowAsync()
+    private void SelectAllEnabledZones()
+    {
+        _selectedZoneIds.Clear();
+        foreach (var z in _zones.Where(x => x.IsEnabled))
+            _selectedZoneIds.Add(z.Id);
+    }
+
+    private void ToggleZoneSelection(string zoneId)
+    {
+        if (!_selectedZoneIds.Add(zoneId))
+            _selectedZoneIds.Remove(zoneId);
+    }
+
+    private Task RunAllZonesScanAsync() => ExecuteScanAsync(null);
+
+    private async Task RunSelectedZonesScanAsync()
+    {
+        if (_selectedZoneIds.Count == 0)
+        {
+            Snackbar.Add("Vui lòng chọn ít nhất 1 Vùng mạng / VLAN để quét.", Severity.Warning);
+            return;
+        }
+        await ExecuteScanAsync(_selectedZoneIds.ToList());
+    }
+
+    private async Task ExecuteScanAsync(IReadOnlyCollection<string>? zoneIds)
     {
         _scanning = true;
         try
         {
             var user = (await AuthState.GetAuthenticationStateAsync()).User;
-            var res = await DiscoveryRunner.RunScanAsync(user.Identity?.Name ?? "qtm");
-            Snackbar.Add($"Quét xong {res.SubnetsScanned} subnet: phát hiện mới {res.NewPendingCount}, cập nhật {res.UpdatedPendingCount}.", Severity.Success);
+            var res = await DiscoveryRunner.RunZonesScanAsync(zoneIds, user.Identity?.Name ?? "qtm");
+            _lastScanReports = res.ZoneReports?.ToList() ?? [];
+            _zones = await OpsSvc.GetNetworkZonesAsync();
+            Snackbar.Add($"Quét xong {res.SubnetsScanned} vùng mạng: phát hiện mới {res.NewPendingCount}, cập nhật {res.UpdatedPendingCount}.", Severity.Success);
             await LoadAsync();
         }
         finally
@@ -195,10 +306,13 @@
     {
         _selectedPending = item;
         _approveType = item.DetectedDeviceType;
-        _approveLocationId = _locations.LastOrDefault()?.Id ?? 0;
+
+        // Auto-match Zone by IP to pre-fill exact Building/Room Location & Parent Switch/Router!
+        var matchedZone = _zones.FirstOrDefault(z => SmartCampus.Core.Engines.CidrHelper.ContainsIp(z.Cidr, item.IpAddress));
+        _approveLocationId = matchedZone?.LocationId ?? _locations.LastOrDefault()?.Id ?? 0;
         _approveName = string.IsNullOrWhiteSpace(item.Hostname) ? $"Thiết bị {item.IpAddress}" : item.Hostname;
         _approveMode = MonitoringMode.PingOnly;
-        _approveParentId = item.ParentDeviceId;
+        _approveParentId = item.ParentDeviceId ?? matchedZone?.ParentDeviceId;
         _approveAssetCode = await DeviceSvc.SuggestAssetCodeAsync(_approveType, _approveLocationId);
         _showApproveDialog = true;
     }
@@ -243,5 +357,19 @@
         Snackbar.Add("Đã bỏ qua mục phát hiện.", Severity.Info);
         await LoadAsync();
     }
-}
 
+    private static string FormatSource(DiscoverySource src) => src switch
+    {
+        DiscoverySource.SnmpArp => "SNMP ARP/FDB",
+        DiscoverySource.RemoteAgentProbe => "NAT Probe",
+        _ => src.ToString()
+    };
+
+    private static Color GetSourceColor(DiscoverySource src) => src switch
+    {
+        DiscoverySource.LLDP or DiscoverySource.CDP => Color.Success,
+        DiscoverySource.SnmpArp => Color.Primary,
+        DiscoverySource.RemoteAgentProbe => Color.Secondary,
+        _ => Color.Info
+    };
+}

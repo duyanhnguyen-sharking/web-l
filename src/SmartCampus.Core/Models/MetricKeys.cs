@@ -41,6 +41,7 @@ public static class SettingKeys
 {
     public const string SmtpConfig = "Smtp.Config";
     public const string AllowedSubnets = "Discovery.AllowedSubnets";
+    public const string NetworkZones = "Discovery.NetworkZones";
     public const string LabSimulationMode = "System.LabSimulationMode";
     public const string RawRetentionDays = "Retention.RawDays";
     public const string HourlyRetentionDays = "Retention.HourlyDays";

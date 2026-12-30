@@ -68,9 +68,16 @@ public interface ISimulationController
     Task ResetAllFaultsAsync(CancellationToken ct = default);
 }
 
+public interface ISnmpExternalTargetsProvider
+{
+    IReadOnlyList<ExternalSnmpRouterTarget> GetExternalSnmpRouters();
+}
+
 public interface IDiscoveryRunner
 {
     Task<DiscoveryScanResult> RunScanAsync(string triggeredBy, CancellationToken ct = default);
+    Task<DiscoveryScanResult> RunZonesScanAsync(IReadOnlyCollection<string>? zoneIds, string triggeredBy, CancellationToken ct = default);
+    Task<List<DiscoveredSubnetDto>> DiscoverSubnetsFromSnmpRoutersAsync(CancellationToken ct = default);
 }
 
 public interface IRetentionRunner

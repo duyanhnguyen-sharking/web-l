@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using MudBlazor.Services;
 using QuestPDF.Infrastructure;
 using SmartCampus.Collector;
+using SmartCampus.Core.Engines;
 using SmartCampus.Core.Interfaces;
 using SmartCampus.Core.Security;
 using SmartCampus.Infrastructure;
@@ -82,13 +83,21 @@ builder.Services.AddRateLimiter(options =>
 });
 
 // Blazor Interactive Server + MudBlazor
+builder.Services.AddHttpClient("AdGuardSync", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(8);
+});
+builder.Services.AddSingleton<LocalWebActivityCollector>();
 builder.Services.AddSingleton<AgentPackageService>();
 builder.Services.AddSingleton<LanMonitorService>();
 builder.Services.AddSingleton<ModemSnmpService>();
+builder.Services.AddSingleton<WebActivityService>();
+builder.Services.AddSingleton<ISnmpExternalTargetsProvider>(sp => sp.GetRequiredService<ModemSnmpService>());
 if (!isTesting)
 {
     builder.Services.AddHostedService<LanMonitorHostedService>();
     builder.Services.AddHostedService<ModemSnmpHostedService>();
+    builder.Services.AddHostedService<DnsForwarderHostedService>();
 }
 builder.Services.AddMudServices();
 builder.Services.AddScoped<UiThemeState>();

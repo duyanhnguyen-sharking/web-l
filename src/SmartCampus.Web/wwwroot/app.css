@@ -1,7 +1,9 @@
 /* Smart Campus Monitor — Graphite NOC Design Tokens & Utilities */
 
 :root,
+:root[data-theme="dark"],
 .noc-theme-dark {
+    color-scheme: dark;
     --noc-chrome: #0E1014;
     --noc-canvas: #13161B;
     --noc-surface: #181C22;
@@ -11,6 +13,8 @@
     --noc-text-primary: #EDF0F5;
     --noc-text-secondary: #9AA3B2;
     --noc-text-muted: #70798A;
+    --noc-scrollbar-thumb: #596375;
+    --noc-scrollbar-track: #13161B;
 
     --noc-accent: #2EA8E6;
     --noc-accent-text: #67C3F0;
@@ -50,7 +54,9 @@
     --noc-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+:root[data-theme="light"],
 .noc-theme-light {
+    color-scheme: light;
     --noc-chrome: #FFFFFF;
     --noc-canvas: #F6F7F9;
     --noc-surface: #FFFFFF;
@@ -60,6 +66,8 @@
     --noc-text-primary: #14171D;
     --noc-text-secondary: #525B6B;
     --noc-text-muted: #6C7689;
+    --noc-scrollbar-thumb: #6C7689;
+    --noc-scrollbar-track: #F6F7F9;
 
     --noc-accent: #0369A1;
     --noc-accent-text: #0369A1;
@@ -102,6 +110,7 @@ html, body {
     font-family: 'Segoe UI Variable', 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
     margin: 0;
     padding: 0;
+    accent-color: var(--noc-accent);
     -webkit-font-smoothing: antialiased;
 }
 
@@ -122,11 +131,23 @@ textarea:focus-visible,
     outline-offset: 2px;
 }
 
-/* Quiet scrollbars */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--noc-border-strong); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: var(--noc-text-muted); }
+/* Standard scrollbars (Baseline scrollbar-width & scrollbar-color with WCAG >= 3:1 thumb contrast) */
+:root,
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--noc-scrollbar-thumb) var(--noc-scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+    :root,
+    * {
+        scrollbar-width: auto;
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--noc-scrollbar-track); }
+    ::-webkit-scrollbar-thumb { background: var(--noc-scrollbar-thumb); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--noc-text-secondary); }
+}
 
 /* Engineering dot grid for topology & technical canvas */
 .noc-dot-grid {
@@ -181,6 +202,7 @@ textarea:focus-visible,
     line-height: 1.2 !important;
     letter-spacing: -0.015em !important;
     color: var(--noc-text-primary);
+    text-wrap: balance;
 }
 
 .noc-section-title {
@@ -188,6 +210,13 @@ textarea:focus-visible,
     font-weight: 500 !important;
     line-height: 1.35 !important;
     color: var(--noc-text-primary);
+    text-wrap: balance;
+}
+
+/* Defer off-screen rendering cost for heavy below-the-fold dashboard sections */
+.noc-deferred-section {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 320px;
 }
 
 .noc-meta {
@@ -353,28 +382,36 @@ textarea:focus-visible,
 }
 
 .noc-view-tab {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 8px;
     padding: 13px 16px;
     border: none;
-    border-bottom: 2px solid transparent;
     background: transparent;
     color: var(--noc-text-secondary);
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
-    transition: color 140ms var(--noc-ease), border-color 140ms var(--noc-ease);
+    transition: color 140ms var(--noc-ease);
 }
 
 .noc-view-tab:hover {
     color: var(--noc-text-primary);
 }
 
+.noc-view-tab[aria-selected="true"],
 .noc-view-tab.active {
     color: var(--noc-accent);
-    border-bottom-color: var(--noc-accent);
+}
+
+.noc-view-tab[aria-selected="true"]::after,
+.noc-view-tab.active::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0 0;
+    border-block-end: 2px solid var(--noc-accent);
 }
 
 #topology-canvas,

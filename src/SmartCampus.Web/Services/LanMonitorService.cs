@@ -38,9 +38,12 @@ public sealed class LanMonitorService
     private readonly IMonitoringEventBus _eventBus;
     private readonly ILogger<LanMonitorService> _logger;
     private readonly string _storePath;
+    private readonly string _metaStorePath;
 
     private readonly object _sync = new();
     private readonly ConcurrentDictionary<string, LanHostEntry> _hosts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LanHostCustomMeta> _customMetaByMac = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LanHostCustomMeta> _customMetaByKey = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _scanGate = new(1, 1);
 
     public bool IsGlobalPaused { get; private set; }
@@ -58,6 +61,8 @@ public sealed class LanMonitorService
         _eventBus = eventBus;
         _logger = logger;
         _storePath = Path.Combine(env.ContentRootPath, "App_Data", "lan-hosts.json");
+        _metaStorePath = Path.Combine(env.ContentRootPath, "App_Data", "lan-host-meta.json");
+        LoadMetaFromDisk();
         LoadFromDisk();
     }
 
@@ -144,6 +149,10 @@ public sealed class LanMonitorService
         }
     }
 
+    /// <summary>
+    /// Enriches hosts currently present in the LAN monitor list with metadata from managed DB devices
+    /// (LinkedDeviceId, AssetCode, Agent badge, official location) without injecting unrelated offline DB devices.
+    /// </summary>
     public async Task SyncManagedDevicesAsync(CancellationToken ct = default)
     {
         try
@@ -153,50 +162,75 @@ public sealed class LanMonitorService
             var devices = await db.Devices
                 .AsNoTracking()
                 .Include(d => d.Profile)
-                .Where(d => d.AssetStatus != AssetStatus.Decommissioned && !string.IsNullOrWhiteSpace(d.IpAddress))
+                .Where(d => d.AssetStatus != AssetStatus.Decommissioned
+                         && (!string.IsNullOrWhiteSpace(d.IpAddress) || !string.IsNullOrWhiteSpace(d.MacAddress)))
                 .ToListAsync(ct);
+
+            var byIp = new Dictionary<string, SmartCampus.Core.Entities.Device>(StringComparer.OrdinalIgnoreCase);
+            var byMac = new Dictionary<string, SmartCampus.Core.Entities.Device>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dev in devices)
+            {
+                if (!string.IsNullOrWhiteSpace(dev.IpAddress))
+                    byIp.TryAdd(dev.IpAddress.Trim(), dev);
+                var normMac = NormalizeMac(dev.MacAddress);
+                if (normMac is not null)
+                    byMac.TryAdd(normMac, dev);
+            }
 
             var changed = false;
             lock (_sync)
             {
-                foreach (var dev in devices)
+                foreach (var entry in _hosts.Values)
                 {
-                    var ip = dev.IpAddress!.Trim();
-                    var locPath = LocationService.BuildFullPath(dev.LocationId, locations);
-                    var hasAgent = dev.MonitoringMode == MonitoringMode.PingAndAgent;
-
-                    if (!_hosts.TryGetValue(ip, out var entry))
+                    SmartCampus.Core.Entities.Device? matched = null;
+                    var entryMac = NormalizeMac(entry.MacAddress);
+                    if (entryMac is not null && byMac.TryGetValue(entryMac, out var macMatch))
                     {
-                        entry = new LanHostEntry
-                        {
-                            IpAddress = ip,
-                            MacAddress = dev.MacAddress,
-                            DisplayName = dev.Name,
-                            Subtitle = hasAgent ? "Máy cài Agent" : dev.DeviceType.ToString(),
-                            Category = MapDeviceTypeToCategory(dev.DeviceType, hasAgent),
-                            LocationLabel = locPath,
-                            LinkedDeviceId = dev.Id,
-                            LinkedAssetCode = dev.AssetCode,
-                            HasAgent = hasAgent,
-                            FirstSeenUtc = dev.CreatedUtc
-                        };
-                        _hosts[ip] = entry;
-                        changed = true;
+                        matched = macMatch;
                     }
-                    else
+                    else if (!entry.IsBehindNat && !string.IsNullOrWhiteSpace(entry.IpAddress)
+                             && byIp.TryGetValue(entry.IpAddress.Trim(), out var ipMatch))
                     {
-                        entry.LinkedDeviceId = dev.Id;
-                        entry.LinkedAssetCode = dev.AssetCode;
+                        matched = ipMatch;
+                    }
+
+                    if (matched is not null)
+                    {
+                        var locPath = LocationService.BuildFullPath(matched.LocationId, locations);
+                        var hasAgent = matched.MonitoringMode == MonitoringMode.PingAndAgent;
+
+                        if (entry.LinkedDeviceId != matched.Id || entry.LinkedAssetCode != matched.AssetCode || entry.HasAgent != hasAgent)
+                            changed = true;
+
+                        entry.LinkedDeviceId = matched.Id;
+                        entry.LinkedAssetCode = matched.AssetCode;
                         entry.HasAgent = hasAgent;
-                        if (!string.IsNullOrWhiteSpace(dev.MacAddress) && string.IsNullOrWhiteSpace(entry.MacAddress))
-                            entry.MacAddress = dev.MacAddress;
+
+                        if (!string.IsNullOrWhiteSpace(matched.MacAddress) && string.IsNullOrWhiteSpace(entry.MacAddress))
+                        {
+                            entry.MacAddress = NormalizeMac(matched.MacAddress);
+                            changed = true;
+                        }
+
                         if (!entry.IsManualEdited)
                         {
-                            entry.DisplayName = dev.Name;
+                            var nextSub = hasAgent ? "Máy cài Agent" : (entry.Vendor ?? matched.DeviceType.ToString());
+                            var nextCat = MapDeviceTypeToCategory(matched.DeviceType, hasAgent);
+                            if (entry.DisplayName != matched.Name || entry.LocationLabel != locPath || entry.Subtitle != nextSub || entry.Category != nextCat)
+                                changed = true;
+
+                            entry.DisplayName = matched.Name;
                             entry.LocationLabel = locPath;
-                            entry.Subtitle = hasAgent ? "Máy cài Agent" : (entry.Vendor ?? dev.DeviceType.ToString());
-                            entry.Category = MapDeviceTypeToCategory(dev.DeviceType, hasAgent);
+                            entry.Subtitle = nextSub;
+                            entry.Category = nextCat;
                         }
+                    }
+                    else if (entry.LinkedDeviceId.HasValue || entry.HasAgent)
+                    {
+                        entry.LinkedDeviceId = null;
+                        entry.LinkedAssetCode = null;
+                        entry.HasAgent = false;
+                        changed = true;
                     }
                 }
             }
@@ -216,8 +250,6 @@ public sealed class LanMonitorService
         _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
         try
         {
-            await SyncManagedDevicesAsync(ct);
-
             var ifaces = GetServerNetworkInterfaces();
             var selected = ifaces.FirstOrDefault(i =>
                     !string.IsNullOrWhiteSpace(interfaceNameOrCidr)
@@ -227,7 +259,7 @@ public sealed class LanMonitorService
 
             if (selected is null)
             {
-                return new LanScanSummary("Không tìm thấy card mạng", "0.0.0.0/24", 0, 0, 0, DateTime.UtcNow);
+                return new LanScanSummary("Không tìm thấy card mạng", "0.0.0.0/24", 0, 0, 0, DateTime.UtcNow, 0);
             }
 
             ActiveSubnetCidr = selected.SubnetCidr;
@@ -267,8 +299,12 @@ public sealed class LanMonitorService
             var discoveredIps = new HashSet<string>(pingResults.Keys, StringComparer.OrdinalIgnoreCase);
             foreach (var arpIp in arpTable.Keys)
             {
-                if (arpIp.StartsWith(subnetPrefixDot, StringComparison.Ordinal) && !arpIp.EndsWith(".255", StringComparison.Ordinal))
+                if (arpIp.StartsWith(subnetPrefixDot, StringComparison.Ordinal)
+                    && !arpIp.EndsWith(".255", StringComparison.Ordinal)
+                    && !arpIp.EndsWith(".0", StringComparison.Ordinal))
+                {
                     discoveredIps.Add(arpIp);
+                }
             }
             discoveredIps.Add(selected.LocalIp);
 
@@ -288,83 +324,23 @@ public sealed class LanMonitorService
             }));
 
             var now = DateTime.UtcNow;
-            var online = 0;
-            var offline = 0;
+            var (online, offline, removedCount) = ApplyLocalScanResults(
+                selected,
+                discoveredIps,
+                pingResults,
+                arpTable,
+                hostnameMap,
+                localIps,
+                gatewayIps,
+                now);
 
-            lock (_sync)
-            {
-                foreach (var ip in discoveredIps)
-                {
-                    arpTable.TryGetValue(ip, out var mac);
-                    hostnameMap.TryGetValue(ip, out var hostname);
-                    var hasPing = pingResults.TryGetValue(ip, out var pRes);
-                    var isLocal = localIps.Contains(ip);
-                    var isGateway = gatewayIps.Contains(ip);
-                    var (vendor, category) = MacVendorLookup.Classify(mac, hostname, ip, isGateway);
-
-                    if (!_hosts.TryGetValue(ip, out var entry))
-                    {
-                        var autoName = !string.IsNullOrWhiteSpace(hostname)
-                            ? hostname
-                            : isGateway
-                                ? $"Router / Gateway ({ip})"
-                                : vendor is not null
-                                    ? $"{vendor} ({ip})"
-                                    : $"Thiết bị LAN {ip}";
-
-                        entry = new LanHostEntry
-                        {
-                            IpAddress = ip,
-                            MacAddress = mac,
-                            Hostname = hostname,
-                            DisplayName = isLocal ? $"{Environment.MachineName} (Máy chủ Web)" : autoName,
-                            Subtitle = isLocal ? "Máy chủ giám sát" : (vendor ?? category),
-                            Vendor = vendor,
-                            Category = isLocal ? "Máy chủ" : category,
-                            LocationLabel = selected.Name,
-                            InterfaceName = selected.Name,
-                            SubnetCidr = selected.SubnetCidr,
-                            IsLocalServer = isLocal,
-                            FirstSeenUtc = now
-                        };
-                        _hosts[ip] = entry;
-                    }
-                    else
-                    {
-                        if (!string.IsNullOrWhiteSpace(mac)) entry.MacAddress = mac;
-                        if (!string.IsNullOrWhiteSpace(hostname)) entry.Hostname = hostname;
-                        if (!string.IsNullOrWhiteSpace(vendor)) entry.Vendor = vendor;
-                        entry.InterfaceName = selected.Name;
-                        entry.SubnetCidr = selected.SubnetCidr;
-                        entry.IsLocalServer = isLocal;
-                        if (!entry.IsManualEdited && entry.LinkedDeviceId is null)
-                        {
-                            if (!string.IsNullOrWhiteSpace(hostname)) entry.DisplayName = isLocal ? $"{hostname} (Máy chủ Web)" : hostname;
-                            entry.Category = isLocal ? "Máy chủ" : category;
-                            if (string.IsNullOrWhiteSpace(entry.Subtitle))
-                                entry.Subtitle = vendor ?? category;
-                        }
-                    }
-
-                    var pingOk = hasPing && pRes.Success;
-                    var rtt = pingOk ? pRes.Rtt : null;
-                    var ttl = pingOk ? pRes.Ttl : null;
-                    var statusText = pingOk
-                        ? $"Phản hồi Ping ({rtt} ms)"
-                        : !string.IsNullOrWhiteSpace(mac)
-                            ? "Không phản hồi Ping (Có ARP)"
-                            : "Không phản hồi Ping";
-
-                    RecordPingLocked(entry, now, pingOk, rtt, ttl, statusText);
-                    if (pingOk) online++; else offline++;
-                }
-            }
+            await SyncManagedDevicesAsync(ct);
 
             LastScanUtc = now;
             SaveToDisk();
             _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
 
-            return new LanScanSummary(selected.Name, selected.SubnetCidr, discoveredIps.Count, online, offline, now);
+            return new LanScanSummary(selected.Name, selected.SubnetCidr, discoveredIps.Count, online, offline, now, removedCount);
         }
         finally
         {
@@ -372,6 +348,125 @@ public sealed class LanMonitorService
             _scanGate.Release();
             _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
         }
+    }
+
+    /// <summary>
+    /// Refreshes the local LAN host list to match the latest scan snapshot:
+    /// removes stale/disconnected local hosts and entries from previous subnets (while preserving custom metadata cache,
+    /// explicitly manually-added IPs, Remote NAT Probe hosts, and Ping history of devices still present).
+    /// </summary>
+    internal (int Online, int Offline, int RemovedCount) ApplyLocalScanResults(
+        ServerNetworkInterfaceDto selected,
+        IReadOnlySet<string> discoveredIps,
+        IReadOnlyDictionary<string, (bool Success, long? Rtt, int? Ttl, string StatusText)> pingResults,
+        IReadOnlyDictionary<string, string> arpTable,
+        IReadOnlyDictionary<string, string?> hostnameMap,
+        IReadOnlySet<string> localIps,
+        IReadOnlySet<string> gatewayIps,
+        DateTime nowUtc)
+    {
+        var online = 0;
+        var offline = 0;
+        var removedCount = 0;
+        var metaChanged = false;
+
+        lock (_sync)
+        {
+            // Prune local auto-scanned hosts not found in this scan (including old subnets and disconnected devices)
+            var staleKeys = _hosts
+                .Where(kv => !kv.Value.IsBehindNat
+                          && !kv.Value.IsManuallyAdded
+                          && !discoveredIps.Contains(kv.Key))
+                .Select(kv => kv.Key)
+                .ToList();
+
+            foreach (var staleKey in staleKeys)
+            {
+                if (_hosts.TryRemove(staleKey, out var removed))
+                {
+                    removedCount++;
+                    if (removed.IsManualEdited)
+                    {
+                        RememberCustomMetaLocked(removed);
+                        metaChanged = true;
+                    }
+                }
+            }
+
+            foreach (var ip in discoveredIps)
+            {
+                arpTable.TryGetValue(ip, out var mac);
+                var normMac = NormalizeMac(mac);
+                hostnameMap.TryGetValue(ip, out var hostname);
+                var hasPing = pingResults.TryGetValue(ip, out var pRes);
+                var isLocal = localIps.Contains(ip);
+                var isGateway = gatewayIps.Contains(ip);
+                var (vendor, category) = MacVendorLookup.Classify(normMac, hostname, ip, isGateway);
+
+                if (!_hosts.TryGetValue(ip, out var entry))
+                {
+                    var autoName = !string.IsNullOrWhiteSpace(hostname)
+                        ? hostname
+                        : isGateway
+                            ? $"Router / Gateway ({ip})"
+                            : vendor is not null
+                                ? $"{vendor} ({ip})"
+                                : $"Thiết bị LAN {ip}";
+
+                    entry = new LanHostEntry
+                    {
+                        HostKey = ip,
+                        IpAddress = ip,
+                        MacAddress = normMac,
+                        Hostname = hostname,
+                        DisplayName = isLocal ? $"{Environment.MachineName} (Máy chủ Web)" : autoName,
+                        Subtitle = isLocal ? "Máy chủ giám sát" : (vendor ?? category),
+                        Vendor = vendor,
+                        Category = isLocal ? "Máy chủ" : category,
+                        LocationLabel = selected.Name,
+                        InterfaceName = selected.Name,
+                        SubnetCidr = selected.SubnetCidr,
+                        IsLocalServer = isLocal,
+                        FirstSeenUtc = nowUtc
+                    };
+                    ApplyRememberedMetaLocked(entry);
+                    _hosts[ip] = entry;
+                }
+                else
+                {
+                    entry.HostKey = ip;
+                    if (!string.IsNullOrWhiteSpace(normMac)) entry.MacAddress = normMac;
+                    if (!string.IsNullOrWhiteSpace(hostname)) entry.Hostname = hostname;
+                    if (!string.IsNullOrWhiteSpace(vendor)) entry.Vendor = vendor;
+                    entry.InterfaceName = selected.Name;
+                    entry.SubnetCidr = selected.SubnetCidr;
+                    entry.IsLocalServer = isLocal;
+                    if (!entry.IsManualEdited && entry.LinkedDeviceId is null)
+                    {
+                        if (!string.IsNullOrWhiteSpace(hostname)) entry.DisplayName = isLocal ? $"{hostname} (Máy chủ Web)" : hostname;
+                        entry.Category = isLocal ? "Máy chủ" : category;
+                        entry.LocationLabel = selected.Name;
+                        if (string.IsNullOrWhiteSpace(entry.Subtitle))
+                            entry.Subtitle = vendor ?? category;
+                    }
+                }
+
+                var pingOk = hasPing && pRes.Success;
+                var rtt = pingOk ? pRes.Rtt : null;
+                var ttl = pingOk ? pRes.Ttl : null;
+                var statusText = pingOk
+                    ? $"Phản hồi Ping ({rtt} ms)"
+                    : !string.IsNullOrWhiteSpace(normMac)
+                        ? "Không phản hồi Ping (Có ARP)"
+                        : "Không phản hồi Ping";
+
+                RecordPingLocked(entry, nowUtc, pingOk, rtt, ttl, statusText);
+                if (pingOk) online++; else offline++;
+            }
+        }
+
+        if (metaChanged) SaveMetaToDisk();
+        return (online, offline, removedCount);
     }
 
     public async Task<LanPingRecord?> PingSingleHostAsync(string ipAddress, CancellationToken ct = default)
@@ -387,10 +482,12 @@ public sealed class LanMonitorService
             {
                 entry = new LanHostEntry
                 {
+                    HostKey = ipAddress,
                     IpAddress = ipAddress,
                     DisplayName = $"Thiết bị {ipAddress}",
                     Category = "Thiết bị LAN",
                     LocationLabel = "Thêm thủ công",
+                    IsManuallyAdded = true,
                     FirstSeenUtc = now
                 };
                 _hosts[ipAddress] = entry;
@@ -411,8 +508,8 @@ public sealed class LanMonitorService
         lock (_sync)
         {
             activeIps = _hosts.Values
-                .Where(h => !h.IsPeriodicPaused && !string.IsNullOrWhiteSpace(h.IpAddress))
-                .Select(h => h.IpAddress)
+                .Where(h => !h.IsPeriodicPaused && !h.IsBehindNat && !string.IsNullOrWhiteSpace(h.IpAddress))
+                .Select(h => string.IsNullOrWhiteSpace(h.HostKey) ? h.IpAddress : h.HostKey)
                 .ToList();
         }
         if (activeIps.Count == 0) return;
@@ -457,14 +554,18 @@ public sealed class LanMonitorService
         var now = DateTime.UtcNow;
         lock (_sync)
         {
-            var entry = _hosts.GetOrAdd(ip, _ => new LanHostEntry { IpAddress = ip, FirstSeenUtc = now });
+            var entry = _hosts.GetOrAdd(ip, _ => new LanHostEntry { HostKey = ip, IpAddress = ip, FirstSeenUtc = now });
+            entry.HostKey = ip;
             entry.DisplayName = string.IsNullOrWhiteSpace(displayName) ? ip : displayName.Trim();
             entry.Subtitle = string.IsNullOrWhiteSpace(subtitle) ? null : subtitle.Trim();
             entry.Category = string.IsNullOrWhiteSpace(category) ? "Thiết bị LAN" : category.Trim();
             entry.LocationLabel = string.IsNullOrWhiteSpace(locationLabel) ? "Mạng cục bộ" : locationLabel.Trim();
             entry.IsManualEdited = true;
+            entry.IsManuallyAdded = true;
+            RememberCustomMetaLocked(entry);
         }
 
+        SaveMetaToDisk();
         await PingSingleHostAsync(ip, ct);
         return GetHostSnapshot(ip)!;
     }
@@ -480,8 +581,10 @@ public sealed class LanMonitorService
                 entry.Category = string.IsNullOrWhiteSpace(category) ? "Thiết bị LAN" : category.Trim();
                 entry.LocationLabel = string.IsNullOrWhiteSpace(locationLabel) ? "Mạng cục bộ" : locationLabel.Trim();
                 entry.IsManualEdited = true;
+                RememberCustomMetaLocked(entry);
             }
         }
+        SaveMetaToDisk();
         SaveToDisk();
         _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
     }
@@ -544,9 +647,11 @@ public sealed class LanMonitorService
                 var ip = client.IpAddress.Trim();
                 var entry = _hosts.GetOrAdd(ip, _ => new LanHostEntry
                 {
+                    HostKey = ip,
                     IpAddress = ip,
                     FirstSeenUtc = client.FirstSeenUtc == default ? now : client.FirstSeenUtc
                 });
+                entry.HostKey = ip;
 
                 if (!string.IsNullOrWhiteSpace(client.MacAddress))
                     entry.MacAddress = client.MacAddress;
@@ -573,6 +678,112 @@ public sealed class LanMonitorService
         }
 
         if (count > 0)
+        {
+            SaveToDisk();
+            _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// Ingests hosts reported by a Remote SmartCampus.Agent LAN Probe from behind an isolated NAT router.
+    /// Uses a probe-scoped key ("NAT:{AgentCode}:{IP}") so different rooms using overlapping 192.168.1.x ranges never collide.
+    /// </summary>
+    public int UpsertFromRemoteProbe(
+        AgentLanProbeReport report,
+        string probeAgentCode,
+        string zoneName,
+        string locationLabel)
+    {
+        var count = 0;
+        var now = report.ScannedUtc == default ? DateTime.UtcNow : report.ScannedUtc;
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var metaChanged = false;
+        var removedCount = 0;
+
+        lock (_sync)
+        {
+            foreach (var h in report.Hosts)
+            {
+                if (string.IsNullOrWhiteSpace(h.IpAddress)) continue;
+                var ip = h.IpAddress.Trim();
+                var key = $"NAT:{probeAgentCode}:{ip}";
+                seenKeys.Add(key);
+
+                var macNorm = NormalizeMac(h.MacAddress);
+                var (vendor, category) = MacVendorLookup.Classify(macNorm, h.Hostname, ip, h.IsGateway);
+
+                var isNew = !_hosts.TryGetValue(key, out var entry);
+                if (isNew || entry is null)
+                {
+                    entry = new LanHostEntry
+                    {
+                        HostKey = key,
+                        IpAddress = ip,
+                        FirstSeenUtc = now,
+                        IsBehindNat = true,
+                        ProbeAgentCode = probeAgentCode
+                    };
+                    _hosts[key] = entry;
+                }
+
+                entry.HostKey = key;
+                entry.IsBehindNat = true;
+                entry.ProbeAgentCode = probeAgentCode;
+                entry.ZoneName = zoneName;
+                entry.SubnetCidr = report.SubnetCidr;
+                entry.InterfaceName = $"Remote Probe ({probeAgentCode})";
+
+                if (!string.IsNullOrWhiteSpace(macNorm)) entry.MacAddress = macNorm;
+                if (!string.IsNullOrWhiteSpace(h.Hostname)) entry.Hostname = h.Hostname;
+                if (!string.IsNullOrWhiteSpace(vendor)) entry.Vendor = vendor;
+
+                if (isNew)
+                {
+                    ApplyRememberedMetaLocked(entry);
+                }
+
+                if (!entry.IsManualEdited)
+                {
+                    entry.DisplayName = !string.IsNullOrWhiteSpace(h.Hostname)
+                        ? h.Hostname
+                        : (h.IsGateway ? $"Router NAT ({ip})" : (!string.IsNullOrWhiteSpace(vendor) ? $"{vendor} ({ip})" : ip));
+                    entry.Category = category;
+                    entry.LocationLabel = locationLabel;
+                    entry.Subtitle = $"NAT Probe · {zoneName}";
+                }
+
+                var statusText = h.PingSuccess
+                    ? $"Phản hồi Ping qua Probe ({h.RoundtripMs ?? 0} ms)"
+                    : "Thấy qua ARP tại vùng NAT (chặn Ping)";
+                RecordPingLocked(entry, now, h.PingSuccess, h.RoundtripMs, h.Ttl, statusText);
+                count++;
+            }
+
+            // Refresh this NAT probe's host list: remove previously seen hosts from this same probe that disappeared
+            var staleKeys = _hosts
+                .Where(kv => kv.Value.IsBehindNat
+                    && string.Equals(kv.Value.ProbeAgentCode, probeAgentCode, StringComparison.OrdinalIgnoreCase)
+                    && !seenKeys.Contains(kv.Key))
+                .Select(kv => kv.Key)
+                .ToList();
+
+            foreach (var staleKey in staleKeys)
+            {
+                if (_hosts.TryRemove(staleKey, out var removed))
+                {
+                    removedCount++;
+                    if (removed.IsManualEdited)
+                    {
+                        RememberCustomMetaLocked(removed);
+                        metaChanged = true;
+                    }
+                }
+            }
+        }
+
+        if (metaChanged) SaveMetaToDisk();
+        if (count > 0 || removedCount > 0)
         {
             SaveToDisk();
             _eventBus.Publish(new MonitoringUpdateEvent("LanMonitor"));
@@ -698,6 +909,7 @@ public sealed class LanMonitorService
 
     private static LanHostEntry CloneHost(LanHostEntry h) => new()
     {
+        HostKey = string.IsNullOrWhiteSpace(h.HostKey) ? h.IpAddress : h.HostKey,
         IpAddress = h.IpAddress,
         MacAddress = h.MacAddress,
         Hostname = h.Hostname,
@@ -708,11 +920,15 @@ public sealed class LanMonitorService
         LocationLabel = h.LocationLabel,
         InterfaceName = h.InterfaceName,
         SubnetCidr = h.SubnetCidr,
+        ZoneName = h.ZoneName,
+        ProbeAgentCode = h.ProbeAgentCode,
+        IsBehindNat = h.IsBehindNat,
         LinkedDeviceId = h.LinkedDeviceId,
         LinkedAssetCode = h.LinkedAssetCode,
         HasAgent = h.HasAgent,
         IsLocalServer = h.IsLocalServer,
         IsManualEdited = h.IsManualEdited,
+        IsManuallyAdded = h.IsManuallyAdded,
         IsPeriodicPaused = h.IsPeriodicPaused,
         LastPingSuccess = h.LastPingSuccess,
         LastRttMs = h.LastRttMs,
@@ -722,6 +938,95 @@ public sealed class LanMonitorService
         PingHistory = h.PingHistory.ToList()
     };
 
+    private static string? NormalizeMac(string? mac) =>
+        string.IsNullOrWhiteSpace(mac) ? null : mac.Trim().Replace('-', ':').ToUpperInvariant();
+
+    private void RememberCustomMetaLocked(LanHostEntry entry)
+    {
+        var meta = new LanHostCustomMeta
+        {
+            DisplayName = entry.DisplayName,
+            Subtitle = entry.Subtitle,
+            Category = entry.Category,
+            LocationLabel = entry.LocationLabel
+        };
+
+        var mac = NormalizeMac(entry.MacAddress);
+        if (mac is not null)
+            _customMetaByMac[mac] = meta;
+
+        var key = !string.IsNullOrWhiteSpace(entry.HostKey) ? entry.HostKey.Trim() : entry.IpAddress?.Trim();
+        if (!string.IsNullOrWhiteSpace(key))
+            _customMetaByKey[key] = meta;
+    }
+
+    private void ApplyRememberedMetaLocked(LanHostEntry entry)
+    {
+        LanHostCustomMeta? meta = null;
+        var mac = NormalizeMac(entry.MacAddress);
+        if (mac is not null)
+            _customMetaByMac.TryGetValue(mac, out meta);
+
+        if (meta is null)
+        {
+            var key = !string.IsNullOrWhiteSpace(entry.HostKey) ? entry.HostKey.Trim() : entry.IpAddress?.Trim();
+            if (!string.IsNullOrWhiteSpace(key))
+                _customMetaByKey.TryGetValue(key, out meta);
+        }
+
+        if (meta is null) return;
+
+        if (!string.IsNullOrWhiteSpace(meta.DisplayName)) entry.DisplayName = meta.DisplayName;
+        entry.Subtitle = meta.Subtitle;
+        if (!string.IsNullOrWhiteSpace(meta.Category)) entry.Category = meta.Category;
+        if (!string.IsNullOrWhiteSpace(meta.LocationLabel)) entry.LocationLabel = meta.LocationLabel;
+        entry.IsManualEdited = true;
+    }
+
+    private sealed class LanHostMetaStore
+    {
+        public Dictionary<string, LanHostCustomMeta> ByMac { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, LanHostCustomMeta> ByKey { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void LoadMetaFromDisk()
+    {
+        try
+        {
+            if (!File.Exists(_metaStorePath)) return;
+            var json = File.ReadAllText(_metaStorePath, Encoding.UTF8);
+            var store = JsonSerializer.Deserialize<LanHostMetaStore>(json, JsonOpts);
+            if (store is null) return;
+            lock (_sync)
+            {
+                foreach (var (k, v) in store.ByMac) _customMetaByMac[k] = v;
+                foreach (var (k, v) in store.ByKey) _customMetaByKey[k] = v;
+            }
+        }
+        catch { /* ignore corrupted meta cache */ }
+    }
+
+    private void SaveMetaToDisk()
+    {
+        try
+        {
+            LanHostMetaStore snapshot;
+            lock (_sync)
+            {
+                snapshot = new LanHostMetaStore
+                {
+                    ByMac = new Dictionary<string, LanHostCustomMeta>(_customMetaByMac, StringComparer.OrdinalIgnoreCase),
+                    ByKey = new Dictionary<string, LanHostCustomMeta>(_customMetaByKey, StringComparer.OrdinalIgnoreCase)
+                };
+            }
+            var dir = Path.GetDirectoryName(_metaStorePath);
+            if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+            var json = JsonSerializer.Serialize(snapshot, JsonOpts);
+            File.WriteAllText(_metaStorePath, json, new UTF8Encoding(false));
+        }
+        catch { /* ignore transient IO error */ }
+    }
+
     private void LoadFromDisk()
     {
         try
@@ -730,10 +1035,21 @@ public sealed class LanMonitorService
             var json = File.ReadAllText(_storePath, Encoding.UTF8);
             var items = JsonSerializer.Deserialize<List<LanHostEntry>>(json, JsonOpts);
             if (items is null) return;
-            foreach (var item in items)
+            lock (_sync)
             {
-                if (!string.IsNullOrWhiteSpace(item.IpAddress))
-                    _hosts[item.IpAddress.Trim()] = item;
+                foreach (var item in items)
+                {
+                    var key = !string.IsNullOrWhiteSpace(item.HostKey) ? item.HostKey.Trim() : item.IpAddress?.Trim();
+                    if (!string.IsNullOrWhiteSpace(key))
+                    {
+                        item.HostKey = key;
+                        _hosts[key] = item;
+                        if (item.IsManualEdited)
+                        {
+                            RememberCustomMetaLocked(item);
+                        }
+                    }
+                }
             }
         }
         catch { /* start fresh if corrupted */ }
@@ -777,7 +1093,6 @@ public sealed class LanMonitorHostedService : BackgroundService
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
-            await _lanMonitor.SyncManagedDevicesAsync(stoppingToken);
             await _lanMonitor.ScanNetworkAsync(null, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

@@ -248,15 +248,68 @@ window.SmartCampusTopology = (function () {
             dotNetRef.invokeMethodAsync('OnNodePositionChanged', node.data('deviceId'), pos.x, pos.y);
         });
 
-        // Blink pulse for Critical Root-Cause nodes
+        // Efficient background processing: pause Critical-node pulse when tab is hidden,
+        // container is skipped/off-screen, or user prefers reduced motion.
         let pulseState = false;
-        const pulseTimer = setInterval(() => {
-            if (cy.destroyed()) return;
-            pulseState = !pulseState;
-            const critNodes = cy.nodes('.critical');
-            if (pulseState) critNodes.addClass('pulse-on');
-            else critNodes.removeClass('pulse-on');
-        }, 700);
+        let pulseTimer = null;
+        let isSkipped = false;
+        const reducedMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+        function shouldRunPulse() {
+            if (cy.destroyed()) return false;
+            if (document.hidden || isSkipped) return false;
+            if (reducedMotionQuery && reducedMotionQuery.matches) return false;
+            return true;
+        }
+
+        function syncPulseLoop() {
+            if (shouldRunPulse()) {
+                if (!pulseTimer) {
+                    pulseTimer = setInterval(() => {
+                        if (!shouldRunPulse()) {
+                            syncPulseLoop();
+                            return;
+                        }
+                        pulseState = !pulseState;
+                        const critNodes = cy.nodes('.critical');
+                        if (pulseState) critNodes.addClass('pulse-on');
+                        else critNodes.removeClass('pulse-on');
+                    }, 700);
+                }
+            } else if (pulseTimer) {
+                clearInterval(pulseTimer);
+                pulseTimer = null;
+                if (!cy.destroyed()) cy.nodes('.critical').removeClass('pulse-on');
+            }
+        }
+
+        const onVisibilityChange = () => syncPulseLoop();
+        document.addEventListener('visibilitychange', onVisibilityChange);
+
+        const onReducedMotionChange = () => syncPulseLoop();
+        if (reducedMotionQuery && reducedMotionQuery.addEventListener) {
+            reducedMotionQuery.addEventListener('change', onReducedMotionChange);
+        }
+
+        let onContentVisibilityChange = null;
+        let io = null;
+        if ('contentVisibility' in document.documentElement.style) {
+            onContentVisibilityChange = (event) => {
+                isSkipped = Boolean(event.skipped);
+                syncPulseLoop();
+            };
+            container.addEventListener('contentvisibilityautostatechange', onContentVisibilityChange);
+        } else if (typeof IntersectionObserver !== 'undefined') {
+            io = new IntersectionObserver((entries) => {
+                for (const entry of entries) {
+                    isSkipped = !entry.isIntersecting;
+                    syncPulseLoop();
+                }
+            }, { rootMargin: '120px' });
+            io.observe(container);
+        }
+
+        syncPulseLoop();
 
         // Auto-resize Cytoscape whenever container changes width/height (inspector panel, sidebar, tabs)
         let resizeRaf = 0;
@@ -279,7 +332,24 @@ window.SmartCampusTopology = (function () {
                 cy.fit(undefined, 40);
             }
         });
-        instances[containerId] = { cy, pulseTimer, ro, isDark, canEdit };
+        instances[containerId] = {
+            cy,
+            ro,
+            io,
+            container,
+            onVisibilityChange,
+            onContentVisibilityChange,
+            reducedMotionQuery,
+            onReducedMotionChange,
+            stopPulse: () => {
+                if (pulseTimer) {
+                    clearInterval(pulseTimer);
+                    pulseTimer = null;
+                }
+            },
+            isDark,
+            canEdit
+        };
         return true;
     }
 
@@ -390,7 +460,15 @@ window.SmartCampusTopology = (function () {
     function dispose(containerId) {
         const inst = instances[containerId];
         if (inst) {
-            clearInterval(inst.pulseTimer);
+            if (inst.stopPulse) inst.stopPulse();
+            if (inst.onVisibilityChange) document.removeEventListener('visibilitychange', inst.onVisibilityChange);
+            if (inst.container && inst.onContentVisibilityChange) {
+                inst.container.removeEventListener('contentvisibilityautostatechange', inst.onContentVisibilityChange);
+            }
+            if (inst.reducedMotionQuery && inst.onReducedMotionChange && inst.reducedMotionQuery.removeEventListener) {
+                inst.reducedMotionQuery.removeEventListener('change', inst.onReducedMotionChange);
+            }
+            if (inst.io) inst.io.disconnect();
             if (inst.ro) inst.ro.disconnect();
             if (inst.cy && !inst.cy.destroyed()) inst.cy.destroy();
             delete instances[containerId];
