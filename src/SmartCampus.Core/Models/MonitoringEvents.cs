@@ -22,5 +22,6 @@ public sealed record DiscoveryScanResult(
     int HostsResponded,
     int NewPendingCount,
     int UpdatedPendingCount,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    IReadOnlyList<ZoneScanReport>? ZoneReports = null);
 

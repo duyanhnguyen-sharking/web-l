@@ -503,5 +503,195 @@ public sealed class OperationsService
             .Take(maxRows)
             .ToListAsync(ct);
     }
+
+    // ---------------- MULTI-VLAN NETWORK ZONES ----------------
+
+    public async Task<List<NetworkZoneConfig>> GetNetworkZonesAsync(CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var setting = await db.SystemSettings.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Key == SettingKeys.NetworkZones, ct);
+
+        if (setting is not null && !string.IsNullOrWhiteSpace(setting.Value))
+        {
+            try
+            {
+                var zones = JsonSerializer.Deserialize<List<NetworkZoneConfig>>(setting.Value);
+                if (zones is not null)
+                    return zones.OrderBy(z => z.VlanId ?? int.MaxValue).ThenBy(z => z.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+            catch
+            {
+                // Fall through to legacy migration if malformed
+            }
+        }
+
+        // Auto-migrate legacy comma-separated AllowedSubnets into structured Network Zones
+        var legacy = await db.SystemSettings.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Key == SettingKeys.AllowedSubnets, ct);
+        var raw = legacy?.Value ?? "10.10.1.0/24,10.10.2.0/24";
+        var migrated = new List<NetworkZoneConfig>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var idx = 1;
+
+        foreach (var token in raw.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var norm = SmartCampus.Core.Engines.CidrHelper.Normalize(token);
+            if (!norm.IsValid || string.IsNullOrWhiteSpace(norm.NormalizedCidr)) continue;
+            if (!seen.Add(norm.NormalizedCidr)) continue;
+
+            migrated.Add(new NetworkZoneConfig
+            {
+                Id = $"zone-init-{idx}",
+                Name = idx == 1 ? $"Vùng mạng chính ({norm.NormalizedCidr})" : $"Phân khu mạng {idx} ({norm.NormalizedCidr})",
+                VlanId = idx * 10,
+                Cidr = norm.NormalizedCidr,
+                ScanMethod = NetworkZoneScanMethod.Combined,
+                IsEnabled = true
+            });
+            idx++;
+        }
+
+        return migrated;
+    }
+
+    public async Task SaveNetworkZonesAsync(
+        List<NetworkZoneConfig> zones,
+        string actor,
+        string? role,
+        CancellationToken ct = default)
+    {
+        foreach (var z in zones)
+        {
+            if (string.IsNullOrWhiteSpace(z.Id))
+                z.Id = Guid.NewGuid().ToString("N")[..12];
+
+            var norm = SmartCampus.Core.Engines.CidrHelper.Normalize(z.Cidr);
+            if (norm.IsValid && !string.IsNullOrWhiteSpace(norm.NormalizedCidr))
+                z.Cidr = norm.NormalizedCidr;
+
+            z.Name = string.IsNullOrWhiteSpace(z.Name) ? $"Vùng {z.Cidr}" : z.Name.Trim();
+            z.ProbeIntervalSeconds = Math.Clamp(z.ProbeIntervalSeconds, 30, 3600);
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var json = JsonSerializer.Serialize(zones);
+        await UpsertSettingInternalAsync(db, SettingKeys.NetworkZones, json,
+            "Danh sách Vùng mạng / VLAN và cấu hình Remote LAN Probe", actor, ct);
+
+        // Keep legacy Discovery.AllowedSubnets synced for backward compatibility
+        var enabledCidrs = string.Join(", ", zones
+            .Where(z => z.IsEnabled && !string.IsNullOrWhiteSpace(z.Cidr))
+            .Select(z => z.Cidr)
+            .Distinct(StringComparer.OrdinalIgnoreCase));
+        await UpsertSettingInternalAsync(db, SettingKeys.AllowedSubnets, enabledCidrs,
+            "Danh sách dải Subnet CIDR đồng bộ tự động từ Vùng mạng", actor, ct);
+
+        await db.SaveChangesAsync(ct);
+        await _audit.LogAsync(actor, role, "UpdateNetworkZones", "SystemSetting", SettingKeys.NetworkZones,
+            $"Lưu cấu hình {zones.Count} Vùng mạng / VLAN ({zones.Count(z => z.IsEnabled)} đang bật)", ct: ct);
+    }
+
+    public async Task<(bool Ok, string? NoticeOrError, NetworkZoneConfig? Saved)> UpsertNetworkZoneAsync(
+        NetworkZoneConfig input,
+        string actor,
+        string? role,
+        CancellationToken ct = default)
+    {
+        var norm = SmartCampus.Core.Engines.CidrHelper.Normalize(input.Cidr);
+        if (!norm.IsValid || string.IsNullOrWhiteSpace(norm.NormalizedCidr))
+            return (false, norm.NoticeOrError ?? "Dải CIDR không hợp lệ.", null);
+
+        var zones = await GetNetworkZonesAsync(ct);
+        var existing = string.IsNullOrWhiteSpace(input.Id)
+            ? null
+            : zones.FirstOrDefault(z => z.Id.Equals(input.Id, StringComparison.OrdinalIgnoreCase));
+
+        if (existing is null)
+        {
+            input.Id = string.IsNullOrWhiteSpace(input.Id) ? Guid.NewGuid().ToString("N")[..12] : input.Id.Trim();
+            input.Cidr = norm.NormalizedCidr;
+            zones.Add(input);
+            existing = input;
+        }
+        else
+        {
+            existing.Name = input.Name;
+            existing.VlanId = input.VlanId;
+            existing.Cidr = norm.NormalizedCidr;
+            existing.LocationId = input.LocationId;
+            existing.ParentDeviceId = input.ParentDeviceId;
+            existing.ScanMethod = input.ScanMethod;
+            existing.ProbeAgentDeviceId = input.ProbeAgentDeviceId;
+            existing.ProbeIntervalSeconds = Math.Clamp(input.ProbeIntervalSeconds, 30, 3600);
+            existing.IsEnabled = input.IsEnabled;
+            existing.Notes = input.Notes;
+        }
+
+        await SaveNetworkZonesAsync(zones, actor, role, ct);
+        return (true, norm.NoticeOrError, existing);
+    }
+
+    public async Task<bool> DeleteNetworkZoneAsync(string zoneId, string actor, string? role, CancellationToken ct = default)
+    {
+        var zones = await GetNetworkZonesAsync(ct);
+        var removed = zones.RemoveAll(z => z.Id.Equals(zoneId, StringComparison.OrdinalIgnoreCase)) > 0;
+        if (!removed) return false;
+        await SaveNetworkZonesAsync(zones, actor, role, ct);
+        return true;
+    }
+
+    public async Task UpdateZoneScanStatsAsync(
+        IReadOnlyDictionary<string, int> foundCountByZoneId,
+        DateTime scannedUtc,
+        CancellationToken ct = default)
+    {
+        if (foundCountByZoneId.Count == 0) return;
+        var zones = await GetNetworkZonesAsync(ct);
+        var changed = false;
+        foreach (var z in zones)
+        {
+            if (foundCountByZoneId.TryGetValue(z.Id, out var cnt))
+            {
+                z.LastScannedUtc = scannedUtc;
+                z.LastFoundCount = cnt;
+                changed = true;
+            }
+        }
+        if (!changed) return;
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        await UpsertSettingInternalAsync(db, SettingKeys.NetworkZones, JsonSerializer.Serialize(zones),
+            "Danh sách Vùng mạng / VLAN và cấu hình Remote LAN Probe", "system", ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static async Task UpsertSettingInternalAsync(
+        AppDbContext db,
+        string key,
+        string value,
+        string description,
+        string actor,
+        CancellationToken ct)
+    {
+        var s = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == key, ct);
+        if (s is null)
+        {
+            db.SystemSettings.Add(new SystemSetting
+            {
+                Key = key,
+                Value = value,
+                Description = description,
+                UpdatedBy = actor,
+                UpdatedUtc = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            s.Value = value;
+            s.UpdatedBy = actor;
+            s.UpdatedUtc = DateTime.UtcNow;
+        }
+    }
 }
 

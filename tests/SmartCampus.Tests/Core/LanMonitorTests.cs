@@ -4,6 +4,9 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartCampus.Collector.EventBus;
 using SmartCampus.Core.Engines;
+using SmartCampus.Core.Entities;
+using SmartCampus.Core.Enums;
+using SmartCampus.Core.Models;
 using SmartCampus.Tests.Helpers;
 using SmartCampus.Web.Services;
 
@@ -80,6 +83,173 @@ public class LanMonitorTests
             // Delete host
             svc.RemoveHost("127.0.0.1").Should().BeTrue();
             svc.GetHostSnapshot("127.0.0.1").Should().BeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+        }
+    }
+
+    [Fact]
+    public async Task ApplyLocalScanResults_RefreshesHostList_PreservesHistoryManualHostsNatProbesAndRestoresCustomMeta()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"scm-lan-refresh-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var dbFactory = new InMemoryDbContextFactory($"LanRefresh_{Guid.NewGuid():N}");
+            await using (var db = await dbFactory.CreateDbContextAsync())
+            {
+                var loc = new Location { Code = "LAB1", Name = "Phòng Lab 1", Type = LocationType.Room };
+                db.Locations.Add(loc);
+                await db.SaveChangesAsync();
+
+                db.Devices.AddRange(
+                    new Device
+                    {
+                        AssetCode = "PC-LAB1-01",
+                        Name = "Máy Lab 01",
+                        DeviceType = DeviceType.Workstation,
+                        LocationId = loc.Id,
+                        IpAddress = "192.168.1.10",
+                        MacAddress = "AA:BB:CC:11:22:33",
+                        MonitoringMode = MonitoringMode.PingAndAgent
+                    },
+                    new Device
+                    {
+                        AssetCode = "FW-OLD-01",
+                        Name = "Thiết bị Subnet Khác",
+                        DeviceType = DeviceType.Firewall,
+                        LocationId = loc.Id,
+                        IpAddress = "10.10.1.1",
+                        MonitoringMode = MonitoringMode.PingOnly
+                    });
+                await db.SaveChangesAsync();
+            }
+
+            var svc = new LanMonitorService(
+                new TempWebEnv(tempRoot),
+                dbFactory,
+                new MonitoringEventBus(NullLogger<MonitoringEventBus>.Instance),
+                NullLogger<LanMonitorService>.Instance);
+
+            // Manually add a custom external IP (should survive local subnet refreshes)
+            await svc.AddManualHostAsync("127.0.0.1", "Loopback Test", "Ping thủ công", "Máy chủ", "Nội bộ");
+
+            // Add a Remote NAT Probe host (should survive local subnet refreshes)
+            svc.UpsertFromRemoteProbe(new AgentLanProbeReport
+            {
+                AgentHostname = "PROBE-A",
+                SubnetCidr = "192.168.50.0/24",
+                Hosts =
+                [
+                    new AgentProbedHostDto { IpAddress = "192.168.50.10", MacAddress = "11:22:33:44:55:66", Hostname = "NatPhone", PingSuccess = true, RoundtripMs = 3 }
+                ]
+            }, "PC-PROBE-A", "Zone NAT A", "Phòng A");
+
+            var nic1 = new ServerNetworkInterfaceDto("Wi-Fi", "Wi-Fi", "192.168.1.100", "192.168.1.0/24", false);
+            var t1 = DateTime.UtcNow.AddMinutes(-2);
+
+            // Scan 1: finds .10 and .20
+            var scan1 = svc.ApplyLocalScanResults(
+                nic1,
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "192.168.1.10", "192.168.1.20" },
+                new Dictionary<string, (bool, long?, int?, string)>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["192.168.1.10"] = (true, 2, 128, "Phản hồi Ping (2 ms)"),
+                    ["192.168.1.20"] = (true, 5, 64, "Phản hồi Ping (5 ms)")
+                },
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["192.168.1.10"] = "AA:BB:CC:11:22:33",
+                    ["192.168.1.20"] = "A4:83:E7:00:11:22"
+                },
+                new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase),
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "192.168.1.100" },
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "192.168.1.1" },
+                t1);
+
+            scan1.Online.Should().Be(2);
+            scan1.RemovedCount.Should().Be(0);
+
+            // SyncManagedDevices should enrich 192.168.1.10 WITHOUT injecting unrelated 10.10.1.1
+            await svc.SyncManagedDevicesAsync();
+            svc.GetHostSnapshot("10.10.1.1").Should().BeNull();
+            var labPc = svc.GetHostSnapshot("192.168.1.10");
+            labPc.Should().NotBeNull();
+            labPc!.HasAgent.Should().BeTrue();
+            labPc.LinkedAssetCode.Should().Be("PC-LAB1-01");
+
+            // User custom-renames 192.168.1.20 (iPhone)
+            svc.UpdateHostMeta("192.168.1.20", "iPhone Duy Anh", "điện thoại cá nhân", "Điện thoại / Di động", "Phòng 205");
+
+            // Scan 2: .20 disconnected, .30 joined -> .20 must be removed, .10 keeps PingHistory (2 samples), manual & NAT hosts kept
+            var t2 = DateTime.UtcNow.AddMinutes(-1);
+            var scan2 = svc.ApplyLocalScanResults(
+                nic1,
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "192.168.1.10", "192.168.1.30" },
+                new Dictionary<string, (bool, long?, int?, string)>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["192.168.1.10"] = (true, 3, 128, "Phản hồi Ping (3 ms)"),
+                    ["192.168.1.30"] = (true, 4, 64, "Phản hồi Ping (4 ms)")
+                },
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["192.168.1.10"] = "AA:BB:CC:11:22:33",
+                    ["192.168.1.30"] = "50:C7:BF:AA:BB:CC"
+                },
+                new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase),
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "192.168.1.100" },
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "192.168.1.1" },
+                t2);
+
+            scan2.RemovedCount.Should().Be(1);
+            svc.GetHostSnapshot("192.168.1.20").Should().BeNull();
+            svc.GetHostSnapshot("192.168.1.30").Should().NotBeNull();
+            svc.GetHostSnapshot("192.168.1.10")!.PingHistory.Should().HaveCount(2);
+            svc.GetHostSnapshot("127.0.0.1").Should().NotBeNull();
+            svc.GetHostSnapshot("NAT:PC-PROBE-A:192.168.50.10").Should().NotBeNull();
+
+            // Scan 3: iPhone reconnects with a NEW DHCP IP (192.168.1.44) but same MAC -> custom metadata restored!
+            var t3 = DateTime.UtcNow;
+            var scan3 = svc.ApplyLocalScanResults(
+                nic1,
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "192.168.1.44" },
+                new Dictionary<string, (bool, long?, int?, string)>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["192.168.1.44"] = (true, 6, 64, "Phản hồi Ping (6 ms)")
+                },
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["192.168.1.44"] = "A4:83:E7:00:11:22"
+                },
+                new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase),
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "192.168.1.100" },
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "192.168.1.1" },
+                t3);
+
+            scan3.RemovedCount.Should().Be(2); // .10 and .30 removed
+            svc.GetHostSnapshot("192.168.1.10").Should().BeNull();
+            svc.GetHostSnapshot("192.168.1.30").Should().BeNull();
+            var restored = svc.GetHostSnapshot("192.168.1.44");
+            restored.Should().NotBeNull();
+            restored!.DisplayName.Should().Be("iPhone Duy Anh");
+            restored.LocationLabel.Should().Be("Phòng 205");
+            restored.IsManualEdited.Should().BeTrue();
+
+            // Remote NAT Probe refresh: Probe A scans again with only .20 -> old .10 is pruned cleanly
+            svc.UpsertFromRemoteProbe(new AgentLanProbeReport
+            {
+                AgentHostname = "PROBE-A",
+                SubnetCidr = "192.168.50.0/24",
+                Hosts =
+                [
+                    new AgentProbedHostDto { IpAddress = "192.168.50.20", MacAddress = "22:33:44:55:66:77", Hostname = "NatLaptop", PingSuccess = true, RoundtripMs = 2 }
+                ]
+            }, "PC-PROBE-A", "Zone NAT A", "Phòng A");
+
+            svc.GetHostSnapshot("NAT:PC-PROBE-A:192.168.50.10").Should().BeNull();
+            svc.GetHostSnapshot("NAT:PC-PROBE-A:192.168.50.20").Should().NotBeNull();
         }
         finally
         {

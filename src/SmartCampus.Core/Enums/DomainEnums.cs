@@ -67,7 +67,9 @@ public enum DiscoverySource
     ICMP = 1,
     ARP = 2,
     LLDP = 3,
-    CDP = 4
+    CDP = 4,
+    SnmpArp = 5,
+    RemoteAgentProbe = 6
 }
 
 public enum DiscoveryReviewStatus

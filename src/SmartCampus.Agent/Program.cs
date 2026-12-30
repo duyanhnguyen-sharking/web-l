@@ -60,6 +60,8 @@ builder.Services.AddHttpClient("SmartCampusUpdate", client =>
     client.Timeout = TimeSpan.FromMinutes(3);
 });
 builder.Services.AddSingleton<SystemMetricsCollector>();
+builder.Services.AddSingleton<LocalLanProbeCollector>();
+builder.Services.AddSingleton<LocalWebActivityCollector>();
 builder.Services.AddSingleton<AgentSelfUpdater>();
 builder.Services.AddHostedService<Worker>();
 

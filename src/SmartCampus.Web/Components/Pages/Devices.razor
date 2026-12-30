@@ -602,8 +602,9 @@
 
     private async Task CopyGeneratedKeyAsync()
     {
-        await JS.InvokeVoidAsync("SmartCampusHelpers.copyToClipboard", _generatedKey);
-        Snackbar.Add("Đã sao chép API Key vào clipboard.", Severity.Info);
+        var ok = await JS.InvokeAsync<bool>("SmartCampusHelpers.copyToClipboard", _generatedKey);
+        Snackbar.Add(ok ? "Đã sao chép API Key vào clipboard." : "Không thể tự động sao chép — hãy bôi đen và nhấn Ctrl+C.",
+            ok ? Severity.Info : Severity.Warning);
     }
 
     private void OpenCreateLocationDialog()

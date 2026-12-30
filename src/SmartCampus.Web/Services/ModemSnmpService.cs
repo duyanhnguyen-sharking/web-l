@@ -14,7 +14,7 @@ namespace SmartCampus.Web.Services;
 /// computes per-interface real-time bandwidth (Mbps), maintains traffic/client trend history,
 /// and encrypts SNMP credentials on disk using ISecretProtector.
 /// </summary>
-public sealed class ModemSnmpService
+public sealed class ModemSnmpService : ISnmpExternalTargetsProvider
 {
     private const int MaxHistoryPoints = 60;
 
@@ -98,6 +98,23 @@ public sealed class ModemSnmpService
         {
             return _profiles.Select(CloneProfile).ToList();
         }
+    }
+
+    public IReadOnlyList<ExternalSnmpRouterTarget> GetExternalSnmpRouters()
+    {
+        var profiles = GetProfiles();
+        var list = new List<ExternalSnmpRouterTarget>();
+        foreach (var p in profiles)
+        {
+            if (string.IsNullOrWhiteSpace(p.IpAddress)) continue;
+            list.Add(new ExternalSnmpRouterTarget(
+                p.Id,
+                p.Name,
+                p.IpAddress,
+                p.Port > 0 ? p.Port : 161,
+                DecryptCredentials(p)));
+        }
+        return list;
     }
 
     public ModemProfileConfig? GetProfile(string modemId)

@@ -190,8 +190,19 @@
         transition: border-color 140ms var(--noc-ease);
     }
     .login-input-wrap input:focus {
-        outline: none;
         border-color: var(--noc-accent);
+    }
+    .login-input-wrap input:is(:autofill, :-webkit-autofill) {
+        box-shadow:
+            inset 0 0 0 1.5px var(--noc-accent),
+            inset 0 0 0 100vmax var(--noc-chrome);
+        border-color: var(--noc-accent);
+        -webkit-text-fill-color: var(--noc-text-primary);
+        caret-color: var(--noc-text-primary);
+    }
+    .login-input-wrap input:is(:autofill, :-webkit-autofill):focus-visible {
+        outline: 2px solid var(--noc-accent);
+        outline-offset: 2px;
     }
     .login-eye-btn {
         position: absolute;
